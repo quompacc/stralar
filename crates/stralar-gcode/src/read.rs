@@ -114,7 +114,10 @@ impl Program {
     /// Die Fahrten einer Schicht.
     pub fn layer_moves(&self, layer: usize) -> std::ops::Range<usize> {
         let first = self.layers[layer].first;
-        let end = self.layers.get(layer + 1).map_or(self.body.end, |l| l.first);
+        let end = self
+            .layers
+            .get(layer + 1)
+            .map_or(self.body.end, |l| l.first);
         first..end.max(first)
     }
 }
@@ -130,7 +133,13 @@ struct Head {
 /// Liest ein ganzes Programm. Unbekannte Befehle werden übergangen.
 pub fn read(text: &str) -> Program {
     let mut p = Program::default();
-    let mut h = Head { at: [0.0; 3], e: 0.0, feed: 1500.0, absolute: true, absolute_e: true };
+    let mut h = Head {
+        at: [0.0; 3],
+        e: 0.0,
+        feed: 1500.0,
+        absolute: true,
+        absolute_e: true,
+    };
     let (mut kind, mut tool) = (Kind::Solid, 0u8);
     let mut started = false;
     for (n, raw) in text.lines().enumerate() {
@@ -144,13 +153,19 @@ pub fn read(text: &str) -> Program {
                     p.body.start = p.moves.len();
                     started = true;
                 }
-                p.layers.push(Layer { z: 0.0, height: 0.0, first: p.moves.len() });
+                p.layers.push(Layer {
+                    z: 0.0,
+                    height: 0.0,
+                    first: p.moves.len(),
+                });
             }
             continue;
         }
         let code = line.split(';').next().unwrap_or("");
         let mut words = code.split_whitespace();
-        let Some(command) = words.next() else { continue };
+        let Some(command) = words.next() else {
+            continue;
+        };
         let value = |letter: char| {
             code.split_whitespace()
                 .skip(1)
@@ -178,14 +193,22 @@ pub fn read(text: &str) -> Program {
                         from,
                         to,
                         extruded,
-                        seconds: length.max(if from == to { extruded.abs() } else { 0.0 }) * 60.0 / h.feed,
-                        kind: if extruded > 0.0 && from != to { kind } else { Kind::Travel },
+                        seconds: length.max(if from == to { extruded.abs() } else { 0.0 }) * 60.0
+                            / h.feed,
+                        kind: if extruded > 0.0 && from != to {
+                            kind
+                        } else {
+                            Kind::Travel
+                        },
                         tool,
                         line: n,
                     });
                 };
                 if matches!(command, "G2" | "G3") {
-                    let centre = [from[0] + value('I').unwrap_or(0.0), from[1] + value('J').unwrap_or(0.0)];
+                    let centre = [
+                        from[0] + value('I').unwrap_or(0.0),
+                        from[1] + value('J').unwrap_or(0.0),
+                    ];
                     let points = arc(from, h.at, centre, command == "G2");
                     let part = extruded / points.len() as f32;
                     let mut last = from;
@@ -197,7 +220,12 @@ pub fn read(text: &str) -> Program {
                 } else {
                     let to = h.at;
                     let d: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
-                    add(from, to, extruded, (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt());
+                    add(
+                        from,
+                        to,
+                        extruded,
+                        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),
+                    );
                 }
             }
             "G28" => {
@@ -242,7 +270,10 @@ fn finish(p: &mut Program, started: bool) {
         p.body = 0..0;
         return;
     }
-    let last = p.moves[p.body.start..].iter().rposition(Move::prints).map_or(0, |i| i + 1);
+    let last = p.moves[p.body.start..]
+        .iter()
+        .rposition(Move::prints)
+        .map_or(0, |i| i + 1);
     p.body.end = p.body.start + last;
     let mut below = 0.0;
     for i in 0..p.layers.len() {
@@ -275,7 +306,11 @@ fn arc(from: [f32; 3], to: [f32; 3], c: [f32; 2], clockwise: bool) -> Vec<[f32; 
             }
             let t = i as f32 / steps as f32;
             let a = start + sweep * t;
-            [c[0] + radius * a.cos(), c[1] + radius * a.sin(), from[2] + (to[2] - from[2]) * t]
+            [
+                c[0] + radius * a.cos(),
+                c[1] + radius * a.sin(),
+                from[2] + (to[2] - from[2]) * t,
+            ]
         })
         .collect()
 }
@@ -291,9 +326,15 @@ mod tests {
         let p = read(SMALL);
         assert_eq!(p.layers.len(), 2);
         assert!((p.layers[1].z - 0.4).abs() < 1e-6 && (p.layers[1].height - 0.2).abs() < 1e-6);
-        let printing: Vec<_> = p.moves[p.body.clone()].iter().filter(|m| m.prints()).collect();
+        let printing: Vec<_> = p.moves[p.body.clone()]
+            .iter()
+            .filter(|m| m.prints())
+            .collect();
         assert_eq!(printing.len(), 2);
-        assert_eq!((printing[0].kind, printing[1].kind), (Kind::OuterWall, Kind::Support));
+        assert_eq!(
+            (printing[0].kind, printing[1].kind),
+            (Kind::OuterWall, Kind::Support)
+        );
         assert!((printing[1].extruded - 1.0).abs() < 1e-6);
         assert!((printing[0].seconds - 1.0).abs() < 1e-4);
         // Der Ablauf danach zählt nicht zum Druck, seine Höhe wird aber verfolgt

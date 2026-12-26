@@ -60,8 +60,33 @@ impl Process {
         self.name.split(" @").next().unwrap_or(&self.name)
     }
 
+    /// Der Name für Menschen: „0,20 mm Fein".
+    pub fn title(&self) -> String {
+        let short = self.short_name();
+        let (height, rest) = short.split_once("mm ").unwrap_or(("", short));
+        let rest = match rest {
+            "Fine" => "Fein",
+            "Extra Fine" => "Sehr fein",
+            "High Quality" => "Hohe Qualität",
+            "Draft" => "Entwurf",
+            "Extra Draft" => "Grober Entwurf",
+            "Balanced Quality" => "Ausgewogen",
+            "Balanced Strength" => "Ausgewogen, stabiler",
+            "Strength" => "Stabil",
+            "Steady" => "Ruhig",
+            other => other,
+        };
+        if height.is_empty() {
+            return rest.to_owned();
+        }
+        format!("{} mm {rest}", height.replace('.', ","))
+    }
+
     pub fn layer_height(&self) -> f64 {
-        self.values.get("layerHeight").and_then(Value::as_f64).unwrap_or(0.2)
+        self.values
+            .get("layerHeight")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.2)
     }
 }
 
@@ -102,14 +127,22 @@ mod tests {
             assert!(p.start_gcode().len() > 50, "{}", p.id);
             assert!(p.end_gcode().len() > 20, "{}", p.id);
             assert!(p.bed_size.x > 100.0 && p.bed_size.z > 100.0, "{}", p.id);
-            assert!(processes().iter().any(|q| q.printers.contains(&p.id)), "{}", p.id);
+            assert!(
+                processes().iter().any(|q| q.printers.contains(&p.id)),
+                "{}",
+                p.id
+            );
         }
     }
 
     #[test]
     fn the_x1_carbon_does_not_start_like_an_a1_mini() {
         let start = |id: &str| {
-            printers().iter().find(|p| p.id == id).map(|p| p.start_gcode().to_owned()).unwrap()
+            printers()
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.start_gcode().to_owned())
+                .unwrap()
         };
         assert_ne!(start("bbl-x1-carbon-0.4"), start("bbl-a1-mini-0.4"));
     }

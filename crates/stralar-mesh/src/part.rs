@@ -11,7 +11,10 @@ pub struct Bounds {
 
 impl Bounds {
     pub fn of(points: impl IntoIterator<Item = Point>) -> Self {
-        let mut b = Bounds { min: [f32::INFINITY; 3], max: [f32::NEG_INFINITY; 3] };
+        let mut b = Bounds {
+            min: [f32::INFINITY; 3],
+            max: [f32::NEG_INFINITY; 3],
+        };
         for p in points {
             for i in 0..3 {
                 b.min[i] = b.min[i].min(p[i]);
@@ -50,14 +53,25 @@ impl Part {
                 p[i] -= c[i];
             }
         }
-        let mut part = Part { name, mesh: Arc::new(mesh), turn: UPRIGHT, scale: 1.0, at: [0.0; 2], bounds: b };
+        let mut part = Part {
+            name,
+            mesh: Arc::new(mesh),
+            turn: UPRIGHT,
+            scale: 1.0,
+            at: [0.0; 2],
+            bounds: b,
+        };
         part.measure();
         part
     }
 
     fn measure(&mut self) {
         let mesh = Arc::clone(&self.mesh);
-        self.bounds = Bounds::of(mesh.iter().flatten().map(|p| scaled(apply(&self.turn, *p), self.scale)));
+        self.bounds = Bounds::of(
+            mesh.iter()
+                .flatten()
+                .map(|p| scaled(apply(&self.turn, *p), self.scale)),
+        );
     }
 
     /// Dreht um eine Achse der Druckplatte.
@@ -97,7 +111,12 @@ impl Part {
         faces.sort_by(|a, b| b.1.total_cmp(&a.1));
         // Eine Standfläche muss außen liegen: Kein Punkt darf dahinter sein
         let best = faces.iter().take(64).find(|(n, _)| {
-            let far = self.mesh.iter().flatten().map(|p| dot(*n, *p)).fold(f32::MIN, f32::max);
+            let far = self
+                .mesh
+                .iter()
+                .flatten()
+                .map(|p| dot(*n, *p))
+                .fold(f32::MIN, f32::max);
             let face = self.mesh.iter().filter(|t| {
                 let c = cross(t);
                 dot(c, *n) > 0.9999 * dot(c, c).sqrt()
@@ -125,7 +144,11 @@ impl Part {
 
     fn offset(&self) -> Point {
         let b = &self.bounds;
-        [self.at[0] - (b.min[0] + b.max[0]) / 2.0, self.at[1] - (b.min[1] + b.max[1]) / 2.0, -b.min[2]]
+        [
+            self.at[0] - (b.min[0] + b.max[0]) / 2.0,
+            self.at[1] - (b.min[1] + b.max[1]) / 2.0,
+            -b.min[2],
+        ]
     }
 
     /// Die Dreiecke an ihrem Platz auf der Druckplatte.
@@ -155,7 +178,9 @@ impl Part {
         if near > far {
             return None;
         }
-        self.placed().filter_map(|t| ray(from, dir, &t)).min_by(f32::total_cmp)
+        self.placed()
+            .filter_map(|t| ray(from, dir, &t))
+            .min_by(f32::total_cmp)
     }
 }
 
@@ -180,7 +205,11 @@ fn dot(a: Point, b: Point) -> f32 {
 }
 
 fn cross3(a: Point, b: Point) -> Point {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 fn cross(t: &Triangle) -> Point {
@@ -243,8 +272,14 @@ mod tests {
         let mid: Point = std::array::from_fn(|i| (b.min[i] + b.max[i]) / 2.0);
         mesh.into_iter()
             .map(|t| {
-                let out: Point = std::array::from_fn(|i| t[0][i] + t[1][i] + t[2][i] - 3.0 * (mid[i] - if i == 0 { 1.0 } else { 0.0 }));
-                if dot(cross(&t), out) < 0.0 { [t[0], t[2], t[1]] } else { t }
+                let out: Point = std::array::from_fn(|i| {
+                    t[0][i] + t[1][i] + t[2][i] - 3.0 * (mid[i] - if i == 0 { 1.0 } else { 0.0 })
+                });
+                if dot(cross(&t), out) < 0.0 {
+                    [t[0], t[2], t[1]]
+                } else {
+                    t
+                }
             })
             .collect()
     }

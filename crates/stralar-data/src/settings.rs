@@ -76,7 +76,10 @@ pub fn tabs() -> &'static [Tab] {
 }
 
 fn fields() -> impl Iterator<Item = &'static Field> {
-    tabs().iter().flat_map(|t| &t.groups).flat_map(|g| &g.fields)
+    tabs()
+        .iter()
+        .flat_map(|t| &t.groups)
+        .flat_map(|g| &g.fields)
 }
 
 impl Field {
@@ -87,7 +90,11 @@ impl Field {
     /// Eine Zahl so, wie sie im Feld steht.
     pub fn show(&self, value: f64) -> String {
         let v = value * self.factor;
-        let text = if self.integer { format!("{v:.0}") } else { format!("{v:.3}") };
+        let text = if self.integer {
+            format!("{v:.0}")
+        } else {
+            format!("{v:.3}")
+        };
         let text = if text.contains('.') {
             text.trim_end_matches('0').trim_end_matches('.').to_owned()
         } else {
@@ -106,9 +113,15 @@ impl Field {
     }
 
     pub fn number(&self, v: f64) -> Value {
-        let v = v.max(self.min.unwrap_or(f64::MIN)).min(self.max.unwrap_or(f64::MAX));
+        let v = v
+            .max(self.min.unwrap_or(f64::MIN))
+            .min(self.max.unwrap_or(f64::MAX));
         let v = (v * 1e6).round() / 1e6;
-        if self.integer { json!(v.round() as i64) } else { json!(v) }
+        if self.integer {
+            json!(v.round() as i64)
+        } else {
+            json!(v)
+        }
     }
 }
 
@@ -129,20 +142,27 @@ impl Settings {
 
     /// Wechselt das Druckprofil. Eigene Änderungen bleiben.
     pub fn set_process(&mut self, process: &Process) {
-        self.base = fields().map(|f| ((f.place, f.key.clone()), f.default.clone())).collect();
+        self.base = fields()
+            .map(|f| ((f.place, f.key.clone()), f.default.clone()))
+            .collect();
         for (key, value) in &process.values {
             // Drucker- und Namensfelder des Profils gehören nicht hierher
             if value.is_number() || value.is_boolean() || value.is_string() {
-                self.base.insert((Place::Process, key.clone()), value.clone());
+                self.base
+                    .insert((Place::Process, key.clone()), value.clone());
             }
         }
         let base = &self.base;
-        self.changed.retain(|k, v| base.get(k).is_none_or(|b| !same(b, v)));
+        self.changed
+            .retain(|k, v| base.get(k).is_none_or(|b| !same(b, v)));
     }
 
     pub fn get(&self, place: Place, key: &str) -> &Value {
         let k = (place, key.to_owned());
-        self.changed.get(&k).or_else(|| self.base.get(&k)).unwrap_or(&Value::Null)
+        self.changed
+            .get(&k)
+            .or_else(|| self.base.get(&k))
+            .unwrap_or(&Value::Null)
     }
 
     pub fn number(&self, place: Place, key: &str) -> f64 {
@@ -182,7 +202,11 @@ impl Settings {
     pub fn export(&self) -> Value {
         let mut out = Map::new();
         for ((place, key), value) in &self.changed {
-            let part = if *place == Place::Process { "process" } else { "support" };
+            let part = if *place == Place::Process {
+                "process"
+            } else {
+                "support"
+            };
             out.entry(part).or_insert_with(|| json!({}))[key] = value.clone();
         }
         Value::Object(out)
@@ -191,8 +215,14 @@ impl Settings {
     /// Nimmt nur an, was es als Einstellung gibt.
     pub fn import(&mut self, saved: &Value) {
         for f in fields() {
-            let part = if f.place == Place::Process { "process" } else { "support" };
-            let Some(v) = saved.get(part).and_then(|p| p.get(&f.key)) else { continue };
+            let part = if f.place == Place::Process {
+                "process"
+            } else {
+                "support"
+            };
+            let Some(v) = saved.get(part).and_then(|p| p.get(&f.key)) else {
+                continue;
+            };
             let good = match f.kind {
                 Kind::Number => v.as_f64().map(|n| f.number(n)),
                 Kind::Switch => v.is_boolean().then(|| v.clone()),

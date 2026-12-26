@@ -63,7 +63,10 @@ impl Job {
         for slot in tool_order(self.model_slot, &self.settings, self.slots.len()) {
             let f = self.slots[slot].filament();
             let Some(v) = f.for_printer(&self.printer.id) else {
-                return Some(format!("{} ist für diesen Drucker nicht vorgesehen", f.name));
+                return Some(format!(
+                    "{} ist für diesen Drucker nicht vorgesehen",
+                    f.name
+                ));
             };
             if v.bed(self.plate).is_none() {
                 return Some(format!("{} hält nicht auf dieser Platte", f.name));
@@ -82,14 +85,22 @@ impl Job {
         let mut process = self.settings.all(Place::Process);
         for key in ["supportFilament", "supportInterfaceFilament"] {
             let slot = self.settings.number(Place::Process, key) as usize;
-            let tool = slot.checked_sub(1).and_then(|s| order.iter().position(|o| *o == s));
+            let tool = slot
+                .checked_sub(1)
+                .and_then(|s| order.iter().position(|o| *o == s));
             // Der Kern zählt Werkzeuge ab 1, 0 heißt „wie das Teil"
-            process.insert(key.into(), json!(tool.filter(|t| *t > 0).map_or(0, |t| t + 1)));
+            process.insert(
+                key.into(),
+                json!(tool.filter(|t| *t > 0).map_or(0, |t| t + 1)),
+            );
         }
         for key in ["id", "name"] {
             process.remove(key);
         }
-        process.insert("filamentDiameter".into(), filaments[0]["filamentDiameter"].clone());
+        process.insert(
+            "filamentDiameter".into(),
+            filaments[0]["filamentDiameter"].clone(),
+        );
         let p = self.printer;
         Ok(json!({
             "version": 1,
@@ -119,7 +130,9 @@ impl Job {
 
     fn filament_json(&self, slot: &Slot) -> Result<Value, String> {
         let f = slot.filament();
-        let v: &Variant = f.for_printer(&self.printer.id).ok_or("Filament passt nicht zum Drucker")?;
+        let v: &Variant = f
+            .for_printer(&self.printer.id)
+            .ok_or("Filament passt nicht zum Drucker")?;
         let (first, rest) = v.bed(self.plate).ok_or("Filament passt nicht zur Platte")?;
         let mut o = Map::new();
         let mut put = |k: &str, value: Value| {
@@ -131,11 +144,20 @@ impl Job {
         put("name", json!(v.name));
         put("vendor", json!(f.vendor));
         put("material", json!(f.material));
-        put("color", json!(format!("#{:02x}{:02x}{:02x}", slot.color[0], slot.color[1], slot.color[2])));
+        put(
+            "color",
+            json!(format!(
+                "#{:02x}{:02x}{:02x}",
+                slot.color[0], slot.color[1], slot.color[2]
+            )),
+        );
         put("filamentDiameter", json!(v.filament_diameter));
         put("flowRatio", json!(v.flow_ratio));
         put("nozzleTemperature", json!(v.nozzle_temperature));
-        put("nozzleTemperatureInitialLayer", json!(v.nozzle_temperature_initial_layer));
+        put(
+            "nozzleTemperatureInitialLayer",
+            json!(v.nozzle_temperature_initial_layer),
+        );
         put("bedTemperature", json!(rest));
         put("bedTemperatureInitialLayer", json!(first));
         put("maxVolumetricSpeed", json!(v.max_volumetric_speed));

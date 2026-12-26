@@ -1,0 +1,242 @@
+//! Bedient die Oberfläche ohne Fenster und prüft, was dabei herauskommt.
+
+use super::*;
+use crate::state::Work;
+use crate::theme::{DARK, LIGHT};
+use std::path::Path;
+use stralar_data::{Place, tabs};
+
+const SIZE: [u32; 2] = [1360, 860];
+
+struct Bench {
+    app: App,
+    gfx: Gfx,
+    target: wgpu::Texture,
+}
+
+impl Bench {
+    /// `None` auf Rechnern ganz ohne Grafik.
+    fn new(theme: Theme) -> Option<Self> {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+        let gfx = Gfx::new(&adapter, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+        let target = gfx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: SIZE[0],
+                height: SIZE[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        Some(Self {
+            app: App::new(theme),
+            gfx,
+            target,
+        })
+    }
+
+    fn frame(&mut self) {
+        let view = self.target.create_view(&Default::default());
+        self.app
+            .frame(&mut self.gfx, &view, SIZE, Some((14, 20)), &|| ());
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        self.app.ui.input.mouse = [x, y];
+        self.app.ui.input.pressed = true;
+        self.app.ui.input.down = true;
+        self.frame();
+        self.app.ui.input.released = true;
+        self.app.ui.input.down = false;
+        self.frame();
+    }
+
+    fn write(&mut self, text: &str) {
+        self.app.ui.input.typed.push_str(text);
+        self.frame();
+    }
+
+    fn wait(&mut self) {
+        while matches!(self.app.state.work, Work::Running { .. }) {
+            self.app.state.collect();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Schreibt das Bild als PPM, wenn `STRALAR_BILDER` auf einen Ordner zeigt.
+    fn picture(&mut self, name: &str) {
+        self.app.ui.input.mouse = [-1.0; 2];
+        self.frame();
+        let Some(folder) = std::env::var_os("STRALAR_BILDER") else {
+            return;
+        };
+        let row = (SIZE[0] * 4).next_multiple_of(256);
+        let buffer = self.gfx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * SIZE[1]),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut e = self.gfx.device.create_command_encoder(&Default::default());
+        e.copy_texture_to_buffer(
+            self.target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            self.target.size(),
+        );
+        self.gfx.queue.submit([e.finish()]);
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        self.gfx
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let data = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        let mut out = format!("P6 {} {} 255\n", SIZE[0], SIZE[1]).into_bytes();
+        for line in data.chunks(row as usize) {
+            out.extend(
+                line[..SIZE[0] as usize * 4]
+                    .chunks(4)
+                    .flat_map(|p| [p[0], p[1], p[2]]),
+            );
+        }
+        std::fs::write(Path::new(&folder).join(format!("{name}.ppm")), out).unwrap();
+    }
+}
+
+/// Ein Tisch: vier Beine und eine Platte, braucht also Stützen.
+fn table() -> Part {
+    let mut mesh = Vec::new();
+    let mut cuboid = |a: [f32; 3], b: [f32; 3]| {
+        let p = |i: usize| -> [f32; 3] {
+            std::array::from_fn(|k| if i >> k & 1 == 1 { b[k] } else { a[k] })
+        };
+        for q in [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            mesh.push([p(q[0]), p(q[1]), p(q[2])]);
+            mesh.push([p(q[0]), p(q[2]), p(q[3])]);
+        }
+    };
+    for (x, y) in [(0.0, 0.0), (52.0, 0.0), (0.0, 32.0), (52.0, 32.0)] {
+        cuboid([x, y, 0.0], [x + 8.0, y + 8.0, 24.5]);
+    }
+    cuboid([0.0, 0.0, 24.0], [60.0, 40.0, 30.0]);
+    Part::new("Tisch".into(), mesh)
+}
+
+#[test]
+fn every_page_draws_and_reacts() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = Bench::new(theme) else {
+            return;
+        };
+        b.picture(&format!("{look}-leer"));
+        b.app.state.add(table());
+        b.app.state.look_at_parts();
+        b.app.state.set(Place::Support, "enabled", true.into());
+        b.picture(&format!("{look}-einfach"));
+        b.click(1180.0, 210.0);
+        assert!(b.app.ui.popup.is_some(), "the material list opens");
+        b.picture(&format!("{look}-material"));
+        b.click(300.0, 780.0);
+        assert!(b.app.ui.popup.is_none(), "a click elsewhere closes it");
+        // Oben rechts auf Profi
+        b.click(1300.0, 32.0);
+        assert!(b.app.state.expert);
+        b.picture(&format!("{look}-profi"));
+        b.app.state.tab = 1;
+        b.picture(&format!("{look}-profi-reiter"));
+        b.app.state.page = Page::Filament(1);
+        b.app.state.candidate = Some(b.app.state.slots[1].filament);
+        b.picture(&format!("{look}-filament"));
+        b.app.state.page = Page::Prepare;
+        if stralar_engine::find_engine().is_some() {
+            b.app.state.start(|| ());
+            b.wait();
+            let s = b.app.state.sliced.clone().expect("sliced");
+            assert!(s.problems.is_empty(), "{:?}", s.problems);
+            assert_eq!(b.app.state.page, Page::Preview);
+            b.picture(&format!("{look}-vorschau"));
+            b.app.state.layer /= 2;
+            b.picture(&format!("{look}-vorschau-halb"));
+        }
+    }
+}
+
+#[test]
+fn a_setting_can_be_typed_found_and_reset() {
+    let Some(mut b) = Bench::new(DARK) else {
+        return;
+    };
+    b.app.state.expert = true;
+    b.frame();
+    b.click(200.0, 150.0);
+    b.write("Schichthöhe");
+    assert_eq!(b.app.state.search, "Schichthöhe");
+    let f = tabs()
+        .iter()
+        .flat_map(|t| &t.groups)
+        .flat_map(|g| &g.fields)
+        .find(|f| f.key == "layerHeight")
+        .unwrap();
+    // Erstes Treffer-Feld: rechts in der ersten Zeile unter der Überschrift
+    b.click(430.0, 64.0 + 136.0 + 10.0 + 44.0 + 23.0);
+    b.write("0,16");
+    b.app.ui.input.keys.push(Key::Enter);
+    b.frame();
+    assert_eq!(b.app.state.settings.number(f.place, &f.key), 0.16);
+    assert!(b.app.state.settings.is_changed(f.place, &f.key));
+    assert!(b.app.ui.edit.is_none());
+}
+
+#[test]
+fn a_part_can_be_picked_moved_and_removed() {
+    let Some(mut b) = Bench::new(DARK) else {
+        return;
+    };
+    b.app.state.add(table());
+    b.app.state.selected = None;
+    b.app.state.look_at_parts();
+    b.frame();
+    let middle = [500.0, 64.0 + 398.0];
+    b.app.ui.input.mouse = middle;
+    b.app.ui.input.pressed = true;
+    b.app.ui.input.down = true;
+    b.frame();
+    assert_eq!(b.app.state.selected, Some(0));
+    let before = b.app.state.parts[0].at;
+    b.app.ui.input.mouse = [middle[0] + 80.0, middle[1]];
+    b.frame();
+    assert_ne!(b.app.state.parts[0].at, before);
+    b.app.ui.input.down = false;
+    b.app.ui.input.released = true;
+    b.frame();
+    let after = b.app.state.parts[0].at;
+    b.app.ui.input.mouse = [middle[0] - 80.0, middle[1]];
+    b.frame();
+    assert_eq!(b.app.state.parts[0].at, after, "let go means let go");
+    b.app.ui.input.keys.push(Key::Delete);
+    b.frame();
+    assert!(b.app.state.parts.is_empty());
+}

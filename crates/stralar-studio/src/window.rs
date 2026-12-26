@@ -1,0 +1,340 @@
+//! Fenster, Eingaben und Dateidialoge.
+
+use crate::app::App;
+use crate::gfx::Gfx;
+use crate::state::Ask;
+use crate::theme::{DARK, LIGHT};
+use crate::ui::Key;
+use crate::{store, system};
+use std::path::PathBuf;
+use std::sync::Arc;
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
+use winit::keyboard::{Key as WinitKey, NamedKey};
+use winit::window::{Theme, Window, WindowId};
+
+enum News {
+    Dark(bool),
+    /// Die Berechnung ist fertig.
+    Done,
+    Open(Vec<PathBuf>),
+    Saved(Result<PathBuf, String>),
+}
+
+struct Screen {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    gfx: Gfx,
+}
+
+struct Program {
+    app: App,
+    proxy: EventLoopProxy<News>,
+    screen: Option<Screen>,
+    failed: Option<String>,
+    /// Hat das Portal schon gesprochen, zählt nur noch das.
+    told: bool,
+    clock: Option<(u32, u32)>,
+    waiting: Vec<PathBuf>,
+}
+
+pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
+    let events = EventLoop::<News>::with_user_event()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let proxy = events.create_proxy();
+    let tell = proxy.clone();
+    system::watch(move |dark| {
+        let _ = tell.send_event(News::Dark(dark));
+    });
+    let mut app = App::new(DARK);
+    if let Some(v) = store::load() {
+        app.state.import(&v);
+    }
+    let mut p = Program {
+        app,
+        proxy,
+        screen: None,
+        failed: None,
+        told: false,
+        clock: None,
+        waiting: files,
+    };
+    events.run_app(&mut p).map_err(|e| e.to_string())?;
+    p.failed.map_or(Ok(()), Err)
+}
+
+impl Screen {
+    fn new(events: &ActiveEventLoop) -> Result<Self, String> {
+        let look = Window::default_attributes()
+            .with_title("Stralar Studio")
+            .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0))
+            .with_min_inner_size(winit::dpi::LogicalSize::new(1080.0, 680.0));
+        #[cfg(target_os = "linux")]
+        let look = {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            look.with_name("de.stralar.Studio", "stralar-studio")
+        };
+        let window = Arc::new(events.create_window(look).map_err(|e| e.to_string())?);
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| e.to_string())?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        }))
+        .map_err(|e| format!("Keine passende Grafikkarte: {e}"))?;
+        let size = window.inner_size();
+        let mut config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .ok_or("Die Grafikkarte kann in dieses Fenster nicht zeichnen")?;
+        // Farben sind schon so gemeint, wie sie auf den Schirm sollen
+        let formats = surface.get_capabilities(&adapter).formats;
+        config.format = formats
+            .iter()
+            .copied()
+            .find(|f| !f.has_srgb_suffix())
+            .unwrap_or(config.format);
+        config.present_mode = wgpu::PresentMode::AutoVsync;
+        let gfx = Gfx::new(&adapter, config.format)?;
+        surface.configure(&gfx.device, &config);
+        Ok(Self {
+            window,
+            surface,
+            config,
+            gfx,
+        })
+    }
+}
+
+impl Program {
+    fn draw(&mut self) {
+        let Some(s) = &mut self.screen else { return };
+        use wgpu::CurrentSurfaceTexture as Got;
+        let texture = match s.surface.get_current_texture() {
+            Got::Success(t) | Got::Suboptimal(t) => t,
+            Got::Outdated | Got::Lost => {
+                s.surface.configure(&s.gfx.device, &s.config);
+                s.window.request_redraw();
+                return;
+            }
+            Got::Timeout | Got::Occluded | Got::Validation => return,
+        };
+        let view = texture.texture.create_view(&Default::default());
+        let size = [s.config.width, s.config.height];
+        let proxy = self.proxy.clone();
+        let wake = move || {
+            let _ = proxy.send_event(News::Done);
+        };
+        self.app.frame(&mut s.gfx, &view, size, self.clock, &wake);
+        s.window.pre_present_notify();
+        s.gfx.queue.present(texture);
+        if self.app.ui.again {
+            s.window.request_redraw();
+        }
+        if let Some(ask) = self.app.state.ask.take() {
+            self.ask(ask);
+        }
+    }
+
+    fn redraw(&self) {
+        if let Some(s) = &self.screen {
+            s.window.request_redraw();
+        }
+    }
+
+    /// Dateidialoge laufen nebenher, das Fenster bleibt bedienbar.
+    fn ask(&self, ask: Ask) {
+        let Some(s) = &self.screen else { return };
+        let proxy = self.proxy.clone();
+        let dialog = rfd::AsyncFileDialog::new().set_parent(&*s.window);
+        match ask {
+            Ask::Open => {
+                let pick = dialog
+                    .set_title("Teil öffnen")
+                    .add_filter("STL", &["stl", "STL"])
+                    .pick_files();
+                std::thread::spawn(move || {
+                    if let Some(files) = pollster::block_on(pick) {
+                        let _ = proxy.send_event(News::Open(
+                            files.iter().map(|f| f.path().to_owned()).collect(),
+                        ));
+                    }
+                });
+            }
+            Ask::Save => {
+                // Gesichert wird genau das, was beim Klick zu sehen war
+                let Some(sliced) = self
+                    .app
+                    .state
+                    .sliced
+                    .clone()
+                    .filter(|s| s.problems.is_empty())
+                else {
+                    return;
+                };
+                let name = self
+                    .app
+                    .state
+                    .parts
+                    .first()
+                    .map_or("Druck", |p| p.name.as_str());
+                let pick = dialog
+                    .set_title("G-Code sichern")
+                    .set_file_name(format!("{name}.gcode"))
+                    .add_filter("G-Code", &["gcode"])
+                    .save_file();
+                std::thread::spawn(move || {
+                    if let Some(file) = pollster::block_on(pick) {
+                        let path = file.path().to_owned();
+                        let done = std::fs::write(&path, &sliced.gcode)
+                            .map(|()| path)
+                            .map_err(|e| e.to_string());
+                        let _ = proxy.send_event(News::Saved(done));
+                    }
+                });
+            }
+        }
+    }
+
+    fn set_dark(&mut self, dark: bool) {
+        self.app.ui.theme = if dark { DARK } else { LIGHT };
+        self.redraw();
+    }
+
+    fn save(&self) {
+        if let Err(e) = store::save(&self.app.state.export()) {
+            eprintln!("stralar-studio: Einstellungen nicht gesichert: {e}");
+        }
+    }
+}
+
+impl ApplicationHandler<News> for Program {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.screen.is_some() {
+            return;
+        }
+        match Screen::new(events) {
+            Ok(s) => {
+                self.app.ui.scale = s.window.scale_factor() as f32;
+                if let (Some(theme), false) = (s.window.theme(), self.told) {
+                    self.app.ui.theme = if theme == Theme::Light { LIGHT } else { DARK };
+                }
+                s.window.request_redraw();
+                self.screen = Some(s);
+            }
+            Err(e) => {
+                self.failed = Some(e);
+                events.exit();
+            }
+        }
+        for f in std::mem::take(&mut self.waiting) {
+            self.app.state.load(f);
+        }
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, news: News) {
+        match news {
+            News::Dark(dark) => {
+                self.told = true;
+                self.set_dark(dark);
+            }
+            News::Done => {
+                if self.app.state.collect() {
+                    self.clock = system::clock();
+                }
+            }
+            News::Open(files) => files.into_iter().for_each(|f| self.app.state.load(f)),
+            News::Saved(Ok(path)) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.app.state.message = Some(format!("{name} gesichert"));
+            }
+            News::Saved(Err(e)) => self.app.state.message = Some(format!("Nicht gesichert: {e}")),
+        }
+        self.redraw();
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let input = &mut self.app.ui.input;
+        match event {
+            WindowEvent::CloseRequested => {
+                self.save();
+                events.exit();
+                return;
+            }
+            WindowEvent::RedrawRequested => return self.draw(),
+            WindowEvent::Resized(size) => {
+                if let Some(s) = &mut self.screen {
+                    let most = s.gfx.device.limits().max_texture_dimension_2d;
+                    s.config.width = size.width.clamp(1, most);
+                    s.config.height = size.height.clamp(1, most);
+                    s.surface.configure(&s.gfx.device, &s.config);
+                }
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.app.ui.scale = scale_factor as f32
+            }
+            WindowEvent::ThemeChanged(theme) if !self.told => self.set_dark(theme == Theme::Dark),
+            WindowEvent::DroppedFile(path) => self.app.state.load(path),
+            WindowEvent::ModifiersChanged(m) => input.shift = m.state().shift_key(),
+            WindowEvent::CursorMoved { position, .. } => {
+                let k = self.app.ui.scale;
+                self.app.ui.input.mouse = [position.x as f32 / k, position.y as f32 / k];
+            }
+            WindowEvent::CursorLeft { .. } if !input.down => input.mouse = [-1.0; 2],
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                match button {
+                    MouseButton::Left => {
+                        input.down = down;
+                        input.pressed |= down;
+                        input.released |= !down;
+                    }
+                    MouseButton::Right | MouseButton::Middle => self.app.second = down,
+                    _ => return,
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                input.wheel += match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 48.0,
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let key = match event.logical_key {
+                    WinitKey::Named(NamedKey::Enter) => Key::Enter,
+                    WinitKey::Named(NamedKey::Escape) => Key::Escape,
+                    WinitKey::Named(NamedKey::Backspace) => Key::Backspace,
+                    WinitKey::Named(NamedKey::Delete) => Key::Delete,
+                    WinitKey::Named(NamedKey::Tab) => Key::Tab,
+                    WinitKey::Named(NamedKey::ArrowUp) => Key::Up,
+                    WinitKey::Named(NamedKey::ArrowDown) => Key::Down,
+                    WinitKey::Named(NamedKey::ArrowLeft) => Key::Left,
+                    WinitKey::Named(NamedKey::ArrowRight) => Key::Right,
+                    _ => {
+                        if let Some(t) = &event.text {
+                            input.typed.push_str(t);
+                        }
+                        self.redraw();
+                        return;
+                    }
+                };
+                input.keys.push(key);
+            }
+            WindowEvent::Focused(false) => {
+                self.save();
+                return;
+            }
+            WindowEvent::CursorLeft { .. } | WindowEvent::Focused(true) => {}
+            _ => return,
+        }
+        self.redraw();
+    }
+}

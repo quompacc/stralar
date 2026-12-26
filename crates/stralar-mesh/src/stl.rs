@@ -25,15 +25,22 @@ const MOST: usize = 30_000_000;
 /// Liest STL, binär oder als Text.
 pub fn load_stl(bytes: &[u8]) -> Result<Vec<Triangle>, LoadError> {
     // Auch binäre Dateien beginnen manchmal mit „solid": Die Länge entscheidet
-    let count = bytes.get(80..84).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let count = bytes
+        .get(80..84)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
     if let Some(count) = count
-        && count.checked_mul(50).and_then(|n| n.checked_add(84)).is_some_and(|n| n <= bytes.len() && (n == bytes.len() || !bytes.starts_with(b"solid")))
+        && count
+            .checked_mul(50)
+            .and_then(|n| n.checked_add(84))
+            .is_some_and(|n| n <= bytes.len() && (n == bytes.len() || !bytes.starts_with(b"solid")))
     {
         if count > MOST {
             return Err(LoadError::TooLarge);
         }
         let list = bytes[84..84 + count * 50]
-            .chunks_exact(50)
+            .as_chunks::<50>()
+            .0
+            .iter()
             .map(|c| {
                 std::array::from_fn(|p| {
                     std::array::from_fn(|a| {
@@ -51,7 +58,9 @@ pub fn load_stl(bytes: &[u8]) -> Result<Vec<Triangle>, LoadError> {
     let text = String::from_utf8_lossy(bytes);
     let mut points = Vec::new();
     for line in text.lines() {
-        let Some(rest) = line.trim_start().strip_prefix("vertex") else { continue };
+        let Some(rest) = line.trim_start().strip_prefix("vertex") else {
+            continue;
+        };
         let mut n = rest.split_whitespace().map(str::parse::<f32>);
         let mut next = || n.next().and_then(Result::ok).ok_or(LoadError::Broken);
         points.push([next()?, next()?, next()?]);
@@ -62,15 +71,31 @@ pub fn load_stl(bytes: &[u8]) -> Result<Vec<Triangle>, LoadError> {
     if !points.len().is_multiple_of(3) {
         return Err(LoadError::Broken);
     }
-    clean(points.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect())
+    clean(
+        points
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|c| [c[0], c[1], c[2]])
+            .collect(),
+    )
 }
 
 fn clean(mut list: Vec<Triangle>) -> Result<Vec<Triangle>, LoadError> {
-    if list.iter().flatten().flatten().any(|v| !v.is_finite() || v.abs() > 1e6) {
+    if list
+        .iter()
+        .flatten()
+        .flatten()
+        .any(|v| !v.is_finite() || v.abs() > 1e6)
+    {
         return Err(LoadError::Broken);
     }
     list.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
-    if list.is_empty() { Err(LoadError::Empty) } else { Ok(list) }
+    if list.is_empty() {
+        Err(LoadError::Empty)
+    } else {
+        Ok(list)
+    }
 }
 
 pub fn write_stl(triangles: &[Triangle]) -> Vec<u8> {

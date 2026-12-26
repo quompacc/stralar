@@ -1,1 +1,31 @@
-fn main(){}
+//! Stralar Studio: ein Slicer als eigenständiges Programm.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+// Zeichenbefehle nehmen Ort, Größe, Schrift und Farbe: Ein Bündel dafür wäre nur länger
+#![allow(clippy::too_many_arguments)]
+
+mod app;
+mod camera;
+mod font;
+mod gfx;
+mod icons;
+mod state;
+mod store;
+mod system;
+mod theme;
+mod ui;
+mod view_expert;
+mod view_filament;
+mod view_preview;
+mod view_simple;
+mod view_top;
+mod widgets;
+mod window;
+
+fn main() {
+    let files: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
+    if let Err(e) = window::run(files) {
+        eprintln!("stralar-studio: {e}");
+        std::process::exit(1);
+    }
+}

@@ -12,8 +12,13 @@ pub enum Plate {
 }
 
 impl Plate {
-    pub const ALL: [Plate; 5] =
-        [Plate::Textured, Plate::Hot, Plate::Engineering, Plate::Cool, Plate::Supertack];
+    pub const ALL: [Plate; 5] = [
+        Plate::Textured,
+        Plate::Hot,
+        Plate::Engineering,
+        Plate::Cool,
+        Plate::Supertack,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -137,7 +142,9 @@ impl FilamentLibrary {
     }
 
     pub fn find(&self, vendor: &str, name: &str) -> Option<usize> {
-        self.filaments.iter().position(|f| f.vendor == vendor && f.name == name)
+        self.filaments
+            .iter()
+            .position(|f| f.vendor == vendor && f.name == name)
     }
 }
 
@@ -152,7 +159,11 @@ mod tests {
         for f in &lib.filaments {
             assert!(!f.variants.is_empty());
             for v in &f.variants {
-                assert!((150.0..=400.0).contains(&v.nozzle_temperature), "{}", v.name);
+                assert!(
+                    (150.0..=400.0).contains(&v.nozzle_temperature),
+                    "{}",
+                    v.name
+                );
                 // schäumendes PLA liegt bei 0,45
                 assert!(v.flow_ratio > 0.4 && v.flow_ratio < 1.6, "{}", v.name);
                 assert!(v.max_volumetric_speed > 0.0, "{}", v.name);
@@ -165,7 +176,11 @@ mod tests {
     #[test]
     fn a_printer_gets_its_own_values_before_the_general_ones() {
         let lib = FilamentLibrary::get();
-        let own = lib.filaments.iter().find(|f| f.vendor == "Bambu Lab" && f.name == "PLA Basic").unwrap();
+        let own = lib
+            .filaments
+            .iter()
+            .find(|f| f.vendor == "Bambu Lab" && f.name == "PLA Basic")
+            .unwrap();
         let v = own.for_printer("bbl-x1-carbon-0.4").unwrap();
         assert!(v.printers.iter().any(|p| p == "bbl-x1-carbon-0.4"));
         let general = own.for_printer("gibt-es-nicht").unwrap();

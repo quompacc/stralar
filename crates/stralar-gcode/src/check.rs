@@ -34,12 +34,25 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
     let mut out = Vec::new();
     let mut add = |text: String, line: Option<u32>| {
         if out.len() < 20 && !out.iter().any(|p: &Problem| p.text == text) {
-            out.push(Problem { text, line: line.map(|l| l + 1) });
+            out.push(Problem {
+                text,
+                line: line.map(|l| l + 1),
+            });
         }
     };
-    match text.lines().find_map(|l| l.strip_prefix("; Printer preset: ")) {
+    match text
+        .lines()
+        .find_map(|l| l.strip_prefix("; Printer preset: "))
+    {
         Some(name) if name.trim() == limits.printer => {}
-        Some(name) => add(format!("Die Datei ist für {}, nicht für {}", name.trim(), limits.printer), None),
+        Some(name) => add(
+            format!(
+                "Die Datei ist für {}, nicht für {}",
+                name.trim(),
+                limits.printer
+            ),
+            None,
+        ),
         None => add("In der Datei steht kein Drucker".into(), None),
     }
     for (n, line) in text.lines().enumerate() {
@@ -54,11 +67,20 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
     }
     let first_line = program.moves[program.body.start].line;
     if limits.needs_home && !program.homes.iter().any(|l| *l < first_line) {
-        add("Der Startablauf fährt den Drucker nicht auf seinen Nullpunkt".into(), None);
+        add(
+            "Der Startablauf fährt den Drucker nicht auf seinen Nullpunkt".into(),
+            None,
+        );
     }
     for (line, bed, t) in &program.heats {
         if *t > if *bed { BED_MAX } else { NOZZLE_MAX } {
-            add(format!("{} auf {t:.0} °C ist zu heiß", if *bed { "Bett" } else { "Düse" }), Some(*line));
+            add(
+                format!(
+                    "{} auf {t:.0} °C ist zu heiß",
+                    if *bed { "Bett" } else { "Düse" }
+                ),
+                Some(*line),
+            );
         }
     }
     let mut nozzle = 0.0;
@@ -79,21 +101,33 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
             }
         }
         if z > bz + 0.01 {
-            add(format!("Eine Fahrt geht über {bz:.0} mm Höhe hinaus"), Some(m.line));
+            add(
+                format!("Eine Fahrt geht über {bz:.0} mm Höhe hinaus"),
+                Some(m.line),
+            );
         }
         if m.prints() {
             if z <= 0.0 {
                 add("Eine Bahn liegt im Druckbett".into(), Some(m.line));
             }
             if nozzle < COLD {
-                add(format!("Die Düse ist beim Drucken nur auf {nozzle:.0} °C"), Some(m.line));
+                add(
+                    format!("Die Düse ist beim Drucken nur auf {nozzle:.0} °C"),
+                    Some(m.line),
+                );
             }
             if corner(m.to) {
-                add("Eine Bahn liegt in der gesperrten Ecke".into(), Some(m.line));
+                add(
+                    "Eine Bahn liegt in der gesperrten Ecke".into(),
+                    Some(m.line),
+                );
             }
             let length = m.length_xy();
             if length > 0.5 && m.extruded * FILAMENT_AREA / length > THICKEST {
-                add("Es wird viel zu viel Filament gefördert".into(), Some(m.line));
+                add(
+                    "Es wird viel zu viel Filament gefördert".into(),
+                    Some(m.line),
+                );
             }
         }
     }
@@ -101,10 +135,16 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
     let top = program.layers.iter().map(|l| l.z).fold(0.0, f32::max);
     for m in &program.moves[program.body.end..] {
         if m.to[2] > bz + 0.01 {
-            add(format!("Der Endablauf fährt über {bz:.0} mm Höhe hinaus"), Some(m.line));
+            add(
+                format!("Der Endablauf fährt über {bz:.0} mm Höhe hinaus"),
+                Some(m.line),
+            );
         }
         if m.length_xy() > 1.0 && m.to[2] < top - 0.01 && over_bed(m.to, bx, by) {
-            add("Der Endablauf fährt durch das fertige Teil".into(), Some(m.line));
+            add(
+                "Der Endablauf fährt durch das fertige Teil".into(),
+                Some(m.line),
+            );
         }
     }
     out
@@ -122,7 +162,9 @@ fn inside(area: &[[f32; 2]], p: [f32; 3]) -> bool {
     let mut j = area.len() - 1;
     for i in 0..area.len() {
         let (a, b) = (area[i], area[j]);
-        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
             hit = !hit;
         }
         j = i;
@@ -151,19 +193,28 @@ mod tests {
     }
 
     fn found(text: &str) -> Vec<String> {
-        check(text, &read(text), &limits()).into_iter().map(|p| p.text).collect()
+        check(text, &read(text), &limits())
+            .into_iter()
+            .map(|p| p.text)
+            .collect()
     }
 
     #[test]
     fn a_clean_print_passes() {
-        assert_eq!(found(&program("", "", "G91\nG1 Z10\nG90\nG0 X20 Y250")), Vec::<String>::new());
+        assert_eq!(
+            found(&program("", "", "G91\nG1 Z10\nG90\nG0 X20 Y250")),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
     fn a_file_for_another_printer_is_refused() {
         let text = program("", "", "").replace("X1 Carbon", "A1 mini");
         assert!(found(&text)[0].contains("A1 mini"));
-        assert!(found(&program("", "", "").replace("; Printer preset", "; x"))[0].contains("kein Drucker"));
+        assert!(
+            found(&program("", "", "").replace("; Printer preset", "; x"))[0]
+                .contains("kein Drucker")
+        );
     }
 
     #[test]
@@ -194,7 +245,9 @@ mod tests {
     #[test]
     fn a_wrong_filament_mode_is_refused() {
         // M83 bliebe stehen: Aus Summen würden riesige Einzelmengen
-        assert!(found(&program("", "M83\nG1 X121 Y100 E900\nM82", ""))[0].contains("zu viel Filament"));
+        assert!(
+            found(&program("", "M83\nG1 X121 Y100 E900\nM82", ""))[0].contains("zu viel Filament")
+        );
     }
 
     #[test]

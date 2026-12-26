@@ -19,7 +19,11 @@ pub fn rewrite_progress(text: &str, total: f64) -> String {
             continue;
         }
         if next < body.len() && body[next].line == n {
-            let percent = if sum > 0.0 { (done / sum * 100.0).floor().min(99.0) as u32 } else { 0 };
+            let percent = if sum > 0.0 {
+                (done / sum * 100.0).floor().min(99.0) as u32
+            } else {
+                0
+            };
             let minutes = ((sum - done) * scale / 60.0).ceil() as u32;
             if shown != Some((percent, minutes)) {
                 shown = Some((percent, minutes));
@@ -47,22 +51,46 @@ mod tests {
     fn a_hundred_percent_comes_only_after_the_last_line() {
         let mut text = String::from("M82\nG92 E0\n");
         for i in 0..600 {
-            text += &format!(";LAYER:{i}\nM73 L{}\nM73 P{} R0\nG1 Z{} F600\n;TYPE:INFILL\n", i + 1, (i + 1) * 100 / 600, 0.1 * (i + 1) as f32);
-            text += &format!("G1 X{} Y5 E{} F1200\n", if i % 2 == 0 { 50 } else { 0 }, i + 1);
+            text += &format!(
+                ";LAYER:{i}\nM73 L{}\nM73 P{} R0\nG1 Z{} F600\n;TYPE:INFILL\n",
+                i + 1,
+                (i + 1) * 100 / 600,
+                0.1 * (i + 1) as f32
+            );
+            text += &format!(
+                "G1 X{} Y5 E{} F1200\n",
+                if i % 2 == 0 { 50 } else { 0 },
+                i + 1
+            );
         }
         text += "M107\nM104 S0\n";
         let new = rewrite_progress(&text, 3600.0);
         let lines: Vec<_> = new.lines().collect();
-        let hundred: Vec<_> = lines.iter().enumerate().filter(|(_, l)| l.starts_with("M73 P100")).map(|(i, _)| i).collect();
+        let hundred: Vec<_> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with("M73 P100"))
+            .map(|(i, _)| i)
+            .collect();
         let last_print = lines.iter().rposition(|l| l.starts_with("G1 X")).unwrap();
         assert_eq!(hundred, [last_print + 1]);
         // Halbe Zeit, halber Fortschritt
         let half = lines.iter().position(|l| *l == ";LAYER:300").unwrap();
-        let before = lines[..half].iter().rev().find(|l| l.starts_with("M73 P")).unwrap();
-        assert!(before.starts_with("M73 P49") || before.starts_with("M73 P50"), "{before}");
+        let before = lines[..half]
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("M73 P"))
+            .unwrap();
+        assert!(
+            before.starts_with("M73 P49") || before.starts_with("M73 P50"),
+            "{before}"
+        );
         // Die Schichtzahl bleibt, wie sie ist, und alle Fahrten auch
         assert_eq!(new.matches("M73 L").count(), 600);
-        assert_eq!(new.lines().filter(|l| l.starts_with('G')).count(), text.lines().filter(|l| l.starts_with('G')).count());
+        assert_eq!(
+            new.lines().filter(|l| l.starts_with('G')).count(),
+            text.lines().filter(|l| l.starts_with('G')).count()
+        );
         assert!(new.starts_with("M82\nG92 E0\n;LAYER:0\nM73 L1\nM73 P0 R60\n"));
     }
 }

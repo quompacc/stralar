@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Stralar Studio
+Comment=Modelle für den 3D-Drucker vorbereiten
+Exec=stralar-studio %F
+Icon=de.stralar.Studio
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+MimeType=model/stl;application/sla;
+StartupWMClass=stralar-studio

@@ -78,8 +78,12 @@ impl Screen {
             look.with_name("de.stralar.Studio", "stralar-studio")
         };
         let window = Arc::new(events.create_window(look).map_err(|e| e.to_string())?);
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance = wgpu::Instance::new(
+            // OpenGL, für ältere Rechner ohne Vulkan, braucht die Verbindung zum Bildschirm
+            wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(
+                events.owned_display_handle(),
+            )),
+        );
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| e.to_string())?;

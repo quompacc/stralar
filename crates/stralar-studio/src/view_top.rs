@@ -112,12 +112,7 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
     }
     ui.block(r);
     if let Some(p) = s.selected {
-        let line = match s.tool {
-            Tool::Move => 1,
-            Tool::Turn => 2,
-            Tool::Size => 3,
-        };
-        tool_panel(ui, s, p, r.right() + 8.0, r.y + 6.0 + line as f32 * 44.0);
+        tool_panel(ui, s, p, r.x, r.bottom() + 8.0);
     }
 }
 

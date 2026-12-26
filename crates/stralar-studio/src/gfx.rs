@@ -414,10 +414,11 @@ impl Gfx {
                 if !list.is_empty() {
                     let instances = self.vertex_buffer(&list);
                     pass.set_pipeline(&self.mesh);
-                    pass.set_vertex_buffer(1, instances.slice(..));
                     for (i, (mesh, _, _)) in s.parts.iter().enumerate() {
                         pass.set_vertex_buffer(0, mesh.buffer.slice(..));
-                        pass.draw(0..mesh.count, i as u32..i as u32 + 1);
+                        // Versatz statt Startnummer: Die kennt altes OpenGL nicht
+                        pass.set_vertex_buffer(1, instances.slice(i as u64 * 28..));
+                        pass.draw(0..mesh.count, 0..1);
                     }
                 }
                 if let Some((beads, range)) = &s.beads {

@@ -1,0 +1,211 @@
+use crate::read::Program;
+
+/// Was der Drucker darf.
+#[derive(Debug, Clone)]
+pub struct Limits {
+    pub printer: String,
+    pub bed: [f32; 3],
+    /// Fläche, in die nicht gedruckt werden darf (Ecken).
+    pub excluded: Vec<[f32; 2]>,
+    /// Der Startablauf muss den Drucker referenzieren.
+    pub needs_home: bool,
+}
+
+/// Ein Grund, nicht zu drucken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub text: String,
+    /// Zeile im G-Code, ab 1.
+    pub line: Option<u32>,
+}
+
+const NOZZLE_MAX: f32 = 350.0;
+const BED_MAX: f32 = 130.0;
+/// Kälter fördert keine Düse.
+const COLD: f32 = 160.0;
+/// Größter Querschnitt einer Bahn in mm². Mehr heißt: Die Zählweise für
+/// Filament ist verstellt (M82/M83), und die Düse zieht Klumpen.
+const THICKEST: f32 = 3.0;
+/// Fläche von 1,75-mm-Filament.
+const FILAMENT_AREA: f32 = 2.405;
+
+/// Prüft ein fertiges Programm gegen den Drucker. Leer heißt in Ordnung.
+pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
+    let mut out = Vec::new();
+    let mut add = |text: String, line: Option<u32>| {
+        if out.len() < 20 && !out.iter().any(|p: &Problem| p.text == text) {
+            out.push(Problem { text, line: line.map(|l| l + 1) });
+        }
+    };
+    match text.lines().find_map(|l| l.strip_prefix("; Printer preset: ")) {
+        Some(name) if name.trim() == limits.printer => {}
+        Some(name) => add(format!("Die Datei ist für {}, nicht für {}", name.trim(), limits.printer), None),
+        None => add("In der Datei steht kein Drucker".into(), None),
+    }
+    for (n, line) in text.lines().enumerate() {
+        let code = line.split(';').next().unwrap_or("").trim();
+        if code.starts_with(['G', 'M', 'T', '{', '[']) && code.contains(['{', '}', '[', ']']) {
+            add("Ein Platzhalter wurde nicht ersetzt".into(), Some(n as u32));
+        }
+    }
+    if program.layers.is_empty() || program.body.is_empty() {
+        add("Die Datei druckt nichts".into(), None);
+        return out;
+    }
+    let first_line = program.moves[program.body.start].line;
+    if limits.needs_home && !program.homes.iter().any(|l| *l < first_line) {
+        add("Der Startablauf fährt den Drucker nicht auf seinen Nullpunkt".into(), None);
+    }
+    for (line, bed, t) in &program.heats {
+        if *t > if *bed { BED_MAX } else { NOZZLE_MAX } {
+            add(format!("{} auf {t:.0} °C ist zu heiß", if *bed { "Bett" } else { "Düse" }), Some(*line));
+        }
+    }
+    let mut nozzle = 0.0;
+    let mut heats = program.heats.iter().filter(|h| !h.1).peekable();
+    let [bx, by, bz] = limits.bed;
+    let corner = |p: [f32; 3]| inside(&limits.excluded, p);
+    for m in &program.moves[program.body.clone()] {
+        while let Some((_, _, t)) = heats.next_if(|h| h.0 <= m.line) {
+            nozzle = *t;
+        }
+        let [x, y, z] = m.to;
+        if !(-0.01..=bx + 0.01).contains(&x) || !(-0.01..=by + 0.01).contains(&y) {
+            // Leerfahrten zum Materialwechsel dürfen neben das Bett
+            if m.prints() {
+                add("Eine Bahn liegt neben dem Druckbett".into(), Some(m.line));
+            } else if !(-60.0..=bx + 60.0).contains(&x) || !(-60.0..=by + 60.0).contains(&y) {
+                add("Eine Fahrt verlässt den Bauraum".into(), Some(m.line));
+            }
+        }
+        if z > bz + 0.01 {
+            add(format!("Eine Fahrt geht über {bz:.0} mm Höhe hinaus"), Some(m.line));
+        }
+        if m.prints() {
+            if z <= 0.0 {
+                add("Eine Bahn liegt im Druckbett".into(), Some(m.line));
+            }
+            if nozzle < COLD {
+                add(format!("Die Düse ist beim Drucken nur auf {nozzle:.0} °C"), Some(m.line));
+            }
+            if corner(m.to) {
+                add("Eine Bahn liegt in der gesperrten Ecke".into(), Some(m.line));
+            }
+            let length = m.length_xy();
+            if length > 0.5 && m.extruded * FILAMENT_AREA / length > THICKEST {
+                add("Es wird viel zu viel Filament gefördert".into(), Some(m.line));
+            }
+        }
+    }
+    // Nach dem Druck: nicht ins Teil und nicht über den Endanschlag
+    let top = program.layers.iter().map(|l| l.z).fold(0.0, f32::max);
+    for m in &program.moves[program.body.end..] {
+        if m.to[2] > bz + 0.01 {
+            add(format!("Der Endablauf fährt über {bz:.0} mm Höhe hinaus"), Some(m.line));
+        }
+        if m.length_xy() > 1.0 && m.to[2] < top - 0.01 && over_bed(m.to, bx, by) {
+            add("Der Endablauf fährt durch das fertige Teil".into(), Some(m.line));
+        }
+    }
+    out
+}
+
+fn over_bed(p: [f32; 3], bx: f32, by: f32) -> bool {
+    (0.0..=bx).contains(&p[0]) && (0.0..=by).contains(&p[1])
+}
+
+fn inside(area: &[[f32; 2]], p: [f32; 3]) -> bool {
+    if area.len() < 3 {
+        return false;
+    }
+    let mut hit = false;
+    let mut j = area.len() - 1;
+    for i in 0..area.len() {
+        let (a, b) = (area[i], area[j]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            hit = !hit;
+        }
+        j = i;
+    }
+    hit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::read;
+
+    fn limits() -> Limits {
+        Limits {
+            printer: "Bambu Lab X1 Carbon 0.4 nozzle".into(),
+            bed: [256.0, 256.0, 250.0],
+            excluded: vec![[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
+            needs_home: true,
+        }
+    }
+
+    fn program(start: &str, body: &str, end: &str) -> String {
+        format!(
+            "; Printer preset: Bambu Lab X1 Carbon 0.4 nozzle\nM104 S220\nG28\n{start}\nM82\nG92 E0\n;LAYER:0\nG1 Z0.2 F600\n;TYPE:WALL_OUTER\nG0 X100 Y100\nG1 X120 Y100 E1\n{body}\nG1 X120 Y120 E2\n{end}\n"
+        )
+    }
+
+    fn found(text: &str) -> Vec<String> {
+        check(text, &read(text), &limits()).into_iter().map(|p| p.text).collect()
+    }
+
+    #[test]
+    fn a_clean_print_passes() {
+        assert_eq!(found(&program("", "", "G91\nG1 Z10\nG90\nG0 X20 Y250")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_file_for_another_printer_is_refused() {
+        let text = program("", "", "").replace("X1 Carbon", "A1 mini");
+        assert!(found(&text)[0].contains("A1 mini"));
+        assert!(found(&program("", "", "").replace("; Printer preset", "; x"))[0].contains("kein Drucker"));
+    }
+
+    #[test]
+    fn a_missing_home_is_refused() {
+        let text = program("", "", "").replace("G28\n", "");
+        assert!(found(&text)[0].contains("Nullpunkt"));
+    }
+
+    #[test]
+    fn leaving_the_build_volume_is_refused() {
+        assert!(found(&program("", "G1 X300 Y100 E1.5", ""))[0].contains("neben dem Druckbett"));
+        assert!(found(&program("", "G0 X900 Y100", ""))[0].contains("Bauraum"));
+        assert!(found(&program("", "G1 X10 Y10 E3", ""))[0].contains("gesperrten Ecke"));
+        assert!(found(&program("", "", "G1 Z350"))[0].contains("250 mm"));
+    }
+
+    #[test]
+    fn a_relative_lift_in_the_end_part_counts_too() {
+        assert!(found(&program("", "", "G91\nG1 Z260\nG90"))[0].contains("Endablauf"));
+    }
+
+    #[test]
+    fn driving_through_the_part_at_the_end_is_refused() {
+        let text = program("", ";LAYER:1\nG1 Z40", "G1 Z0.6\nG0 X100 Y100");
+        assert!(found(&text).iter().any(|p| p.contains("fertige Teil")));
+    }
+
+    #[test]
+    fn a_wrong_filament_mode_is_refused() {
+        // M83 bliebe stehen: Aus Summen würden riesige Einzelmengen
+        assert!(found(&program("", "M83\nG1 X121 Y100 E900\nM82", ""))[0].contains("zu viel Filament"));
+    }
+
+    #[test]
+    fn leftovers_of_the_template_are_refused() {
+        assert!(found(&program("M140 S[bed_temperature]", "", ""))[0].contains("Platzhalter"));
+        assert!(found(&program("{endif}", "", ""))[0].contains("Platzhalter"));
+    }
+
+    #[test]
+    fn heat_is_checked_both_ways() {
+        assert!(found(&program("M109 S500", "", ""))[0].contains("zu heiß"));
+        assert!(found(&program("M104 S0", "", ""))[0].contains("nur auf 0"));
+    }
+}

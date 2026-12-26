@@ -1,0 +1,12 @@
+#![forbid(unsafe_code)]
+//! Drucker, Druckprofile, Filamente und die Einstellungen der Profi-Ansicht.
+//!
+//! Alle Daten liegen in `data/` und entstehen durch `tools/uebernehmen.py`.
+
+mod filament;
+mod printer;
+mod settings;
+
+pub use filament::{Filament, FilamentLibrary, Plate, Variant};
+pub use printer::{Printer, Process, printers, processes};
+pub use settings::{Field, Group, Kind, Place, Settings, Tab, tabs};

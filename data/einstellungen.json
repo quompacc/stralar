@@ -1,0 +1,1982 @@
+[
+ {
+  "name": "Qualität",
+  "gruppen": [
+   {
+    "name": "Schichthöhe",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "layerHeight",
+      "name": "Schichthöhe",
+      "art": "zahl",
+      "min": 0.05,
+      "max": 0.4,
+      "schritt": 0.01,
+      "standard": 0.2,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "firstLayerHeight",
+      "name": "Erste Schicht",
+      "art": "zahl",
+      "min": 0.05,
+      "max": 1.0,
+      "schritt": 0.01,
+      "standard": 0.2,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "lineWidth",
+      "name": "Linienbreite",
+      "art": "zahl",
+      "min": 0.2,
+      "max": 0.8,
+      "schritt": 0.01,
+      "standard": 0.4,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "adaptiveLayerHeight",
+      "name": "Adaptive Schichthöhe",
+      "art": "schalter",
+      "standard": false
+     }
+    ]
+   },
+   {
+    "name": "Naht",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "seamPosition",
+      "name": "Nahtposition",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "aligned",
+        "Ausgerichtet"
+       ],
+       [
+        "nearest",
+        "Nächstliegend"
+       ],
+       [
+        "sharpest",
+        "Schärfste Ecke"
+       ],
+       [
+        "back",
+        "Hinten"
+       ],
+       [
+        "random",
+        "Zufällig"
+       ]
+      ],
+      "standard": "aligned"
+     },
+     {
+      "ort": "process",
+      "key": "seamPlacementAwayFromOverhangs",
+      "name": "Weg von Überhängen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "seamSlopeType",
+      "name": "Schräge Naht",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "none",
+        "Aus"
+       ],
+       [
+        "external",
+        "Außenwand"
+       ],
+       [
+        "all",
+        "Alle Wände"
+       ]
+      ],
+      "standard": "none"
+     },
+     {
+      "ort": "process",
+      "key": "seamSlopeStartHeight",
+      "name": "Starthöhe der Schräge",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.0,
+      "schritt": 0.05,
+      "standard": 0.1,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "seamSlopeMinLength",
+      "name": "Länge der Schräge",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 100.0,
+      "schritt": 1.0,
+      "standard": 10,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "scarfAngleThreshold",
+      "name": "Nur bei Winkeln über",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 180.0,
+      "schritt": 5.0,
+      "standard": 155,
+      "einheit": "°",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Glätten",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "ironingType",
+      "name": "Glätten",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "no_ironing",
+        "Kein Bügeln"
+       ],
+       [
+        "top_surfaces",
+        "Oberflächen"
+       ],
+       [
+        "topmost_surface",
+        "Oberste Schicht"
+       ],
+       [
+        "all_solid_layer",
+        "Alle Vollschichten"
+       ]
+      ],
+      "standard": "no_ironing"
+     },
+     {
+      "ort": "process",
+      "key": "ironingFlow",
+      "name": "Fluss",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.0,
+      "schritt": 0.05,
+      "standard": 0.1,
+      "einheit": "%",
+      "faktor": 100,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "ironingInset",
+      "name": "Abstand zum Rand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 2.0,
+      "schritt": 0.05,
+      "standard": 0.21,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "ironingSpacing",
+      "name": "Bahnabstand",
+      "art": "zahl",
+      "min": 0.05,
+      "max": 2.0,
+      "schritt": 0.05,
+      "standard": 0.15,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "ironingSpeed",
+      "name": "Tempo",
+      "art": "zahl",
+      "min": 1.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 30,
+      "einheit": "mm/s",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Raue Oberfläche",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "fuzzySkin",
+      "name": "Raue Oberfläche",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "none",
+        "Aus"
+       ],
+       [
+        "external",
+        "Außenwand"
+       ],
+       [
+        "all_walls",
+        "Alle Wände"
+       ]
+      ],
+      "standard": "none"
+     },
+     {
+      "ort": "process",
+      "key": "fuzzySkinThickness",
+      "name": "Tiefe",
+      "art": "zahl",
+      "min": 0.01,
+      "max": 5.0,
+      "schritt": 0.05,
+      "standard": 0.3,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "fuzzySkinPointDistance",
+      "name": "Punktabstand",
+      "art": "zahl",
+      "min": 0.01,
+      "max": 10.0,
+      "schritt": 0.05,
+      "standard": 0.8,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Maße",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "elefantFootCompensation",
+      "name": "Elefantenfuß ausgleichen",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.0,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "bridgeFlow",
+      "name": "Fluss bei Brücken",
+      "art": "zahl",
+      "min": 0.3,
+      "max": 2.0,
+      "schritt": 0.05,
+      "standard": 1.0,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "xyContourCompensation",
+      "name": "Außenmaß ausgleichen",
+      "art": "zahl",
+      "min": -1.0,
+      "max": 1.0,
+      "schritt": 0.02,
+      "standard": 0,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "xyHoleCompensation",
+      "name": "Löcher ausgleichen",
+      "art": "zahl",
+      "min": -1.0,
+      "max": 1.0,
+      "schritt": 0.02,
+      "standard": 0,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "enableCircleCompensation",
+      "name": "Runde Löcher ausgleichen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "circleCompensationManualOffset",
+      "name": "Zugabe für runde Löcher",
+      "art": "zahl",
+      "min": -1.0,
+      "max": 1.0,
+      "schritt": 0.01,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "maxBridgeLength",
+      "name": "Längste Brücke",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 200.0,
+      "schritt": 5.0,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "resolution",
+      "name": "Auflösung",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 2.0,
+      "schritt": 0.01,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Linienbreiten, 0 = automatisch",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "outerWallLineWidth",
+      "name": "Außenwand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "innerWallLineWidth",
+      "name": "Innenwand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "sparseInfillLineWidth",
+      "name": "Füllung",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "internalSolidInfillLineWidth",
+      "name": "Volle Flächen",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "supportLineWidth",
+      "name": "Stützen",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "initialLayerLineWidth",
+      "name": "Erste Schicht",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "topSurfaceLineWidth",
+      "name": "Oberseite",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "skeletonInfillLineWidth",
+      "name": "Füllung innen (Kern)",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "skinInfillLineWidth",
+      "name": "Füllung außen (Haut)",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.2,
+      "schritt": 0.02,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Stärke",
+  "gruppen": [
+   {
+    "name": "Wände",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "wallCount",
+      "name": "Wände",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 6.0,
+      "schritt": 1.0,
+      "standard": 2,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "wallGenerator",
+      "name": "Wandberechnung",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "arachne",
+        "Arachne"
+       ],
+       [
+        "classic",
+        "Klassisch"
+       ]
+      ],
+      "standard": "arachne"
+     },
+     {
+      "ort": "process",
+      "key": "detectThinWall",
+      "name": "Dünne Wände erkennen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "onlyOneWallTop",
+      "name": "Oben nur eine Wand",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "wallInfillOrder",
+      "name": "Reihenfolge",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "inner_wall_outer_wall_infill",
+        "Wände zuerst"
+       ],
+       [
+        "infill_inner_wall_outer_wall",
+        "Füllung zuerst"
+       ]
+      ],
+      "standard": "inner_wall_outer_wall_infill"
+     }
+    ]
+   },
+   {
+    "name": "Oben und unten",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "topSolidLayers",
+      "name": "Schichten oben",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 20.0,
+      "schritt": 1.0,
+      "standard": 4,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "bottomSolidLayers",
+      "name": "Schichten unten",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 20.0,
+      "schritt": 1.0,
+      "standard": 4,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "topSurfacePattern",
+      "name": "Muster oben",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "monotonicline",
+        "Monotonische Linie"
+       ],
+       [
+        "monotonic",
+        "Monotonisch"
+       ],
+       [
+        "concentric",
+        "Konzentrisch"
+       ],
+       [
+        "rectilinear",
+        "Rechtwinklig"
+       ]
+      ],
+      "standard": "monotonicline"
+     },
+     {
+      "ort": "process",
+      "key": "bottomSurfacePattern",
+      "name": "Muster unten",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "monotonic",
+        "Monotonisch"
+       ],
+       [
+        "monotonicline",
+        "Monotonische Linie"
+       ],
+       [
+        "concentric",
+        "Konzentrisch"
+       ],
+       [
+        "rectilinear",
+        "Rechtwinklig"
+       ]
+      ],
+      "standard": "monotonic"
+     },
+     {
+      "ort": "process",
+      "key": "bottomShellThickness",
+      "name": "Mindestdicke unten",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 10.0,
+      "schritt": 0.1,
+      "standard": 0,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "topShellThickness",
+      "name": "Mindestdicke oben",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 10.0,
+      "schritt": 0.1,
+      "standard": 0,
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Füllung",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "infillDensity",
+      "name": "Dichte",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.0,
+      "schritt": 0.05,
+      "standard": 0.2,
+      "einheit": "%",
+      "faktor": 100,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "sparseInfillPattern",
+      "name": "Muster",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "line",
+        "Linien"
+       ],
+       [
+        "grid",
+        "Gitter"
+       ],
+       [
+        "triangle",
+        "Dreieck"
+       ],
+       [
+        "honeycomb",
+        "Wabe"
+       ],
+       [
+        "gyroid",
+        "Gyroid"
+       ],
+       [
+        "crosshatch",
+        "Crosshatch"
+       ],
+       [
+        "locked-zag",
+        "Locked-zag"
+       ]
+      ],
+      "standard": "grid"
+     },
+     {
+      "ort": "process",
+      "key": "infillAngle",
+      "name": "Winkel",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 180.0,
+      "schritt": 5.0,
+      "standard": 45,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "solidInfillAngle",
+      "name": "Winkel voller Flächen",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 180.0,
+      "schritt": 5.0,
+      "standard": 45,
+      "einheit": "°",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "infillWallOverlap",
+      "name": "Überlappung mit der Wand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 0.5,
+      "schritt": 0.01,
+      "standard": 0.15,
+      "einheit": "%",
+      "faktor": 100,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "alternateInfillAngles",
+      "name": "Winkel abwechseln",
+      "art": "schalter",
+      "standard": true
+     },
+     {
+      "ort": "process",
+      "key": "alternateInfillAngleStep",
+      "name": "Winkel je Wechsel",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 180.0,
+      "schritt": 5.0,
+      "standard": 90,
+      "einheit": "°",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "infillCombination",
+      "name": "Schichten zusammenfassen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "infillRotateStep",
+      "name": "Drehung je Schicht",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 180.0,
+      "schritt": 5.0,
+      "standard": 0,
+      "einheit": "°",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "infillShiftStep",
+      "name": "Versatz je Schicht",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.0,
+      "schritt": 0.1,
+      "standard": 0,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "symmetricInfillYAxis",
+      "name": "Spiegeln",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "minimumSparseInfillArea",
+      "name": "Kleine Flächen voll bis",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "internalBridgeSupportThickness",
+      "name": "Dicke innerer Brücken",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 5.0,
+      "schritt": 0.1,
+      "standard": 0.8,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "infillLockDepth",
+      "name": "Verzahnung Kern und Haut",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 10.0,
+      "schritt": 0.1,
+      "standard": 1.0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "lockedSkeletonInfillPattern",
+      "name": "Muster Kern",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "zigzag",
+        "Zickzack"
+       ],
+       [
+        "crosszag",
+        "Crosszag"
+       ],
+       [
+        "line",
+        "Linien"
+       ],
+       [
+        "grid",
+        "Gitter"
+       ]
+      ],
+      "standard": "zigzag"
+     },
+     {
+      "ort": "process",
+      "key": "lockedSkinInfillPattern",
+      "name": "Muster Haut",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "crosszag",
+        "Crosszag"
+       ],
+       [
+        "zigzag",
+        "Zickzack"
+       ],
+       [
+        "line",
+        "Linien"
+       ],
+       [
+        "grid",
+        "Gitter"
+       ]
+      ],
+      "standard": "crosszag"
+     },
+     {
+      "ort": "process",
+      "key": "skeletonInfillDensity",
+      "name": "Dichte Kern",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.0,
+      "schritt": 0.05,
+      "standard": 0.15,
+      "einheit": "%",
+      "faktor": 100,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "skinInfillDensity",
+      "name": "Dichte Haut",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1.0,
+      "schritt": 0.05,
+      "standard": 0.15,
+      "einheit": "%",
+      "faktor": 100,
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "skinInfillDepth",
+      "name": "Tiefe Haut",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 10.0,
+      "schritt": 0.1,
+      "standard": 2.0,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Stützen",
+  "gruppen": [
+   {
+    "name": "Allgemein",
+    "felder": [
+     {
+      "ort": "support",
+      "key": "enabled",
+      "name": "Stützen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "support",
+      "key": "type",
+      "name": "Art",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "normal",
+        "Normal"
+       ],
+       [
+        "tree",
+        "Baum"
+       ]
+      ],
+      "standard": "normal"
+     },
+     {
+      "ort": "support",
+      "key": "thresholdAngle",
+      "name": "Überhang ab",
+      "art": "zahl",
+      "min": 20.0,
+      "max": 80.0,
+      "schritt": 1.0,
+      "standard": 50,
+      "ganz": true
+     },
+     {
+      "ort": "support",
+      "key": "supportOnBuildPlateOnly",
+      "name": "Nur vom Druckbett",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "support",
+      "key": "density",
+      "name": "Dichte",
+      "art": "zahl",
+      "min": 0.05,
+      "max": 1.0,
+      "schritt": 0.05,
+      "standard": 0.15,
+      "einheit": "%",
+      "faktor": 100,
+      "ganz": false
+     },
+     {
+      "ort": "support",
+      "key": "expansion",
+      "name": "Erweitern",
+      "art": "zahl",
+      "min": -5.0,
+      "max": 10.0,
+      "schritt": 0.1,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "support",
+      "key": "bridgeNoSupport",
+      "name": "Nicht unter Brücken",
+      "art": "schalter",
+      "standard": false
+     }
+    ]
+   },
+   {
+    "name": "Baum",
+    "felder": [
+     {
+      "ort": "support",
+      "key": "treeSupportBranchAngle",
+      "name": "Größte Neigung",
+      "art": "zahl",
+      "min": 1.0,
+      "max": 80.0,
+      "schritt": 1.0,
+      "standard": 40,
+      "einheit": "°",
+      "ganz": false
+     },
+     {
+      "ort": "support",
+      "key": "treeSupportBranchDiameter",
+      "name": "Astdicke",
+      "art": "zahl",
+      "min": 0.5,
+      "max": 10.0,
+      "schritt": 0.5,
+      "standard": 2,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "support",
+      "key": "treeSupportWallCount",
+      "name": "Wände",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 5.0,
+      "schritt": 1.0,
+      "standard": 1,
+      "ganz": true
+     }
+    ]
+   },
+   {
+    "name": "Trennschicht",
+    "felder": [
+     {
+      "ort": "support",
+      "key": "interfaceTopLayers",
+      "name": "Schichten oben",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 10.0,
+      "schritt": 1.0,
+      "standard": 3,
+      "ganz": true
+     },
+     {
+      "ort": "support",
+      "key": "interfaceBottomLayers",
+      "name": "Schichten unten",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 10.0,
+      "schritt": 1.0,
+      "standard": 2,
+      "ganz": true
+     },
+     {
+      "ort": "support",
+      "key": "interfaceSpacing",
+      "name": "Linienabstand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 5.0,
+      "schritt": 0.1,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "support",
+      "key": "interfaceSpeed",
+      "name": "Tempo",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 200.0,
+      "schritt": 5.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Material",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "supportFilament",
+      "name": "Stützen aus",
+      "art": "filament",
+      "standard": 0
+     },
+     {
+      "ort": "process",
+      "key": "supportInterfaceFilament",
+      "name": "Trennschicht aus",
+      "art": "filament",
+      "standard": 0
+     },
+     {
+      "ort": "process",
+      "key": "supportInterfaceContactOnly",
+      "name": "Nur die Kontaktschicht",
+      "art": "schalter",
+      "standard": false
+     }
+    ]
+   },
+   {
+    "name": "Gitter",
+    "felder": [
+     {
+      "ort": "support",
+      "key": "basePatternSpacing",
+      "name": "Linienabstand",
+      "art": "zahl",
+      "min": 0.5,
+      "max": 10.0,
+      "schritt": 0.5,
+      "standard": 2.5,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Floß",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "raftLayers",
+      "name": "Schichten",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 10.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "ganz": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Haftung",
+  "gruppen": [
+   {
+    "name": "Druckbetthaftung",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "skirtLoops",
+      "name": "Umrandung, Linien",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 20.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "skirtHeight",
+      "name": "Umrandung, Schichten",
+      "art": "zahl",
+      "min": 1.0,
+      "max": 10.0,
+      "schritt": 1.0,
+      "standard": 1,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "draftShield",
+      "name": "Windschutz",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "disabled",
+        "Aus"
+       ],
+       [
+        "limited",
+        "Bis Skirt-Höhe"
+       ],
+       [
+        "enabled",
+        "Volle Höhe"
+       ]
+      ],
+      "standard": "disabled"
+     },
+     {
+      "ort": "process",
+      "key": "brimWidth",
+      "name": "Rand, Breite",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 30.0,
+      "schritt": 0.5,
+      "standard": 0.0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "brimType",
+      "name": "Rand, Art",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "full",
+        "Vollständig"
+       ],
+       [
+        "outer_only",
+        "Nur außen"
+       ],
+       [
+        "ears",
+        "Ohren"
+       ]
+      ],
+      "standard": "full"
+     },
+     {
+      "ort": "process",
+      "key": "skirtDistance",
+      "name": "Umrandung, Abstand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 20.0,
+      "schritt": 0.5,
+      "standard": 2.0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "brimObjectGap",
+      "name": "Rand, Abstand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 5.0,
+      "schritt": 0.05,
+      "standard": 0.1,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "brimEarsMaxAngle",
+      "name": "Ohren bis Winkel",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 180.0,
+      "schritt": 5.0,
+      "standard": 125,
+      "einheit": "°",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "brimEarsDetectionLength",
+      "name": "Ohren, kürzeste Kante",
+      "art": "zahl",
+      "min": 0.1,
+      "max": 10.0,
+      "schritt": 0.1,
+      "standard": 1.0,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Tempo",
+  "gruppen": [
+   {
+    "name": "Wände",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "outerWallSpeed",
+      "name": "Außenwand",
+      "art": "zahl",
+      "min": 5.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 120,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "innerWallSpeed",
+      "name": "Innenwand",
+      "art": "zahl",
+      "min": 5.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 150,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "verticalShellSpeed",
+      "name": "Wand an vollen Flächen",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "detectOverhangWall",
+      "name": "Überhänge erkennen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "enableOverhangSpeed",
+      "name": "Überhänge langsamer",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "overhang14Speed",
+      "name": "Überhang bis 25 %",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "overhang24Speed",
+      "name": "Überhang bis 50 %",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "overhang34Speed",
+      "name": "Überhang bis 75 %",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "overhang44Speed",
+      "name": "Überhang bis 100 %",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "overhangTotallySpeed",
+      "name": "Frei in der Luft",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Füllung",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "sparseInfillSpeed",
+      "name": "Füllung",
+      "art": "zahl",
+      "min": 5.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 150,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "solidInfillSpeed",
+      "name": "Volle Flächen",
+      "art": "zahl",
+      "min": 5.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 120,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "topSurfaceSpeed",
+      "name": "Oberseite",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 600.0,
+      "schritt": 5.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "initialLayerInfillSpeed",
+      "name": "Erste Schicht",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Sonstige",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "bridgeSpeed",
+      "name": "Brücke",
+      "art": "zahl",
+      "min": 5.0,
+      "max": 200.0,
+      "schritt": 1.0,
+      "standard": 30,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "firstLayerSpeed",
+      "name": "Erste Schicht",
+      "art": "zahl",
+      "min": 1.0,
+      "max": 100.0,
+      "schritt": 1.0,
+      "standard": 30,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "travelSpeed",
+      "name": "Leerfahrt",
+      "art": "zahl",
+      "min": 5.0,
+      "max": 1000.0,
+      "schritt": 1.0,
+      "standard": 150,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "travelSpeedZ",
+      "name": "Leerfahrt hoch und runter",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 600.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "gapInfillSpeed",
+      "name": "Lücken",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "smallPerimeterSpeed",
+      "name": "Kleine Umrisse",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "smallPerimeterThreshold",
+      "name": "Klein bis Radius",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 1000.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Beschleunigung",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "defaultAcceleration",
+      "name": "Standard",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "outerWallAcceleration",
+      "name": "Außenwand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "innerWallAcceleration",
+      "name": "Innenwand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "sparseInfillAcceleration",
+      "name": "Füllung",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "initialLayerAcceleration",
+      "name": "Erste Schicht",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "travelAcceleration",
+      "name": "Leerfahrt",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "initialLayerTravelAcceleration",
+      "name": "Leerfahrt erste Schicht",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "topSurfaceAcceleration",
+      "name": "Oberseite",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 50000.0,
+      "schritt": 100.0,
+      "standard": 0,
+      "einheit": "mm/s²",
+      "ganz": false
+     }
+    ]
+   },
+   {
+    "name": "Schichtzeit und Wege",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "layerTimeSmoothing",
+      "name": "Schichtzeit angleichen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "layerTimeSmoothingThreshold",
+      "name": "Kürzeste Schichtzeit",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 120.0,
+      "schritt": 1.0,
+      "standard": 30,
+      "einheit": "s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "enableHeightSlowdown",
+      "name": "In der Höhe langsamer",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "slowdownStartHeight",
+      "name": "Ab Höhe",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "slowdownEndHeight",
+      "name": "Bis Höhe",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 400,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "slowdownStartSpeed",
+      "name": "Tempo am Anfang",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "slowdownEndSpeed",
+      "name": "Tempo am Ende",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 0,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "reduceCrossingWall",
+      "name": "Nicht über Wände fahren",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "maxTravelDetourDistance",
+      "name": "Längster Umweg",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 100.0,
+      "schritt": 1.0,
+      "standard": 0,
+      "einheit": "mm",
+      "ganz": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Mehrfarbig",
+  "gruppen": [
+   {
+    "name": "Reinigungsturm",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "enablePrimeTower",
+      "name": "Reinigungsturm",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "primeTowerWidth",
+      "name": "Breite",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 100.0,
+      "schritt": 1.0,
+      "standard": 35,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "primeTowerBrimWidth",
+      "name": "Rand",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 20.0,
+      "schritt": 0.5,
+      "standard": 3,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "primeTowerMaxSpeed",
+      "name": "Höchsttempo",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 90,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "primeTowerLiftHeight",
+      "name": "Anheben",
+      "art": "zahl",
+      "min": -1.0,
+      "max": 10.0,
+      "schritt": 0.1,
+      "standard": -1,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "primeTowerLiftSpeed",
+      "name": "Tempo beim Anheben",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 90,
+      "einheit": "mm/s",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "primeTowerEnableFramework",
+      "name": "Gerüst",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "primeTowerFlatIroning",
+      "name": "Glätten",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "enableTowerInterfaceFeatures",
+      "name": "Trennschicht im Turm",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "enableTowerInterfaceCooldownDuringTower",
+      "name": "Im Turm abkühlen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "bottomColorPenetrationLayers",
+      "name": "Deckende Schichten unten",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 20.0,
+      "schritt": 1.0,
+      "standard": 3,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "topColorPenetrationLayers",
+      "name": "Deckende Schichten oben",
+      "art": "zahl",
+      "min": 0.0,
+      "max": 20.0,
+      "schritt": 1.0,
+      "standard": 3,
+      "ganz": true
+     },
+     {
+      "ort": "process",
+      "key": "flushMultiplier",
+      "name": "Spülmenge",
+      "art": "zahl",
+      "min": 0.1,
+      "max": 5.0,
+      "schritt": 0.05,
+      "standard": 1.0,
+      "ganz": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Sonstiges",
+  "gruppen": [
+   {
+    "name": "Ablauf",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "spiralMode",
+      "name": "Vase",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "printSequence",
+      "name": "Druckreihenfolge",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "by layer",
+        "Nach Schicht"
+       ],
+       [
+        "by object",
+        "Nach Objekt"
+       ]
+      ],
+      "standard": "by layer"
+     },
+     {
+      "ort": "process",
+      "key": "toolBatching",
+      "name": "Wechsel sparen",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "safe",
+        "Sicher"
+       ],
+       [
+        "disabled",
+        "Aus"
+       ]
+      ],
+      "standard": "safe"
+     }
+    ]
+   },
+   {
+    "name": "Fahrwege",
+    "felder": [
+     {
+      "ort": "process",
+      "key": "enableArcFitting",
+      "name": "Bögen fahren",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "arcFittingTolerance",
+      "name": "Abweichung bei Bögen",
+      "art": "zahl",
+      "min": 0.001,
+      "max": 1.0,
+      "schritt": 0.005,
+      "standard": 0.01,
+      "einheit": "mm",
+      "ganz": false
+     },
+     {
+      "ort": "process",
+      "key": "reduceInfillRetraction",
+      "name": "In der Füllung nicht zurückziehen",
+      "art": "schalter",
+      "standard": false
+     },
+     {
+      "ort": "process",
+      "key": "wipeTowerNoSparseLayers",
+      "name": "Turm ohne leere Schichten",
+      "art": "schalter",
+      "standard": false
+     }
+    ]
+   }
+  ]
+ }
+]

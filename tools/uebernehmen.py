@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Übernimmt Einstellungen, Drucker, Druckprofile und Filamente in data/.
+
+Aufruf: python3 -I tools/uebernehmen.py <alter Stralar-Ordner> <Orca resources/profiles>
+
+Quellen: das alte Stralar Studio (AGPL-3.0) und OrcaSlicer (AGPL-3.0).
+"""
+import collections, glob, json, os, re, sys
+
+ALT, ORCA = sys.argv[1], sys.argv[2]
+ZIEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+SRC = os.path.join(ALT, "apps/gui/src")
+lies = lambda p: open(os.path.join(SRC, p), encoding="utf-8").read()
+
+
+def schreibe(name, wert):
+    pfad = os.path.join(ZIEL, name)
+    with open(pfad, "w", encoding="utf-8") as f:
+        if isinstance(wert, dict) and all(isinstance(v, list) for v in wert.values()):
+            f.write("{\n")
+            f.write(",\n".join(
+                json.dumps(k) + ": [\n" + ",\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in v) + "\n]"
+                for k, v in wert.items()))
+            f.write("\n}\n")
+        else:
+            json.dump(wert, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+    print(f"{name}: {os.path.getsize(pfad) // 1024} kB")
+
+
+# ---------------------------------------------------------------- Einstellungen
+i18n = dict(re.findall(r"'([\w.-]+)':\s*\{\s*de:\s*'((?:[^'\\]|\\.)*)'", lies("i18n.ts")))
+html = lies("shell/templates/right-sidebar.ts")
+gruppen_ts = lies("sidebars/process-sidebar-sections.ts")
+defaults = lies("app/defaults.ts")
+
+
+def defs(name):
+    block = re.search(r"export const " + name + r"\b.*?= \{\n(.*?)\n\};", defaults, re.S).group(1)
+    out = {}
+    for k, v in re.findall(r"^\s+(\w+): (.+?),$", block, re.M):
+        if v.startswith("["):
+            continue
+        out[k] = json.loads(v.replace("'", '"'))
+    return out
+
+
+STANDARD = {"process": defs("defaultProcessSettings"), "support": defs("defaultSupportSettings")}
+JOBNAME = {"treeBranchAngle": "treeSupportBranchAngle", "treeBranchDiameter": "treeSupportBranchDiameter",
+           "treeWallCount": "treeSupportWallCount"}
+# Im alten Programm nur gespeichert, ohne Wirkung. Werden nicht gezeigt.
+OHNE_WIRKUNG = {"interfaceShells", "overrideFilamentScarfSeamSetting", "seamSlopeGap", "standbyTemperatureDelta"}
+
+felder, bloecke = {}, {}
+stapel = []
+marken = re.compile(r"<(/?)(label|div|select|input|option|span)\b([^>]*)>([^<]*)")
+block = None
+label = None
+tiefe = []
+for m in marken.finditer(html):
+    zu, tag, attr, text = m.groups()
+    a = dict(re.findall(r'([\w-]+)="([^"]*)"', attr))
+    if zu:
+        for i in range(len(tiefe) - 1, -1, -1):
+            if tiefe[i][0] == tag:
+                if tiefe[i][1]:
+                    block = None
+                del tiefe[i:]
+                break
+        continue
+    if tag not in ("input",):
+        neu = tag in ("div", "label") and block is None and re.search(r"setting-(pair|triplet|row|toggle|select)", a.get("class", "")) is not None
+        if neu:
+            block = []
+        tiefe.append((tag, neu))
+    if tag == "label":
+        label = None
+    if tag in ("span", "option") and "data-i18n" in a:
+        t = i18n.get(a["data-i18n"], text.strip())
+        if tag == "span":
+            label = label or t
+        elif felder and "optionen" in letzter:
+            letzter["optionen"].append([a["value"], t])
+    elif tag == "option" and felder and "optionen" in letzter:
+        letzter["optionen"].append([a.get("value", ""), text.strip()])
+    if tag in ("input", "select") and ("data-process" in a or "data-support" in a or a.get("data-filament-role", "model") != "model"):
+        rolle = a.get("data-filament-role")
+        ort = "support" if "data-support" in a else "process"
+        key = a.get("data-support") or a.get("data-process") or rolle + "Filament"
+        letzter = {"id": a["id"], "ort": ort, "key": JOBNAME.get(key, key), "name": label or key}
+        if rolle:
+            letzter["art"] = "filament"
+            letzter["standard"] = 0
+        elif tag == "select":
+            letzter["art"] = "auswahl"
+            letzter["optionen"] = []
+        elif a.get("type") == "checkbox":
+            letzter["art"] = "schalter"
+        else:
+            letzter["art"] = "zahl"
+            for q, z in (("min", "min"), ("max", "max"), ("step", "schritt")):
+                if q in a:
+                    letzter[z] = float(a[q])
+        if not rolle:
+            letzter["standard"] = STANDARD[ort][key]
+        felder[letzter["id"]] = letzter
+        if block is None:
+            block = []
+        block.append(letzter["id"])
+        for i in block:
+            bloecke[i] = block
+
+# Reihenfolge der Gruppen aus dem alten Programm
+teile = re.split(r"addSubtitle\((\w+(?:\.\w+)?), '([\w.]+)', '([^']*)'\);", gruppen_ts)
+reihen = []
+gesetzt = set()
+
+
+def nimm(ids, gruppe):
+    for i in ids:
+        for j in bloecke.get(i, []):
+            if j not in gesetzt:
+                gesetzt.add(j)
+                gruppe.append(felder[j])
+
+
+for n in range(1, len(teile), 4):
+    ziel, schluessel, ersatz, rumpf = teile[n:n + 4]
+    if schluessel == "labelKey":
+        continue
+    g = []
+    ids = re.findall(r"'(\w+(?:Input|Select|Button))'", rumpf)
+    ids = [i for i in ids if not i.endswith("QuickInput")]
+    nimm(ids, g)
+    reihen.append([schluessel, i18n.get(schluessel, ersatz), g])
+
+# Alles aus dem Tempo-Teil, nach dessen eigenen Überschriften
+tempo = html[html.index('id="speedControls"'):]
+tempo = tempo[:tempo.index("</section>")]
+tempo_gruppen = []
+for s in re.split(r'(?=<div class="setting-subtitle")', tempo):
+    k = re.search(r'setting-subtitle" data-i18n="([\w.]+)"', s)
+    g = []
+    nimm(re.findall(r'id="(\w+)"', s), g)
+    if g:
+        tempo_gruppen.append([k.group(1) if k else "speed", i18n.get(k.group(1), "") if k else "", g])
+
+REITER = [
+    ("Qualität", ["processGroup.layerHeight", "processGroup.seam", "processGroup.ironing", "processGroup.fuzzySkin",
+                  "processGroup.dimensional", "processGroup.lineWidths"]),
+    ("Stärke", ["processGroup.shells", "processGroup.topBottomLayers", "processGroup.infill"]),
+    ("Stützen", ["supportGroup.general", "supportGroup.tree", "supportGroup.interface", "supportGroup.filament",
+                 "supportGroup.pattern", "supportGroup.raft"]),
+    ("Haftung", ["processGroup.bedAdhesion"]),
+    ("Tempo", ["TEMPO", "processGroup.overhangs"]),
+    ("Mehrfarbig", ["processGroup.primeTower"]),
+    ("Sonstiges", ["processGroup.specialModes", "processGroup.gcodeOutput"]),
+]
+nach = {k: (n, g) for k, n, g in reihen}
+rest = [felder[i] for i in felder if i not in gesetzt and felder[i]["key"] not in OHNE_WIRKUNG]
+EINHEIT = re.compile(r"\s*\((mm/s²|mm/s|mm²|mm|°C|°|%|s)(?:,[^)]*)?\)")
+
+
+# Klare Namen, wo das alte Programm unklar oder englisch war
+NAMEN = {
+    "firstLayerHeight": "Erste Schicht", "seamPlacementAwayFromOverhangs": "Weg von Überhängen",
+    "seamSlopeType": "Schräge Naht", "seamSlopeStartHeight": "Starthöhe der Schräge",
+    "seamSlopeMinLength": "Länge der Schräge", "scarfAngleThreshold": "Nur bei Winkeln über",
+    "ironingType": "Glätten", "ironingFlow": "Fluss", "ironingInset": "Abstand zum Rand", "ironingSpacing": "Bahnabstand",
+    "ironingSpeed": "Tempo", "fuzzySkin": "Raue Oberfläche", "fuzzySkinThickness": "Tiefe",
+    "fuzzySkinPointDistance": "Punktabstand", "elefantFootCompensation": "Elefantenfuß ausgleichen", "bridgeFlow": "Fluss bei Brücken",
+    "xyContourCompensation": "Außenmaß ausgleichen", "xyHoleCompensation": "Löcher ausgleichen",
+    "enableCircleCompensation": "Runde Löcher ausgleichen", "circleCompensationManualOffset": "Zugabe für runde Löcher",
+    "maxBridgeLength": "Längste Brücke", "resolution": "Auflösung", "internalSolidInfillLineWidth": "Volle Flächen",
+    "initialLayerLineWidth": "Erste Schicht", "topSurfaceLineWidth": "Oberseite", "skeletonInfillLineWidth": "Füllung innen (Kern)",
+    "skinInfillLineWidth": "Füllung außen (Haut)", "wallGenerator": "Wandberechnung", "onlyOneWallTop": "Oben nur eine Wand",
+    "wallInfillOrder": "Reihenfolge", "topSolidLayers": "Schichten oben", "bottomSolidLayers": "Schichten unten",
+    "bottomShellThickness": "Mindestdicke unten", "topShellThickness": "Mindestdicke oben", "topSurfacePattern": "Muster oben",
+    "bottomSurfacePattern": "Muster unten", "infillDensity": "Dichte", "sparseInfillPattern": "Muster", "infillAngle": "Winkel",
+    "solidInfillAngle": "Winkel voller Flächen", "infillWallOverlap": "Überlappung mit der Wand",
+    "alternateInfillAngles": "Winkel abwechseln", "alternateInfillAngleStep": "Winkel je Wechsel",
+    "infillCombination": "Schichten zusammenfassen", "infillRotateStep": "Drehung je Schicht", "infillShiftStep": "Versatz je Schicht",
+    "symmetricInfillYAxis": "Spiegeln", "minimumSparseInfillArea": "Kleine Flächen voll bis", "internalBridgeSupportThickness": "Dicke innerer Brücken",
+    "infillLockDepth": "Verzahnung Kern und Haut", "lockedSkeletonInfillPattern": "Muster Kern", "lockedSkinInfillPattern": "Muster Haut",
+    "skeletonInfillDensity": "Dichte Kern", "skinInfillDensity": "Dichte Haut", "skinInfillDepth": "Tiefe Haut",
+    "enabled": "Stützen", "type": "Art", "thresholdAngle": "Überhang ab", "supportOnBuildPlateOnly": "Nur vom Druckbett",
+    "expansion": "Erweitern", "bridgeNoSupport": "Nicht unter Brücken", "treeSupportBranchAngle": "Größte Neigung", "treeSupportBranchDiameter": "Astdicke",
+    "treeSupportWallCount": "Wände", "interfaceTopLayers": "Schichten oben", "interfaceBottomLayers": "Schichten unten",
+    "interfaceSpacing": "Linienabstand", "interfaceSpeed": "Tempo", "supportFilament": "Stützen aus", "supportInterfaceFilament": "Trennschicht aus",
+    "supportInterfaceContactOnly": "Nur die Kontaktschicht", "basePatternSpacing": "Linienabstand", "raftLayers": "Schichten",
+    "skirtLoops": "Umrandung, Linien", "skirtHeight": "Umrandung, Schichten", "skirtDistance": "Umrandung, Abstand", "draftShield": "Windschutz",
+    "brimWidth": "Rand, Breite", "brimType": "Rand, Art", "brimObjectGap": "Rand, Abstand", "brimEarsMaxAngle": "Ohren bis Winkel",
+    "brimEarsDetectionLength": "Ohren, kürzeste Kante", "outerWallSpeed": "Außenwand", "innerWallSpeed": "Innenwand",
+    "verticalShellSpeed": "Wand an vollen Flächen", "enableOverhangSpeed": "Überhänge langsamer", "overhang14Speed": "Überhang bis 25 %",
+    "overhang24Speed": "Überhang bis 50 %", "overhang34Speed": "Überhang bis 75 %", "overhang44Speed": "Überhang bis 100 %",
+    "overhangTotallySpeed": "Frei in der Luft", "sparseInfillSpeed": "Füllung", "solidInfillSpeed": "Volle Flächen",
+    "initialLayerInfillSpeed": "Erste Schicht", "travelSpeed": "Leerfahrt", "travelSpeedZ": "Leerfahrt hoch und runter",
+    "gapInfillSpeed": "Lücken", "smallPerimeterSpeed": "Kleine Umrisse", "smallPerimeterThreshold": "Klein bis Radius",
+    "travelAcceleration": "Leerfahrt", "initialLayerTravelAcceleration": "Leerfahrt erste Schicht", "topSurfaceSpeed": "Oberseite",
+    "topSurfaceAcceleration": "Oberseite", "layerTimeSmoothing": "Schichtzeit angleichen", "layerTimeSmoothingThreshold": "Kürzeste Schichtzeit",
+    "enableHeightSlowdown": "In der Höhe langsamer", "slowdownStartHeight": "Ab Höhe", "slowdownEndHeight": "Bis Höhe",
+    "slowdownStartSpeed": "Tempo am Anfang", "slowdownEndSpeed": "Tempo am Ende", "reduceCrossingWall": "Nicht über Wände fahren",
+    "maxTravelDetourDistance": "Längster Umweg", "detectOverhangWall": "Überhänge erkennen", "enablePrimeTower": "Reinigungsturm",
+    "primeTowerWidth": "Breite", "primeTowerBrimWidth": "Rand", "primeTowerMaxSpeed": "Höchsttempo", "primeTowerLiftHeight": "Anheben",
+    "primeTowerLiftSpeed": "Tempo beim Anheben", "primeTowerEnableFramework": "Gerüst", "primeTowerFlatIroning": "Glätten",
+    "enableTowerInterfaceFeatures": "Trennschicht im Turm", "enableTowerInterfaceCooldownDuringTower": "Im Turm abkühlen",
+    "bottomColorPenetrationLayers": "Deckende Schichten unten", "topColorPenetrationLayers": "Deckende Schichten oben",
+    "flushMultiplier": "Spülmenge", "spiralMode": "Vase", "toolBatching": "Wechsel sparen", "enableArcFitting": "Bögen fahren",
+    "arcFittingTolerance": "Abweichung bei Bögen", "reduceInfillRetraction": "In der Füllung nicht zurückziehen",
+    "wipeTowerNoSparseLayers": "Turm ohne leere Schichten",
+}
+GRUPPEN = {
+    "processGroup.ironing": "Glätten", "processGroup.fuzzySkin": "Raue Oberfläche", "processGroup.dimensional": "Maße",
+    "processGroup.lineWidths": "Linienbreiten, 0 = automatisch", "processGroup.shells": "Wände", "processGroup.topBottomLayers": "Oben und unten",
+    "supportGroup.general": "Allgemein", "supportGroup.tree": "Baum", "supportGroup.interface": "Trennschicht",
+    "supportGroup.filament": "Material", "supportGroup.pattern": "Gitter", "supportGroup.raft": "Floß",
+    "processGroup.primeTower": "Reinigungsturm", "processGroup.specialModes": "Ablauf", "processGroup.gcodeOutput": "Fahrwege",
+}
+WEGE = ["layerTimeSmoothing", "layerTimeSmoothingThreshold", "enableHeightSlowdown", "slowdownStartHeight", "slowdownEndHeight",
+        "slowdownStartSpeed", "slowdownEndSpeed", "reduceCrossingWall", "maxTravelDetourDistance"]
+
+
+def sauber(f, gruppe):
+    e = EINHEIT.search(f["name"]) or EINHEIT.search(gruppe)
+    f = {k: v for k, v in f.items() if k != "id"}
+    f["name"] = EINHEIT.sub("", f["name"])
+    if e and f["art"] == "zahl":
+        f["einheit"] = e.group(1)
+    if f["key"] in ("infillDensity", "density", "skeletonInfillDensity", "skinInfillDensity", "infillWallOverlap", "ironingFlow"):
+        f["einheit"] = "%"
+        f["faktor"] = 100
+    if f["key"] in ("layerHeight", "firstLayerHeight", "lineWidth") or "LineWidth" in f["key"]:
+        f["einheit"] = "mm"
+    f["name"] = NAMEN.get(f["key"], f["name"])
+    if f["art"] == "zahl":
+        f["ganz"] = isinstance(f["standard"], int) and f.get("schritt", 1) >= 1 and "einheit" not in f
+    return f
+
+
+reiter = []
+for name, keys in REITER:
+    gs = []
+    for k in keys:
+        for titel, g in (([(n, g) for _, n, g in tempo_gruppen]) if k == "TEMPO" else [nach[k]]):
+            fs = [sauber(f, titel) for f in g if f["key"] not in OHNE_WIRKUNG]
+            if fs:
+                gs.append({"name": GRUPPEN.get(k, EINHEIT.sub("", titel)), "felder": fs})
+    if name == "Stützen":
+        next(g for g in gs if g["name"] == "Material")["felder"] += [sauber(f, "") for f in rest]
+    if name == "Tempo":
+        weg = [f for g in gs for f in g["felder"] if f["key"] in WEGE]
+        extra = {f["key"]: f for g in gs for f in g["felder"] if f["key"] in ("detectOverhangWall", "topSurfaceSpeed")}
+        for g in gs:
+            g["felder"] = [f for f in g["felder"] if f["key"] not in WEGE and f["key"] not in extra]
+        gs = [g for g in gs if g["felder"]]
+        gs[0]["felder"].insert(3, extra["detectOverhangWall"])
+        gs[1]["felder"].insert(2, extra["topSurfaceSpeed"])
+        gs.append({"name": "Schichtzeit und Wege", "felder": weg})
+    reiter.append({"name": name, "gruppen": gs})
+schreibe("einstellungen.json", reiter)
+alle = [f for r in reiter for g in r["gruppen"] for f in g["felder"]]
+print("Einstellungen:", len(alle), "| ohne Gruppe:", [f["key"] for f in rest])
+doppelt = [k for k, n in collections.Counter((f["ort"], f["key"]) for f in alle).items() if n > 1]
+assert not doppelt, doppelt
+fehlt = set(re.findall(r'data-(?:process|support)="(\w+)"', html)) - {f["key"] for f in alle} - OHNE_WIRKUNG - set(JOBNAME)
+assert not fehlt, fehlt
+
+# ------------------------------------------------------- Drucker und Druckprofile
+kat = json.load(open(os.path.join(ALT, "presets/stralar/catalog.json"), encoding="utf-8"))
+schreibe("drucker.json", {"drucker": kat["printers"]})
+schreibe("profile.json", {"profile": kat["processes"]})
+druckername = {p["name"]: p["id"] for p in kat["printers"]}
+
+# ------------------------------------------------------------ Filamente aus Orca
+dateien = {}
+for bib in ("OrcaFilamentLibrary", "BBL"):
+    for p in sorted(glob.glob(os.path.join(ORCA, bib, "filament/**/*.json"), recursive=True)):
+        j = json.load(open(p, encoding="utf-8"))
+        if "name" in j:
+            dateien[(bib, j["name"])] = j
+
+
+def aufloesen(bib, name, gesehen=()):
+    j = dateien.get((bib, name))
+    if j is None:
+        bib, j = "OrcaFilamentLibrary", dateien.get(("OrcaFilamentLibrary", name))
+    if j is None or name in gesehen:
+        raise SystemExit(f"Vorfahr fehlt: {name}")
+    basis = aufloesen(bib, j["inherits"], (*gesehen, name)) if j.get("inherits") else {}
+    return {**basis, **{k: v for k, v in j.items() if v not in (["nil"], "nil")}}
+
+
+def zahl(r, k, sonst=None):
+    v = r.get(k)
+    v = v[0] if isinstance(v, list) and v else v
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return sonst
+
+
+def text(r, k):
+    v = r.get(k)
+    return "\n".join(v) if isinstance(v, list) else (v or "")
+
+
+def glatt(o):
+    return {k: (int(v) if isinstance(v, float) and v == int(v) else v) for k, v in o.items() if v is not None}
+
+
+nach_name, unbekannt = collections.OrderedDict(), collections.Counter()
+for (bib, name), j in dateien.items():
+    if j.get("instantiation") != "true":
+        continue
+    r = aufloesen(bib, name)
+    namen = r.get("compatible_printers") or []
+    ids = [druckername[n] for n in namen if n in druckername]
+    if namen and not ids:
+        for n in namen:
+            unbekannt[n] += 1
+        continue  # nur für Drucker, die wir noch nicht kennen
+    hersteller = (r.get("filament_vendor") or ["Generic"])[0]
+    serie = re.sub(r"\s*@.*$", "", name).strip()
+    for vorn in (hersteller, re.sub(r" Lab$", "", hersteller)):
+        if serie.lower().startswith(vorn.lower() + " "):
+            serie = serie[len(vorn) + 1:]
+    pct = lambda k: None if zahl(r, k) is None else zahl(r, k) / 100
+    heiss = zahl(r, "hot_plate_temp", 60)
+    v = glatt({
+        "name": name, "drucker": ids, "filamentDiameter": zahl(r, "filament_diameter", 1.75),
+        "flowRatio": zahl(r, "filament_flow_ratio", 1), "nozzleTemperature": zahl(r, "nozzle_temperature", 220),
+        "nozzleTemperatureInitialLayer": zahl(r, "nozzle_temperature_initial_layer", 220),
+        "maxVolumetricSpeed": zahl(r, "filament_max_volumetric_speed", 12),
+        "fanMaxSpeed": pct("fan_max_speed"), "fanMinSpeed": pct("fan_min_speed"),
+        "fanMaxLayerTime": zahl(r, "fan_cooling_layer_time"), "slowDownLayerTime": zahl(r, "slow_down_layer_time"),
+        "slowDownMinSpeed": zahl(r, "slow_down_min_speed"), "overhangFanSpeed": pct("overhang_fan_speed"),
+        "fanDisableFirstLayers": zahl(r, "close_fan_the_first_x_layers", 1),
+        "dichte": zahl(r, "filament_density"), "preis": zahl(r, "filament_cost"),
+        "cool": zahl(r, "cool_plate_temp"), "coolErste": zahl(r, "cool_plate_temp_initial_layer"),
+        "eng": zahl(r, "eng_plate_temp"), "engErste": zahl(r, "eng_plate_temp_initial_layer"),
+        "hot": heiss, "hotErste": zahl(r, "hot_plate_temp_initial_layer", heiss),
+        "textured": zahl(r, "textured_plate_temp"), "texturedErste": zahl(r, "textured_plate_temp_initial_layer"),
+        "supertack": zahl(r, "supertack_plate_temp"), "supertackErste": zahl(r, "supertack_plate_temp_initial_layer"),
+        "start": text(r, "filament_start_gcode"), "ende": text(r, "filament_end_gcode"),
+    })
+    f = nach_name.setdefault((hersteller, serie), {"hersteller": hersteller, "name": serie,
+                                                   "material": (r.get("filament_type") or ["PLA"])[0], "varianten": []})
+    f["varianten"].append(v)
+
+filamente = sorted(nach_name.values(), key=lambda f: (f["hersteller"].lower(), f["name"].lower()))
+# G-Code-Stücke wiederholen sich sehr oft: einmal ablegen, per Nummer nennen
+stuecke = {"": 0}
+for f in filamente:
+    for v in f["varianten"]:
+        for k in ("start", "ende"):
+            v[k] = stuecke.setdefault(v[k], len(stuecke))
+schreibe("filamente.json", {"gcode": list(stuecke), "filamente": filamente})
+print("Filamente:", len(filamente), "mit", sum(len(f["varianten"]) for f in filamente), "Varianten, Hersteller:",
+      len({f["hersteller"] for f in filamente}), "| nur für unbekannte Drucker:", list(unbekannt)[:8])

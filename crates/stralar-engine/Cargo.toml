@@ -1,0 +1,13 @@
+[package]
+name = "stralar-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+stralar-data = { path = "../stralar-data" }
+stralar-mesh = { path = "../stralar-mesh" }
+stralar-gcode = { path = "../stralar-gcode" }

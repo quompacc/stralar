@@ -2,6 +2,7 @@
 //! Körper aus Dreiecken: laden, stellen, zerteilen.
 
 mod fill;
+mod lay;
 mod paint;
 mod part;
 mod split;

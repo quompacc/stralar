@@ -3,7 +3,6 @@
 //! Oben Drucker und Material, darunter der Inhalt der Seite, unten der eine große Knopf.
 
 use crate::font::Weight::{Medium, Regular};
-use crate::icons::Icon;
 use crate::state::{Page, State, Work};
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
@@ -175,14 +174,9 @@ pub fn calculate(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State))
             &text,
         );
     }
-    if matches!(s.work, Work::Running { .. }) {
-        if ui.button(
-            b,
-            Some(Icon::Close),
-            "Wird berechnet, abbrechen",
-            false,
-            true,
-        ) {
+    if let Work::Running { progress, .. } = &s.work {
+        let percent = progress.percent();
+        if ui.progress(b, "Wird berechnet", percent) {
             s.changed();
         }
     } else if s.sliced.is_some() {

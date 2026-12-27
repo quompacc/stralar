@@ -1,8 +1,8 @@
 use crate::job::Job;
 use crate::values::variant;
 use stralar_core::{
-    Adhesion, Brim, Fuzzy, Iron, IronAt, Params, Pattern, Scarf, Seam, SeamAt, Support,
-    SupportKind, Tools, Tower, Zone, Zones,
+    Adhesion, Brim, Fill, Fuzzy, Iron, IronAt, Params, Pattern, Region, Scarf, Seam, SeamAt,
+    Support, SupportKind, Tools, Tower, Zone, Zones, fill,
 };
 use stralar_data::Place::{self, Process};
 
@@ -53,6 +53,24 @@ pub(crate) fn packed(mut p: Params, nozzle: f64) -> Params {
     p.outline -= less / 2.0;
     p.holes += less / 2.0;
     p
+}
+
+/// Ein Muster der Füllung zum Zeigen: Bahnen in einem Quadrat mit `side` mm Kante.
+pub fn pattern_lines(name: &str, side: f64) -> Vec<Vec<[f64; 2]>> {
+    let square = Region::new([vec![[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]]]);
+    let pattern = sparse_pattern(name);
+    let how = Fill {
+        // Drei Richtungen teilen sich die Menge, mit wenig davon sähe man kein Dreieck
+        density: if pattern == Pattern::Triangles {
+            0.3
+        } else {
+            0.15
+        },
+        // In dieser Höhe wechselt das Wechselgitter gerade die Richtung
+        z: 5.0,
+        ..Fill::full(pattern, 0.45, 45.0)
+    };
+    fill(&square, &how)
 }
 
 fn sparse_pattern(name: &str) -> Pattern {

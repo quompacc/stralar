@@ -4,7 +4,7 @@ use crate::change::{flush_length, flushes_itself};
 use crate::job::Job;
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use stralar_gcode::{Limits, Machine, Problem, Program, check, read, rewrite_progress, time};
 
 #[derive(Debug)]
@@ -28,17 +28,50 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Bricht eine laufende Berechnung ab.
-#[derive(Debug, Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+/// Verbindet eine laufende Berechnung mit dem, der auf sie wartet.
+#[derive(Clone)]
+pub struct Progress(Arc<Shared>);
 
-impl Cancel {
+struct Shared {
+    cancelled: AtomicBool,
+    percent: AtomicU32,
+    changed: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Progress {
+    /// `changed` wird bei jedem weiteren Prozent gerufen, aus irgendeinem Thread.
+    pub fn new(changed: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(Shared {
+            cancelled: AtomicBool::new(false),
+            percent: AtomicU32::new(0),
+            changed: Box::new(changed),
+        }))
+    }
+
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.0.cancelled.store(true, Ordering::Relaxed);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.0.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Geschafft in Prozent. Geht nie zurück.
+    pub fn percent(&self) -> u32 {
+        self.0.percent.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn tell(&self, share: f64) {
+        let now = (share.clamp(0.0, 1.0) * 100.0) as u32;
+        if self.0.percent.fetch_max(now, Ordering::Relaxed) < now {
+            (self.0.changed)();
+        }
+    }
+}
+
+impl Default for Progress {
+    fn default() -> Self {
+        Self::new(|| ())
     }
 }
 
@@ -64,15 +97,20 @@ pub struct Sliced {
 }
 
 /// Rechnet die Zeit aus, trägt den Fortschritt ein und prüft das Ergebnis. `tools` sagt,
-/// welcher Platz zu welchem Werkzeug in der Datei gehört.
-pub(crate) fn finish(job: &Job, raw: &str, tools: &[usize]) -> Sliced {
+/// welcher Platz zu welchem Werkzeug in der Datei gehört, `tell` bekommt den Fortschritt.
+pub(crate) fn finish(job: &Job, raw: &str, tools: &[usize], tell: &dyn Fn(f64)) -> Sliced {
     let machine = machine(job);
     let mut program = read(raw);
+    tell(0.2);
     let seconds = time(&mut program, &machine);
+    tell(0.35);
     let gcode = rewrite_progress(raw, &program, seconds);
+    tell(0.5);
     // Die neuen Zeilen verschieben alle dahinter
     let mut program = read(&gcode);
+    tell(0.7);
     time(&mut program, &machine);
+    tell(0.85);
     let problems = check(&gcode, &program, &limits(job));
     let usage = usage(job, &program, tools);
     Sliced {

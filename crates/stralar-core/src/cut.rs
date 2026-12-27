@@ -1,5 +1,6 @@
 //! Schneidet Körper in Schichten.
 
+use crate::Watch;
 use crate::region::{Region, Spot};
 use std::collections::HashMap;
 use stralar_mesh::{Point, Triangle};
@@ -16,12 +17,8 @@ pub struct Cut {
 const GAP: f64 = 0.2;
 
 /// Schneidet jede Schicht in ihrer Mitte: Schrägen werden so im Mittel genau so groß wie
-/// gezeichnet. `layers` sind Oberkante und Höhe. `None`, wenn `stop` abbricht.
-pub fn cut(
-    triangles: &[Triangle],
-    layers: &[(f64, f64)],
-    stop: &(dyn Fn() -> bool + Sync),
-) -> Option<Vec<Cut>> {
+/// gezeichnet. `layers` sind Oberkante und Höhe. `None`, wenn `watch` abbricht.
+pub fn cut(triangles: &[Triangle], layers: &[(f64, f64)], watch: Watch) -> Option<Vec<Cut>> {
     let planes: Vec<f64> = layers.iter().map(|(z, h)| z - h / 2.0).collect();
     // Je Schicht nur die Dreiecke, die sie berühren
     let mut touching: Vec<Vec<u32>> = vec![Vec::new(); planes.len()];
@@ -35,7 +32,7 @@ pub fn cut(
             list.push(i as u32);
         }
     }
-    crate::parallel(planes.len(), stop, |i| Cut {
+    crate::parallel(planes.len(), watch, |i| Cut {
         z: layers[i].0,
         height: layers[i].1,
         region: slice(triangles, &touching[i], planes[i]),
@@ -213,7 +210,7 @@ pub(crate) mod tests {
 
     fn all(t: &[Triangle]) -> Vec<Cut> {
         let top = t.iter().flatten().map(|p| p[2]).fold(0.0, f32::max);
-        cut(t, &heights(f64::from(top), 0.2, 0.2), &|| false).unwrap()
+        cut(t, &heights(f64::from(top), 0.2, 0.2), Watch::idle()).unwrap()
     }
 
     #[test]
@@ -231,7 +228,7 @@ pub(crate) mod tests {
         // Zwei Quader stoßen genau in der Schnittebene aneinander
         let mut t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 0.5]);
         t.extend(cuboid([2.0, 2.0, 0.5], [8.0, 8.0, 1.0]));
-        let l = cut(&t, &[(0.6, 0.2)], &|| false).unwrap();
+        let l = cut(&t, &[(0.6, 0.2)], Watch::idle()).unwrap();
         let a = l[0].region.area();
         assert!((a - 100.0).abs() < 1e-3 || (a - 36.0).abs() < 1e-3, "{a}");
     }
@@ -282,6 +279,9 @@ pub(crate) mod tests {
     #[test]
     fn it_can_be_stopped() {
         let t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 1.0]);
-        assert_eq!(cut(&t, &heights(1.0, 0.2, 0.2), &|| true), None);
+        assert_eq!(
+            cut(&t, &heights(1.0, 0.2, 0.2), Watch::new(&|| true, &|_| ())),
+            None
+        );
     }
 }

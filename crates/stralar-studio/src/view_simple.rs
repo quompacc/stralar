@@ -6,13 +6,38 @@ use crate::ui::{Rect, Ui, rect};
 use crate::view_side::{self, PAD, calculate, color, slot_name};
 use crate::widgets::{Choice, ui_id};
 use serde_json::json;
+use std::sync::LazyLock;
 use stralar_data::Place;
+use stralar_engine::pattern_lines;
+
+/// Höhe des ganzen Inhalts, mit Trennschicht.
+const CONTENT: f32 = 590.0;
+
+/// Kante des gezeigten Ausschnitts der Füllung in mm.
+const SAMPLE: f64 = 16.0;
+
+/// Wert, Name und Bahnen.
+type Sample = (&'static str, &'static str, Vec<Vec<[f64; 2]>>);
+
+/// Die Muster zur Auswahl. „Haut und Kern“ braucht mehrere Werte und
+/// steht deshalb nur in der Profi-Ansicht.
+static PATTERNS: LazyLock<[Sample; 6]> = LazyLock::new(|| {
+    [
+        ("grid", "Gitter"),
+        ("line", "Linien"),
+        ("triangle", "Dreieck"),
+        ("honeycomb", "Wabe"),
+        ("gyroid", "Gyroid"),
+        ("crosshatch", "Wechselgitter"),
+    ]
+    .map(|(key, name)| (key, name, pattern_lines(key, SAMPLE)))
+});
 
 pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     let t = ui.theme;
     let body = view_side::frame(ui, r);
     let body = view_side::setup(ui, s, body);
-    let up = ui.scroll(ui_id("simple"), body, 370.0);
+    let up = ui.scroll(ui_id("simple"), body, CONTENT);
     ui.push_clip(body);
     let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
     let mut y = body.y + 10.0 - up;
@@ -37,7 +62,9 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     ) {
         s.set_strength(i);
     }
-    y += 62.0;
+    y += 64.0;
+    label(ui, &mut y, "Füllung");
+    y += patterns(ui, s, x, y, w) + 14.0;
     let on = s.settings.is_on(Place::Support, "enabled");
     ui.text(x, y + 20.0, 14.0, Bold, t.text, "Stützen");
     let painted = !on && stralar_engine::paints_support(&s.parts);
@@ -68,6 +95,48 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     ui.pop_clip();
     calculate(ui, s, r, wake);
     ui.block(r);
+}
+
+/// Kacheln mit den Mustern, wie sie gedruckt werden. Gibt ihre Höhe zurück.
+fn patterns(ui: &mut Ui, s: &mut State, x: f32, y: f32, w: f32) -> f32 {
+    const GAP: f32 = 8.0;
+    const HIGH: f32 = 78.0;
+    let t = ui.theme;
+    let now = s.settings.get(Place::Process, "sparseInfillPattern");
+    let now = now.as_str().unwrap_or_default().to_owned();
+    let wide = (w - 2.0 * GAP) / 3.0;
+    for (i, (key, name, lines)) in PATTERNS.iter().enumerate() {
+        let (column, row) = ((i % 3) as f32, (i / 3) as f32);
+        let c = rect(
+            x + column * (wide + GAP),
+            y + row * (HIGH + GAP),
+            wide,
+            HIGH,
+        );
+        let on = now == *key;
+        let fill = if on || ui.hovers(c) {
+            t.selected
+        } else {
+            t.raised
+        };
+        ui.panel(c, 12.0, fill, if on { t.accent } else { t.border });
+        let side = 42.0;
+        let k = side / SAMPLE as f32;
+        let from = [c.x + (c.w - side) / 2.0, c.y + 8.0];
+        let ink = if on { t.accent } else { t.dim };
+        for l in lines {
+            let at = |p: [f64; 2]| [from[0] + p[0] as f32 * k, from[1] + p[1] as f32 * k];
+            for ends in l.windows(2) {
+                ui.line(at(ends[0]), at(ends[1]), 1.3, ink);
+            }
+        }
+        let below = rect(c.x, c.y + 53.0, c.w, 20.0);
+        ui.centered(below, 12.5, if on { Bold } else { Regular }, t.text, name);
+        if ui.pressed(c) && !on {
+            s.set(Place::Process, "sparseInfillPattern", json!(key));
+        }
+    }
+    2.0 * HIGH + GAP
 }
 
 fn interface_pick(ui: &mut Ui, s: &mut State, r: Rect) {

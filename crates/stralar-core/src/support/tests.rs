@@ -4,8 +4,6 @@ use crate::cut::tests::cuboid;
 use crate::heights;
 use crate::region::square;
 
-const STAY: &(dyn Fn() -> bool + Sync) = &|| false;
-
 /// Tisch mit einem Bein: Platte 40 × 40 ab 20 mm Höhe.
 fn table() -> Vec<Cut> {
     let mut t = cuboid([0.0, 0.0, 0.0], [6.0, 40.0, 20.0]);
@@ -14,7 +12,7 @@ fn table() -> Vec<Cut> {
 }
 
 fn slices(t: &[stralar_mesh::Triangle], top: f64) -> Vec<Cut> {
-    cut(t, &heights(top, 0.2, 0.2), STAY).unwrap()
+    cut(t, &heights(top, 0.2, 0.2), Watch::idle()).unwrap()
 }
 
 fn run(cuts: &[Cut], s: &Support) -> Vec<SupportLayer> {
@@ -23,7 +21,7 @@ fn run(cuts: &[Cut], s: &Support) -> Vec<SupportLayer> {
 
 fn run_painted(cuts: &[Cut], s: &Support, marks: &[Marks]) -> Vec<SupportLayer> {
     let outlines: Vec<Region> = cuts.iter().map(|c| c.region.clone()).collect();
-    support(&outlines, cuts, s, marks, [0.4, 0.4], STAY).unwrap()
+    support(&outlines, cuts, s, marks, [0.4, 0.4], Watch::idle()).unwrap()
 }
 
 fn volume(layers: &[SupportLayer]) -> f64 {

@@ -15,4 +15,5 @@ mod values;
 
 pub use job::{Job, Slot, paints_support};
 pub use own::slice;
-pub use run::{Cancel, Error, Sliced, Usage};
+pub use params::pattern_lines;
+pub use run::{Error, Progress, Sliced, Usage};

@@ -10,6 +10,7 @@
 
 use super::room::Room;
 use super::{Shape, Support};
+use crate::Watch;
 use crate::cut::Cut;
 use crate::region::{Region, Spot, disk};
 use crate::thin::{along, far, minus};
@@ -37,8 +38,6 @@ const ROUNDS: usize = 80;
 /// Genauigkeit der Bereiche.
 const DETAIL: f64 = 0.02;
 
-type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
-
 /// Ein Ast in einer Schicht.
 struct Node {
     /// Hier darf seine Mitte liegen.
@@ -63,12 +62,12 @@ pub fn shapes(
     cuts: &[Cut],
     s: &Support,
     width: f64,
-    stop: Stop,
+    watch: Watch,
 ) -> Option<Vec<Shape>> {
-    let mut tree = spread(contacts, &mut room, cuts, s, width, stop)?;
+    let mut tree = spread(contacts, &mut room, cuts, s, width, watch.part(0.0, 0.6))?;
     settle(&mut tree, s.plate_only);
-    smooth(&mut tree, &mut room, stop)?;
-    crate::parallel(contacts.len(), stop, |i| {
+    smooth(&mut tree, &mut room, watch.part(0.6, 0.8))?;
+    crate::parallel(contacts.len(), watch.part(0.8, 1.0), |i| {
         let mut out = Shape::default();
         for (k, contact) in contacts[i..].iter().take(s.roof).enumerate() {
             let part = contact.minus(&room.closed[i]).without_narrow(width / 2.0);
@@ -115,15 +114,16 @@ fn spread(
     cuts: &[Cut],
     s: &Support,
     width: f64,
-    stop: Stop,
+    watch: Watch,
 ) -> Option<Vec<Vec<Node>>> {
     let n = contacts.len();
     let mut tree: Vec<Vec<Node>> = (0..n).map(|_| Vec::new()).collect();
     let mut tips: Vec<(Spot, f64)> = Vec::new();
     for i in (0..n).rev() {
-        if stop() {
+        if watch.stopped() {
             return None;
         }
+        watch.done(1.0 - i as f64 / n as f64);
         // Die Äste beginnen unter den dichten Schichten
         if let Some(contact) = contacts.get(i + s.roof).filter(|c| !c.is_empty()) {
             let z = cuts[i].z;
@@ -133,7 +133,7 @@ fn spread(
                 if recent.into_iter().any(near) {
                     continue;
                 }
-                if let Some(tip) = tip(room, i, at, s, stop)? {
+                if let Some(tip) = tip(room, i, at, s, watch)? {
                     tips.push((at, z));
                     tree[i].push(tip);
                 }
@@ -154,26 +154,26 @@ fn spread(
             } else {
                 (node.radius + THICKEN * h).min(THICKEST)
             };
-            if let Some(down) = lower(node, i - 1, radius, [calm, most], room, s, stop)? {
+            if let Some(down) = lower(node, i - 1, radius, [calm, most], room, s, watch)? {
                 next.push(Node {
                     above: vec![k],
                     ..down
                 });
             }
         }
-        tree[i - 1] = merge(next, most, stop)?;
+        tree[i - 1] = merge(next, most, watch)?;
     }
     Some(tree)
 }
 
 /// Eine Astspitze, wenn sie hier Platz hat. Außen `None` heißt abgebrochen.
-fn tip(room: &mut Room, i: usize, at: Spot, s: &Support, stop: Stop) -> Option<Option<Node>> {
+fn tip(room: &mut Room, i: usize, at: Spot, s: &Support, watch: Watch) -> Option<Option<Node>> {
     for plate in [true, false] {
         if !plate && s.plate_only {
             break;
         }
         for radius in [s.branch / 2.0].into_iter().chain(TIPS) {
-            if !room.blocked(i, radius, plate, stop)?.contains(at) {
+            if !room.blocked(i, radius, plate, watch)?.contains(at) {
                 return Some(Some(Node {
                     area: disk(at, 0.05),
                     radius,
@@ -198,7 +198,7 @@ fn lower(
     speeds: [f64; 2],
     room: &mut Room,
     s: &Support,
-    stop: Stop,
+    watch: Watch,
 ) -> Option<Option<Node>> {
     let reach = speeds.map(|by| node.area.rounded(by, DETAIL));
     for plate in [true, false] {
@@ -212,7 +212,7 @@ fn lower(
             (thicker, &reach[1]),
             (node.radius, &reach[1]),
         ] {
-            let area = reach.minus(room.blocked(layer, radius, plate, stop)?);
+            let area = reach.minus(room.blocked(layer, radius, plate, watch)?);
             if area.area() > 1e-4 {
                 return Some(Some(Node {
                     area,
@@ -232,12 +232,12 @@ fn lower(
 
 /// Vereint Äste, deren Bereiche sich treffen. Der gemeinsame Bereich ist der, den
 /// beide erreichen.
-fn merge(nodes: Vec<Node>, most: f64, stop: Stop) -> Option<Vec<Node>> {
+fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
     let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
     let mut open = nodes;
     open.reverse();
     while let Some(b) = open.pop() {
-        if stop() {
+        if watch.stopped() {
             return None;
         }
         let met = out.iter().enumerate().find_map(|(k, a)| {
@@ -297,8 +297,9 @@ fn settle(tree: &mut [Vec<Node>], plate_only: bool) {
 
 /// Zieht jeden Ast zwischen seine Nachbarn darüber und darunter, bis er in Bögen
 /// läuft. Spitzen und Enden auf dem Teil bleiben, wo sie sind.
-fn smooth(tree: &mut [Vec<Node>], room: &mut Room, stop: Stop) -> Option<()> {
-    for _ in 0..ROUNDS {
+fn smooth(tree: &mut [Vec<Node>], room: &mut Room, watch: Watch) -> Option<()> {
+    for round in 0..ROUNDS {
+        watch.done(round as f64 / ROUNDS as f64);
         for i in 0..tree.len().saturating_sub(1) {
             let moved: Vec<Option<Spot>> = tree[i]
                 .iter()
@@ -321,13 +322,13 @@ fn smooth(tree: &mut [Vec<Node>], room: &mut Room, stop: Stop) -> Option<()> {
                 // Winzige Schritte ändern nichts mehr, kosten aber die Prüfung
                 if let (Some(to), Some(at)) = (to, node.at)
                     && far(at, to) > 0.002
-                    && !room.blocked(i, node.radius, false, stop)?.contains(to)
+                    && !room.blocked(i, node.radius, false, watch)?.contains(to)
                 {
                     node.at = Some(to);
                 }
             }
         }
-        if stop() {
+        if watch.stopped() {
             return None;
         }
     }

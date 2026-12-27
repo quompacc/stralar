@@ -22,7 +22,7 @@ fn found(l: &[LayerPlan], at: SeamAt) -> Vec<Spot> {
         at,
         ..Seam::default()
     };
-    let all = seams(l, &s, &|| false).unwrap();
+    let all = seams(l, &s, Watch::idle()).unwrap();
     all.iter().map(|l| l[0].unwrap()).collect()
 }
 
@@ -73,7 +73,7 @@ fn it_keeps_off_the_overhang() {
         at: SeamAt::Back,
         ..Seam::default()
     };
-    let y = |s: &Seam| seams(&l, s, &|| false).unwrap()[15][0].unwrap()[1];
+    let y = |s: &Seam| seams(&l, s, Watch::idle()).unwrap()[15][0].unwrap()[1];
     assert!(y(&s) > 24.0);
     s.off_overhangs = true;
     assert!(y(&s) < 20.0);
@@ -96,7 +96,7 @@ fn it_goes_where_it_was_painted() {
             at,
             ..Seam::default()
         };
-        let all = seams(&l, &s, &|| false).unwrap();
+        let all = seams(&l, &s, Watch::idle()).unwrap();
         for a in &all[5..25] {
             assert!(far(a[0].unwrap(), [19.8, 0.0]) < 1.0, "{at:?} {a:?}");
         }

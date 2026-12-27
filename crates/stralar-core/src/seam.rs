@@ -3,6 +3,7 @@
 //! Dort bleibt immer eine kleine Spur. Sie fällt am wenigsten auf, wenn sie in einer
 //! Ecke liegt und über alle Schichten eine gerade Linie bildet.
 
+use crate::Watch;
 use crate::marks::SeamMarks;
 use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
@@ -268,18 +269,14 @@ pub fn nearest(points: &[Spot], p: Spot) -> (usize, f64, f64, Spot) {
 
 /// Für jede Wand jeder Schicht der Ort der Naht. `None` heißt: egal, also am besten
 /// da, wo die Düse gerade ist. Innenwände sieht niemand, sie stehen immer auf `None`.
-pub fn seams(
-    plans: &[LayerPlan],
-    s: &Seam,
-    stop: &(dyn Fn() -> bool + Sync),
-) -> Option<Vec<Vec<Option<Spot>>>> {
+pub fn seams(plans: &[LayerPlan], s: &Seam, watch: Watch) -> Option<Vec<Vec<Option<Spot>>>> {
     let mut out: Vec<Vec<Option<Spot>>> = plans.iter().map(|l| vec![None; l.walls.len()]).collect();
     // Auf dem Bett und auf einem Floß hält jede Stelle
     let under = |i: usize| {
         let below = &plans[i.checked_sub(1)?].outline;
         (s.off_overhangs && !below.is_empty()).then_some(below)
     };
-    let loops: Vec<Vec<(usize, Loop)>> = crate::parallel(plans.len(), stop, |i| {
+    let loops: Vec<Vec<(usize, Loop)>> = crate::parallel(plans.len(), watch, |i| {
         let outer = plans[i].walls.iter().enumerate();
         outer
             .filter(|(_, w)| w.closed && w.index == 0)

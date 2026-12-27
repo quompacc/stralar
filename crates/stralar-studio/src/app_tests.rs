@@ -177,8 +177,15 @@ fn every_page_draws_and_reacts() {
         b.app.state.candidate = Some(b.app.state.slots[1].filament);
         b.picture(&format!("{look}-filament"));
         b.app.state.page = Page::Prepare;
+        b.app.state.expert = false;
         b.app.state.start(|| ());
+        while matches!(&b.app.state.work, Work::Running { progress, .. } if progress.percent() < 40)
+        {
+            std::thread::yield_now();
+        }
+        b.picture(&format!("{look}-rechnet"));
         b.wait();
+        b.app.state.expert = true;
         let s = b.app.state.sliced.clone().expect("sliced");
         assert!(s.problems.is_empty(), "{:?}", s.problems);
         assert_eq!(b.app.state.page, Page::Preview);
@@ -410,4 +417,40 @@ fn supports_and_seams_can_be_painted() {
         }
         assert!(!is_painted(&b, Coat::Seam) && !is_painted(&b, Coat::Support));
     }
+}
+
+#[test]
+fn the_simple_view_chooses_the_infill() {
+    let Some(mut b) = Bench::new(DARK) else {
+        return;
+    };
+    b.frame();
+    let now = |b: &Bench| {
+        let v = b
+            .app
+            .state
+            .settings
+            .get(Place::Process, "sparseInfillPattern");
+        v.as_str().unwrap().to_owned()
+    };
+    // Mittlere Kachel der unteren Reihe
+    b.click(1150.0, 500.0);
+    assert_eq!(now(&b), "gyroid");
+    b.app.state.reset_or_bring_back();
+    assert_ne!(now(&b), "gyroid");
+}
+
+#[test]
+fn a_running_calculation_can_be_stopped_at_its_bar() {
+    let Some(mut b) = Bench::new(DARK) else {
+        return;
+    };
+    b.app.state.add(table());
+    b.app.state.start(|| ());
+    b.frame();
+    let r = crate::view_side::main_button(rect(940.0, 64.0, 420.0, SIZE[1] as f32 - 64.0));
+    b.click(r.x + 40.0, r.y + 24.0);
+    assert!(matches!(b.app.state.work, Work::Running { .. }));
+    b.click(r.right() - 40.0, r.y + 24.0);
+    assert!(matches!(b.app.state.work, Work::Idle));
 }

@@ -116,45 +116,19 @@ impl Part {
         self.measure();
     }
 
-    /// Stellt das Teil auf die Fläche, auf der es am besten steht.
-    pub fn lay_flat(&mut self) {
-        let mut faces: Vec<(Point, f32)> = Vec::new();
-        for t in self.mesh.iter() {
-            let c = cross(t);
-            let area = dot(c, c).sqrt();
-            if area < 1e-9 {
-                continue;
-            }
-            let n: Point = std::array::from_fn(|i| c[i] / area);
-            match faces.iter().position(|(m, _)| dot(*m, n) > 0.9999) {
-                Some(i) => faces[i].1 += area,
-                None if faces.len() < 4096 => faces.push((n, area)),
-                None => {}
-            }
-        }
-        faces.sort_by(|a, b| b.1.total_cmp(&a.1));
-        // Eine Standfläche muss außen liegen: Kein Punkt darf dahinter sein
-        let best = faces.iter().take(64).find(|(n, _)| {
-            let far = self
-                .mesh
-                .iter()
-                .flatten()
-                .map(|p| dot(*n, *p))
-                .fold(f32::MIN, f32::max);
-            let face = self.mesh.iter().filter(|t| {
-                let c = cross(t);
-                dot(c, *n) > 0.9999 * dot(c, c).sqrt()
-            });
-            face.flatten().any(|p| dot(*n, *p) > far - 0.01)
-        });
-        if let Some((n, _)) = best {
-            // Erst spiegeln, dann drehen: Ein gespiegeltes Teil bleibt gespiegelt
-            let mut flip = UPRIGHT;
-            flip[0][0] = if self.mirrored { -1.0 } else { 1.0 };
-            let turn = onto(apply(&flip, *n), [0.0, 0.0, -1.0]);
-            self.turn = multiply(&turn, &flip);
-            self.measure();
-        }
+    /// Dreht das Teil so, dass die Richtung `side` des Netzes nach unten zeigt.
+    pub(crate) fn stand_on(&mut self, side: Point) {
+        // Erst spiegeln, dann drehen: Ein gespiegeltes Teil bleibt gespiegelt
+        let mut flip = UPRIGHT;
+        flip[0][0] = if self.mirrored { -1.0 } else { 1.0 };
+        let turn = onto(apply(&flip, side), [0.0, 0.0, -1.0]);
+        self.turn = multiply(&turn, &flip);
+        self.measure();
+    }
+
+    /// Die Richtung des Netzes, die gerade nach unten zeigt.
+    pub(crate) fn down(&self) -> Point {
+        self.unturn([0.0, 0.0, -1.0])
     }
 
     /// Maße, so wie das Teil gerade steht.
@@ -348,9 +322,9 @@ mod tests {
     }
 
     #[test]
-    fn laying_flat_uses_the_largest_outer_face() {
+    fn a_wedge_lies_on_its_largest_face() {
         let mut p = Part::new("Keil".into(), fixed(wedge()));
-        p.lay_flat();
+        p.lay_for_print();
         // Die Fläche 20 × 30 liegt unten, der Keil ist dann 10 hoch
         assert!((p.size()[2] - 10.0).abs() < 1e-2, "{:?}", p.size());
     }
@@ -365,7 +339,7 @@ mod tests {
         for axis in 0..3 {
             p.mirror(axis);
             assert!((volume(&p) - before).abs() < before * 1e-3);
-            p.lay_flat();
+            p.lay_for_print();
             assert!((volume(&p) - before).abs() < before * 1e-3);
             assert!((p.size()[2] - 10.0).abs() < 1e-2);
         }
@@ -378,7 +352,7 @@ mod tests {
     #[test]
     fn a_ray_from_above_hits_the_top() {
         let mut p = Part::new("Keil".into(), fixed(wedge()));
-        p.lay_flat();
+        p.lay_for_print();
         let hit = p.hit([0.0, 0.0, 100.0], [0.0, 0.0, -1.0]).unwrap();
         assert!((hit.far - 90.0).abs() < 1.0);
         assert!(p.hit([50.0, 0.0, 100.0], [0.0, 0.0, -1.0]).is_none());

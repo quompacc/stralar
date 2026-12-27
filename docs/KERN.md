@@ -130,6 +130,11 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).
 
+## Fortschritt
+
+`watch.rs` begleitet jede Rechnung: Sie lässt sich abbrechen und meldet ihren Anteil. Die Grenzen der
+Abschnitte (`plan.rs`, `order.rs`, `own.rs` in `engine`) sind an echten Teilen gemessen.
+
 ## Bemalung
 
 `marks.rs` verteilt bemalte Dreiecke auf die Schichten.

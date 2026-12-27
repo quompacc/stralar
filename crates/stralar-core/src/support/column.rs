@@ -2,6 +2,7 @@
 
 use super::room::Room;
 use super::{Shape, Support};
+use crate::Watch;
 use crate::region::Region;
 
 /// Schmalere Ritzen zwischen Säulen werden geschlossen, in Bahnbreiten.
@@ -12,15 +13,16 @@ pub fn shapes(
     room: &Room,
     s: &Support,
     width: f64,
-    stop: &(dyn Fn() -> bool + Sync),
+    watch: Watch,
 ) -> Option<Vec<Shape>> {
     let n = contacts.len();
     let mut areas = vec![Region::default(); n];
     let mut column = Region::default();
     for i in (0..n).rev() {
-        if stop() {
+        if watch.stopped() {
             return None;
         }
+        watch.done(0.8 * (1.0 - i as f64 / n as f64));
         // Was unterwegs auf das Teil trifft, endet dort
         if !contacts[i].is_empty() {
             // Unter Schrägen kommen lauter Streifen dazu, zusammen eine Säule
@@ -29,7 +31,7 @@ pub fn shapes(
         column = column.minus(&room.closed[i]);
         areas[i] = column.without_narrow(width);
     }
-    crate::parallel(n, stop, |i| {
+    crate::parallel(n, watch.part(0.8, 1.0), |i| {
         let mut out = Shape::default();
         for (k, contact) in contacts[i..].iter().take(s.roof).enumerate() {
             let part = contact.within(&areas[i]);

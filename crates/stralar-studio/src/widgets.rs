@@ -48,6 +48,35 @@ impl Ui {
         enabled && self.pressed(r)
     }
 
+    /// Balken für etwas, das dauert, rechts mit Abbrechen. `true` beim Klick darauf.
+    pub fn progress(&mut self, r: Rect, text: &str, percent: u32) -> bool {
+        let t = self.theme;
+        let w = self.width("Abbrechen", 14.0, Bold) + 28.0;
+        let bar = rect(r.x, r.y, r.w - w - 8.0, r.h);
+        self.fill(bar, 12.0, t.raised);
+        self.push_clip(rect(
+            bar.x,
+            bar.y,
+            bar.w * percent.min(100) as f32 / 100.0,
+            bar.h,
+        ));
+        self.fill(bar, 12.0, mix(t.raised, t.accent, 0.45));
+        self.pop_clip();
+        self.outline(bar, 12.0, t.border);
+        let y = bar.y + bar.h / 2.0;
+        self.text(bar.x + 14.0, y, 14.0, Medium, t.text, text);
+        let number = format!("{percent} %");
+        let x = bar.right() - 14.0 - self.width(&number, 14.0, Bold);
+        self.text(x, y, 14.0, Bold, t.text, &number);
+        self.button(
+            rect(r.right() - w, r.y, w, r.h),
+            None,
+            "Abbrechen",
+            false,
+            true,
+        )
+    }
+
     /// Ein Symbol ohne Fläche.
     pub fn icon_button(&mut self, r: Rect, icon: Icon, color: Color) -> bool {
         if self.hovers(r) {

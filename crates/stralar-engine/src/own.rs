@@ -5,18 +5,28 @@ use crate::change::{Change, change};
 use crate::cool::Cooling;
 use crate::head::{Head, Section};
 use crate::params::packed;
-use crate::run::{Cancel, Error, Sliced, finish, machine};
+use crate::run::{Error, Progress, Sliced, finish, machine};
 use crate::values::{Extent, values, variant};
-use stralar_core::{Halt, Painted, cut, fine_heights, heights, marks, order, plan, vase_fits};
+use stralar_core::{
+    Halt, Painted, Watch, cut, fine_heights, heights, marks, order, plan, vase_fits,
+};
 use stralar_data::Place::Process;
 use stralar_gcode::{Kind, Values, Writer, arcs, fill_in, seconds};
 use stralar_mesh::{Coat, Mark, Triangle};
+
+/// Wie weit die Rechnung nach jedem Schritt etwa ist, ohne und mit Stützen. Gemessen an
+/// echten Teilen: Das Schreiben und Prüfen dauert fast so lange wie das Rechnen.
+const CUT: f64 = 0.01;
+const PLANNED: [f64; 2] = [0.30, 0.50];
+const ORDERED: [f64; 2] = [0.40, 0.57];
+const COOLED: [f64; 2] = [0.48, 0.63];
+const WRITTEN: [f64; 2] = [0.62, 0.72];
 
 /// Tempo der Fahrt zum ersten Punkt in mm/s.
 const ARRIVAL: f64 = 300.0;
 
 /// Rechnet einen Druck. Läuft im Hintergrund, darf also dauern.
-pub fn slice(job: &Job, cancel: &Cancel) -> Result<Sliced, Error> {
+pub fn slice(job: &Job, progress: &Progress) -> Result<Sliced, Error> {
     if let Some(reason) = job.obstacle() {
         return Err(Error::Obstacle(reason));
     }
@@ -26,10 +36,15 @@ pub fn slice(job: &Job, cancel: &Cancel) -> Result<Sliced, Error> {
             "Mehrere Materialien gehen auf diesem Drucker noch nicht".into(),
         ));
     }
-    let layers = layers(job, cancel)?;
+    let held = usize::from(job.params().support.is_some());
+    let layers = layers(job, progress)?;
     let raw = write(job, &layers)?;
+    progress.tell(WRITTEN[held]);
     let slots: Vec<usize> = (0..job.slots.len()).collect();
-    Ok(finish(job, &raw, &slots))
+    let tell = |share| progress.tell(WRITTEN[held] + (1.0 - WRITTEN[held]) * share);
+    let out = finish(job, &raw, &slots, &tell);
+    progress.tell(1.0);
+    Ok(out)
 }
 
 struct Layer {
@@ -53,10 +68,13 @@ fn painted(job: &Job) -> Painted {
 }
 
 /// Bewegungen jeder Schicht, gekühlt.
-fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
-    let stop = || cancel.is_cancelled();
+fn layers(job: &Job, progress: &Progress) -> Result<Vec<Layer>, Error> {
+    let stop = || progress.is_cancelled();
+    let tell = |share| progress.tell(share);
+    let watch = Watch::new(&stop, &tell);
     let triangles: Vec<Triangle> = job.parts.iter().flat_map(|p| p.placed()).collect();
     let mut p = packed(job.params(), f64::from(job.printer.nozzle_diameter));
+    let held = usize::from(p.support.is_some());
     let top = triangles.iter().flatten().map(|p| p[2]).fold(0.0, f32::max);
     let (top, first, height) = (f64::from(top), p.first_layer_height, p.layer_height);
     let heights = if job.settings.is_on(Process, "adaptiveLayerHeight") {
@@ -65,19 +83,20 @@ fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
         heights(top, first, height)
     };
     p.marks = marks(&painted(job), &heights);
-    let cuts = cut(&triangles, &heights, &stop).ok_or(Error::Cancelled)?;
+    let cuts = cut(&triangles, &heights, watch.part(0.0, CUT)).ok_or(Error::Cancelled)?;
     if p.vase && !vase_fits(cuts.iter().map(|c| &c.region)) {
         return Err(Error::Obstacle(
             "Vase geht nur mit einem Teil, das überall aus einem Stück ist".into(),
         ));
     }
-    let plans = plan(&cuts, &p, &stop).ok_or(Error::Cancelled)?;
-    let steps = order(&plans, &p, &stop).map_err(|h| match h {
-        Halt::Cancelled => Error::Cancelled,
-        Halt::NoRoom => {
-            Error::Obstacle("Der Reinigungsturm passt nicht mehr auf die Platte".into())
-        }
-    })?;
+    let plans = plan(&cuts, &p, watch.part(CUT, PLANNED[held])).ok_or(Error::Cancelled)?;
+    let steps =
+        order(&plans, &p, watch.part(PLANNED[held], ORDERED[held])).map_err(|h| match h {
+            Halt::Cancelled => Error::Cancelled,
+            Halt::NoRoom => {
+                Error::Obstacle("Der Reinigungsturm passt nicht mehr auf die Platte".into())
+            }
+        })?;
     let machine = machine(job);
     let slots = 0..job.slots.len();
     let cooling: Vec<_> = slots.map(|s| Cooling::new(job, variant(job, s))).collect();
@@ -88,6 +107,8 @@ fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
         if stop() {
             return Err(Error::Cancelled);
         }
+        let share = i as f64 / plans.len() as f64;
+        watch.part(ORDERED[held], COOLED[held]).done(share);
         let mut sections = head.layer(i, l.z, l.height, steps);
         let times: Vec<f64> = sections
             .iter()

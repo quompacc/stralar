@@ -1,6 +1,7 @@
 //! Der Platz um das Teil: Wo darf eine Stütze sein, und von wo kommt sie zum Druckbett?
 
 use super::{Support, over, under};
+use crate::Watch;
 use crate::cut::Cut;
 use crate::region::Region;
 
@@ -29,13 +30,8 @@ pub struct Room {
 }
 
 impl Room {
-    pub fn new(
-        outlines: &[Region],
-        cuts: &[Cut],
-        s: &Support,
-        stop: &(dyn Fn() -> bool + Sync),
-    ) -> Option<Self> {
-        let closed = crate::parallel(cuts.len(), stop, |i| {
+    pub fn new(outlines: &[Region], cuts: &[Cut], s: &Support, watch: Watch) -> Option<Self> {
+        let closed = crate::parallel(cuts.len(), watch, |i| {
             // Seitlich der Abstand, darüber und darunter die Luft
             let side = outlines[i].grown(s.side_gap);
             let from = (0..i).rev().take_while(|b| over(s, cuts, *b) > i).last();
@@ -53,18 +49,18 @@ impl Room {
         })
     }
 
-    fn field(&mut self, radius: f64, stop: &(dyn Fn() -> bool + Sync)) -> Option<&Field> {
+    fn field(&mut self, radius: f64, watch: Watch) -> Option<&Field> {
         let k = SIZES
             .iter()
             .position(|s| *s >= radius - 1e-9)
             .unwrap_or(SIZES.len() - 1);
         if self.fields[k].is_none() {
-            let hit = crate::parallel(self.closed.len(), stop, |i| {
+            let hit = crate::parallel(self.closed.len(), watch.quiet(), |i| {
                 self.closed[i].grown(SIZES[k]).simple(DETAIL)
             })?;
             let mut trapped: Vec<Region> = Vec::with_capacity(hit.len());
             for (i, h) in hit.iter().enumerate() {
-                if stop() {
+                if watch.stopped() {
                     return None;
                 }
                 trapped.push(match trapped.last() {
@@ -84,9 +80,9 @@ impl Room {
         layer: usize,
         radius: f64,
         plate: bool,
-        stop: &(dyn Fn() -> bool + Sync),
+        watch: Watch,
     ) -> Option<&Region> {
-        let f = self.field(radius, stop)?;
+        let f = self.field(radius, watch)?;
         Some(if plate {
             &f.trapped[layer]
         } else {

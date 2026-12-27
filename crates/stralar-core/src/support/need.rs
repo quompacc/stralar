@@ -1,6 +1,7 @@
 //! Findet, was Halt braucht.
 
 use super::{Support, under};
+use crate::Watch;
 use crate::cut::Cut;
 use crate::infill::{Fill, fill, turned};
 use crate::marks::Marks;
@@ -21,9 +22,9 @@ pub fn contacts(
     s: &Support,
     marks: &[Marks],
     width: f64,
-    stop: &(dyn Fn() -> bool + Sync),
+    watch: Watch,
 ) -> Option<Vec<Region>> {
-    let found = crate::parallel(cuts.len(), stop, |t| {
+    let found = crate::parallel(cuts.len(), watch, |t| {
         if under(s, cuts, t).is_none() {
             return Region::default(); // darunter ist kein Platz
         }

@@ -9,7 +9,7 @@ use stralar_data::{
     Place::{Process, Support},
     Printer, printers,
 };
-use stralar_engine::{Cancel, Error, Job, slice};
+use stralar_engine::{Error, Job, Progress, slice};
 use stralar_gcode::Kind;
 use stralar_mesh::{Brush, Coat, Mark, Part};
 
@@ -20,7 +20,7 @@ fn pla() -> usize {
 
 #[test]
 fn an_x1_carbon_print_is_complete_and_passes_the_check() {
-    let s = slice(&job(printer("bbl-x1-carbon-0.4")), &Cancel::default()).unwrap();
+    let s = slice(&job(printer("bbl-x1-carbon-0.4")), &Progress::default()).unwrap();
     assert_eq!(s.problems, []);
     assert_eq!(s.program.layers.len(), 75);
     assert!((s.program.layers[74].z - 15.0).abs() < 1e-3);
@@ -44,7 +44,7 @@ fn an_x1_carbon_print_is_complete_and_passes_the_check() {
 fn every_printer_gets_a_file_that_passes_the_check() {
     let mut bad = Vec::new();
     for p in printers() {
-        match slice(&job(p), &Cancel::default()) {
+        match slice(&job(p), &Progress::default()) {
             Ok(s) if s.problems.is_empty() => {}
             Ok(s) => bad.push(format!("{}: {:?}", p.id, s.problems)),
             Err(e) => bad.push(format!("{}: {e}", p.id)),
@@ -71,7 +71,7 @@ fn a_solid_block_gets_exactly_its_volume() {
     ] {
         job.settings.set(Process, key, value);
     }
-    let s = slice(&job, &Cancel::default()).unwrap();
+    let s = slice(&job, &Progress::default()).unwrap();
     let v = job.slots[0]
         .filament()
         .for_printer(&job.printer.id)
@@ -90,7 +90,7 @@ fn small_layers_are_slowed_and_the_fan_waits() {
     part.at = [128.0, 128.0];
     job.parts = vec![part];
     job.slots[0].filament = pla();
-    let s = slice(&job, &Cancel::default()).unwrap();
+    let s = slice(&job, &Progress::default()).unwrap();
     let p = &s.program;
     for i in 2..p.layers.len() - 1 {
         let time: f32 = p.moves[p.layer_moves(i)].iter().map(|m| m.seconds).sum();
@@ -107,7 +107,7 @@ fn small_layers_are_slowed_and_the_fan_waits() {
 fn walls_in_the_air_are_slow() {
     let mut job = job(printer("bbl-x1-carbon-0.4"));
     job.slots[0].filament = pla();
-    let s = slice(&job, &Cancel::default()).unwrap();
+    let s = slice(&job, &Progress::default()).unwrap();
     let p = &s.program;
     // Die Tischplatte beginnt bei 12 mm, ihr Rand hängt frei
     let speed = |layer: usize| {
@@ -133,7 +133,7 @@ fn two_materials(printer: &'static Printer) -> Job {
 #[test]
 fn a_second_material_is_changed_flushed_and_primed() {
     let job = two_materials(printer("bbl-x1-carbon-0.4"));
-    let s = slice(&job, &Cancel::default()).unwrap();
+    let s = slice(&job, &Progress::default()).unwrap();
     assert_eq!(s.problems, []);
     let p = &s.program;
     let body = &p.moves[p.body.clone()];
@@ -168,7 +168,7 @@ fn a_second_material_is_changed_flushed_and_primed() {
 fn every_printer_with_one_nozzle_changes_material() {
     let mut bad = Vec::new();
     for p in printers() {
-        match slice(&two_materials(p), &Cancel::default()) {
+        match slice(&two_materials(p), &Progress::default()) {
             Ok(s) if s.problems.is_empty() && p.nozzles == 1 && s.usage.len() == 2 => {}
             Err(Error::Obstacle(e)) if p.nozzles > 1 && e.contains("noch nicht") => {}
             Ok(s) => bad.push(format!("{}: {:?}", p.id, s.problems)),
@@ -182,7 +182,7 @@ fn every_printer_with_one_nozzle_changes_material() {
 fn the_slot_of_the_part_is_the_slot_in_the_file() {
     let mut job = job(printer("bbl-x1-carbon-0.4"));
     job.model_slot = 1;
-    let s = slice(&job, &Cancel::default()).unwrap();
+    let s = slice(&job, &Progress::default()).unwrap();
     assert!(s.gcode.contains("M620 S1A") && !s.gcode.contains("M620 S0A"));
     assert_eq!(s.usage.len(), 1);
     assert_eq!(s.usage[0].slot, 1);
@@ -192,7 +192,7 @@ fn the_slot_of_the_part_is_the_slot_in_the_file() {
 fn a_part_off_the_plate_is_never_calculated() {
     let mut j = job(printer("bbl-a1-mini-0.4"));
     j.parts[0].at = [5.0, 90.0];
-    let refused = slice(&j, &Cancel::default());
+    let refused = slice(&j, &Progress::default());
     assert!(matches!(refused, Err(Error::Obstacle(t)) if t.contains("ragt")));
 }
 
@@ -200,7 +200,7 @@ fn a_part_off_the_plate_is_never_calculated() {
 #[test]
 fn paint_reaches_the_print() {
     let run = |job: &Job| {
-        let s = slice(job, &Cancel::default()).unwrap();
+        let s = slice(job, &Progress::default()).unwrap();
         assert_eq!(s.problems, []);
         s
     };
@@ -245,4 +245,19 @@ fn paint_reaches_the_print() {
         let far = (p[0] - at[0] - 4.0).hypot(p[1] - at[1] + 9.8);
         assert!(far < 1.8, "{p:?}");
     }
+}
+
+#[test]
+fn progress_runs_up_to_the_end() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let told = std::sync::Arc::new(AtomicU32::new(0));
+    let count = told.clone();
+    let progress = Progress::new(move || {
+        count.fetch_add(1, Ordering::Relaxed);
+    });
+    slice(&job(printer("bbl-x1-carbon-0.4")), &progress).unwrap();
+    assert_eq!(progress.percent(), 100);
+    // Oft genug für einen Balken, aber höchstens einmal je Prozent
+    let told = told.load(Ordering::Relaxed);
+    assert!((20..=100).contains(&told), "{told}");
 }

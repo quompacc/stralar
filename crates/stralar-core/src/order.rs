@@ -3,6 +3,7 @@
 //! Umrandung, Rand, Stützen, dann ein Stück des Teils nach dem anderen. Der Weg geht
 //! immer zum Nächstliegenden, soweit nichts dagegen spricht.
 
+use crate::Watch;
 use crate::bead::{Bead, mix, part, scarf};
 use crate::fuzzy::roughen;
 use crate::infill::Line;
@@ -97,19 +98,15 @@ struct Place<'a> {
 }
 
 /// Die Wege aller Schichten.
-pub fn order(
-    plans: &[LayerPlan],
-    p: &Params,
-    stop: &(dyn Fn() -> bool + Sync),
-) -> Result<Vec<Vec<Step>>, Halt> {
+pub fn order(plans: &[LayerPlan], p: &Params, watch: Watch) -> Result<Vec<Vec<Step>>, Halt> {
     let turns = p.tools.turns(plans);
     let tower = match &p.tower {
         Some(t) => tower(plans, &turns, p.tools.model, t).ok_or(Halt::NoRoom)?,
         None => Vec::new(),
     };
     let changes = changes(&turns);
-    let seams = seams(plans, &p.seam, stop).ok_or(Halt::Cancelled)?;
-    let places = crate::parallel(plans.len(), stop, |i| {
+    let seams = seams(plans, &p.seam, watch.part(0.0, 0.1)).ok_or(Halt::Cancelled)?;
+    let places = crate::parallel(plans.len(), watch.part(0.1, 0.2), |i| {
         let l = &plans[i];
         let work = |tool: &usize| {
             let supports = places(&l.support.area, supports(l, *tool, p, i));
@@ -124,7 +121,8 @@ pub fn order(
     let mut at = [0.0; 2];
     let mut paths = Vec::with_capacity(plans.len());
     for (i, work) in places.into_iter().enumerate() {
-        if stop() {
+        watch.part(0.2, 0.7).done(i as f64 / plans.len() as f64);
+        if watch.stopped() {
             return Err(Halt::Cancelled);
         }
         let start = at;
@@ -151,7 +149,7 @@ pub fn order(
         }
         paths.push((start, hand.out));
     }
-    crate::parallel(plans.len(), stop, |i| {
+    crate::parallel(plans.len(), watch.part(0.7, 1.0), |i| {
         let (start, paths) = &paths[i];
         let detour = p.avoid_walls.then_some(p.longest_detour);
         let ways = Ways::new(&plans[i], p.line_width, detour);

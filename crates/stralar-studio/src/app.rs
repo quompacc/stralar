@@ -6,7 +6,7 @@ use crate::gfx::{Bead, Beads, Gfx, Mesh, Scene, Vertex};
 use crate::icons::Icon;
 use crate::mouse::Drag;
 use crate::state::{Ask, Page, State, Tool};
-use crate::theme::{Color, Theme, rgb};
+use crate::theme::{Color, FORBIDDEN, SEAM, Theme};
 use crate::ui::{Key, Rect, Ui, rect};
 use crate::view_side::color;
 use crate::view_tools;
@@ -98,7 +98,7 @@ impl App {
         to: &wgpu::TextureView,
         size: [u32; 2],
         clock: Option<(u32, u32)>,
-        wake: &(impl Fn() + Clone + Send + 'static),
+        wake: &(impl Fn() + Clone + Send + Sync + 'static),
     ) {
         let scale = self.ui.scale;
         self.ui.size = [size[0] as f32 / scale, size[1] as f32 / scale];
@@ -130,7 +130,7 @@ impl App {
                 for (i, (p, mesh)) in s.parts.iter().zip(&self.meshes).enumerate() {
                     let own = color(s.slots[s.model_slot].color);
                     let c = if !s.on_plate(p) {
-                        rgb(0xd2453c)
+                        FORBIDDEN
                     } else if s.selected == Some(i) {
                         mix(own, t.accent, 0.35)
                     } else {
@@ -151,7 +151,11 @@ impl App {
         gfx.draw(to, size, &self.ui.theme, scene.as_ref(), &self.ui.quads);
     }
 
-    fn build(&mut self, clock: Option<(u32, u32)>, wake: &(impl Fn() + Clone + Send + 'static)) {
+    fn build(
+        &mut self,
+        clock: Option<(u32, u32)>,
+        wake: &(impl Fn() + Clone + Send + Sync + 'static),
+    ) {
         let (ui, s) = (&mut self.ui, &mut self.state);
         let (w, h) = (ui.size[0], ui.size[1]);
         if s.page == Page::Preview && s.sliced.is_none() {
@@ -268,9 +272,9 @@ fn painted(s: &State, gfx: &Gfx) -> Vec<(usize, Mesh, Color)> {
                 let v = vertices(p.painted(coat, mark), PAINT);
                 if !v.is_empty() {
                     let color = match (coat, mark) {
-                        (_, Mark::Never) => rgb(0xd2453c),
+                        (_, Mark::Never) => FORBIDDEN,
                         (Coat::Support, _) => view_preview::kind_color(Kind::Support),
-                        (Coat::Seam, _) => rgb(0xf2a33c),
+                        (Coat::Seam, _) => SEAM,
                     };
                     let [r, g, b, _] = color;
                     out.push((i, gfx.load_mesh(&v), [r, g, b, 0.35]));

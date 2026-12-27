@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use stralar_data::{
     FilamentLibrary, Place, Plate, Printer, Process, Settings, printers, processes,
 };
-use stralar_engine::{Cancel, Error, Job, Sliced, Slot, slice};
+use stralar_engine::{Error, Job, Progress, Sliced, Slot, slice};
 use stralar_gcode::Kind;
 use stralar_mesh::{Bounds, Coat, Mark, Part, Point};
 
@@ -34,7 +34,7 @@ pub enum Tool {
 pub enum Work {
     Idle,
     Running {
-        cancel: Cancel,
+        progress: Progress,
         answer: Receiver<Result<Sliced, Error>>,
     },
     Failed(String),
@@ -174,8 +174,8 @@ impl State {
     pub fn changed(&mut self) {
         self.sliced = None;
         self.message = None;
-        if let Work::Running { cancel, .. } = &self.work {
-            cancel.cancel();
+        if let Work::Running { progress, .. } = &self.work {
+            progress.cancel();
         }
         self.work = Work::Idle;
     }
@@ -363,20 +363,20 @@ impl State {
         }
     }
 
-    pub fn start(&mut self, wake: impl Fn() + Send + 'static) {
+    pub fn start(&mut self, wake: impl Fn() + Clone + Send + Sync + 'static) {
         let job = self.job();
         if let Some(reason) = job.obstacle() {
             self.work = Work::Failed(reason);
             return;
         }
-        let cancel = Cancel::default();
+        let progress = Progress::new(wake.clone());
         let (send, answer) = channel();
-        let stop = cancel.clone();
+        let told = progress.clone();
         std::thread::spawn(move || {
-            let _ = send.send(slice(&job, &stop));
+            let _ = send.send(slice(&job, &told));
             wake();
         });
-        self.work = Work::Running { cancel, answer };
+        self.work = Work::Running { progress, answer };
     }
 
     /// Holt ein fertiges Ergebnis ab. `true`, wenn sich etwas tat.

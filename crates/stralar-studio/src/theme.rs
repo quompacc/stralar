@@ -13,6 +13,11 @@ pub const fn rgb(hex: u32) -> Color {
 
 pub const NONE: Color = [0.0; 4];
 
+/// Was nicht geht: Teile neben der Platte, verbotene Stellen.
+pub const FORBIDDEN: Color = rgb(0xd2453c);
+/// Aufgemalte Naht.
+pub const SEAM: Color = rgb(0xf2a33c);
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     pub dark: bool,

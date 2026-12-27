@@ -1,5 +1,6 @@
 //! Teilt das Innere jeder Schicht auf: Decke, Boden, voll, Füllung, Brücke.
 
+use crate::Watch;
 use crate::params::Params;
 use crate::region::Region;
 
@@ -82,7 +83,7 @@ pub fn surfaces(
     inside: &[Region],
     heights: &[f64],
     p: &Params,
-    stop: &(dyn Fn() -> bool + Sync),
+    watch: Watch,
 ) -> Option<Vec<Surfaces>> {
     let n = outlines.len();
     let w = p.line_width;
@@ -95,9 +96,9 @@ pub fn surfaces(
         }
         None => inside[i].clone(),
     };
-    let below = crate::parallel(n, stop, |i| free(i, i.checked_sub(1)))?;
-    let above = crate::parallel(n, stop, |i| free(i, Some(i + 1)))?;
-    let mut all = crate::parallel(n, stop, |i| {
+    let below = crate::parallel(n, watch.part(0.0, 0.3), |i| free(i, i.checked_sub(1)))?;
+    let above = crate::parallel(n, watch.part(0.3, 0.6), |i| free(i, Some(i + 1)))?;
+    let mut all = crate::parallel(n, watch.part(0.6, 1.0), |i| {
         let mine = &inside[i];
         let down = reach((0..=i).rev(), heights, p.bottom_layers, p.layer_height);
         let up = reach(i..n, heights, p.top_layers, p.layer_height);
@@ -202,7 +203,7 @@ mod tests {
             &inside(outlines, p),
             &vec![0.2; outlines.len()],
             p,
-            &|| false,
+            Watch::idle(),
         )
         .unwrap()
     }
@@ -214,7 +215,7 @@ mod tests {
             |i: usize| square(0.0, 0.0, 20.0).grown(if i.is_multiple_of(2) { 0.0 } else { 0.01 });
         let outlines: Vec<Region> = (0..20).map(make).collect();
         let inside: Vec<Region> = outlines.iter().map(|o| o.grown(-0.8)).collect();
-        let s = surfaces(&outlines, &inside, &[0.2; 20], &p, &|| false).unwrap();
+        let s = surfaces(&outlines, &inside, &[0.2; 20], &p, Watch::idle()).unwrap();
         assert!(s[10].solid.is_empty() && s[10].top.is_empty() && s[10].bottom.is_empty());
     }
 

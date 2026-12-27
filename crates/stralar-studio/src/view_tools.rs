@@ -29,7 +29,7 @@ pub const LIST: [(Icon, &str, Do); 13] = [
     (Icon::Move, "Bewegen", Do::Use(Tool::Move)),
     (Icon::Turn, "Drehen", Do::Use(Tool::Turn)),
     (Icon::Size, "Größe", Do::Use(Tool::Size)),
-    (Icon::Flat, "Flach legen", Do::Flat),
+    (Icon::Flat, "Gut hinlegen", Do::Flat),
     (Icon::Mirror, "Spiegeln", Do::Use(Tool::Mirror)),
     (Icon::Cut, "Schneiden", Do::Use(Tool::Cut)),
     (
@@ -116,7 +116,7 @@ fn run(s: &mut State, what: Do) {
             s.cut_at = None;
             s.measured.clear();
         }
-        (Do::Flat, Some(p)) => s.edit(p, |p| p.lay_flat()),
+        (Do::Flat, Some(p)) => s.edit(p, |p| p.lay_for_print()),
         (Do::Copy, Some(p)) => s.copy(p),
         (Do::Remove, Some(p)) => s.remove(p),
         _ => {}

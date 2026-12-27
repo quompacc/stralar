@@ -31,6 +31,7 @@ mod tower;
 mod travel;
 mod vase;
 mod walls;
+mod watch;
 mod waves;
 
 pub use adaptive::adaptive;
@@ -54,16 +55,18 @@ pub use tools::Tools;
 pub use tower::Tower;
 pub use vase::vase_fits;
 pub use walls::{Shell, Wall, Walls, fixed, thin_gaps};
+pub use watch::Watch;
 
 /// Rechnet `f` für alle Zahlen unter `n` auf allen Prozessorkernen. Die
-/// Reihenfolge der Ergebnisse bleibt. `None`, wenn `stop` abbricht.
+/// Reihenfolge der Ergebnisse bleibt. `None`, wenn `watch` abbricht.
 pub(crate) fn parallel<T: Send>(
     n: usize,
-    stop: &(dyn Fn() -> bool + Sync),
+    watch: Watch,
     f: impl Fn(usize) -> T + Sync,
 ) -> Option<Vec<T>> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let next = AtomicUsize::new(0);
+    let done = AtomicUsize::new(0);
     let hands = std::thread::available_parallelism()
         .map_or(4, usize::from)
         .min(n.max(1));
@@ -72,10 +75,12 @@ pub(crate) fn parallel<T: Send>(
             let mut mine = Vec::new();
             loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= n || stop() {
+                if i >= n || watch.stopped() {
                     return mine;
                 }
                 mine.push((i, f(i)));
+                let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+                watch.done(count as f64 / n as f64);
             }
         };
         let hands: Vec<_> = (0..hands).map(|_| scope.spawn(work)).collect();

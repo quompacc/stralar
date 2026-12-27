@@ -11,6 +11,7 @@ mod paths;
 mod room;
 mod tree;
 
+use crate::Watch;
 use crate::marks::Marks;
 use crate::region::Region;
 use crate::walls::Wall;
@@ -118,26 +119,26 @@ impl Shape {
 }
 
 /// `outlines` sind die Umrisse zu `cuts`, `marks` ist die Bemalung oder leer, `width` ist die Bahnbreite und `first_width`
-/// die der ersten Schicht. `None`, wenn `stop` abbricht.
+/// die der ersten Schicht. `None`, wenn `watch` abbricht.
 pub fn support(
     outlines: &[Region],
     cuts: &[Cut],
     s: &Support,
     marks: &[Marks],
     [width, first_width]: [f64; 2],
-    stop: &(dyn Fn() -> bool + Sync),
+    watch: Watch,
 ) -> Option<Vec<SupportLayer>> {
-    let contacts = need::contacts(outlines, cuts, s, marks, width, stop)?;
+    let contacts = need::contacts(outlines, cuts, s, marks, width, watch.part(0.0, 0.1))?;
     if contacts.iter().all(Region::is_empty) {
         return Some(vec![SupportLayer::default(); cuts.len()]);
     }
-    let room = Room::new(outlines, cuts, s, stop)?;
+    let room = Room::new(outlines, cuts, s, watch.part(0.1, 0.2))?;
     let shapes = match s.kind {
-        Kind::Tree => tree::shapes(&contacts, room, cuts, s, width, stop)?,
-        Kind::Column => column::shapes(&contacts, &room, s, width, stop)?,
+        Kind::Tree => tree::shapes(&contacts, room, cuts, s, width, watch.part(0.2, 0.9))?,
+        Kind::Column => column::shapes(&contacts, &room, s, width, watch.part(0.2, 0.9))?,
     };
     let shapes = standing(shapes, outlines, s, cuts);
-    crate::parallel(cuts.len(), stop, |i| {
+    crate::parallel(cuts.len(), watch.part(0.9, 1.0), |i| {
         let width = if i == 0 { first_width } else { width };
         paths::layer(&shapes[i], s, width)
     })

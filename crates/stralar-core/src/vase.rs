@@ -102,6 +102,7 @@ impl<'a> Turn<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Watch;
     use crate::cut::tests::cuboid;
     use crate::{Kind, Params, cut, heights, order, plan};
 
@@ -110,7 +111,7 @@ mod tests {
         let cuts = cut(
             &cuboid([0.0, 0.0, 0.0], [20.0, 20.0, 6.0]),
             &heights(6.0, 0.2, 0.2),
-            &|| false,
+            Watch::idle(),
         )
         .unwrap();
         assert!(vase_fits(cuts.iter().map(|c| &c.region)));
@@ -123,7 +124,7 @@ mod tests {
             vase: true,
             ..Params::default()
         };
-        let steps = order(&plan(&cuts, &p, &|| false).unwrap(), &p, &|| false).unwrap();
+        let steps = order(&plan(&cuts, &p, Watch::idle()).unwrap(), &p, Watch::idle()).unwrap();
         assert!(steps[2].iter().any(|s| s.path.kind != Kind::OuterWall));
         let mut at = None;
         let mut volume = 0.0;

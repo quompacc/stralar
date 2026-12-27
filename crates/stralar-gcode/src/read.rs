@@ -42,6 +42,21 @@ impl Kind {
         }
     }
 
+    /// Die Beschriftung in der Datei, das Gegenstück zu `from_label`.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Kind::OuterWall => "WALL_OUTER",
+            Kind::InnerWall => "WALL_INNER",
+            Kind::Infill => "INFILL",
+            Kind::Solid | Kind::Travel => "SOLID_INFILL",
+            Kind::Bridge => "BRIDGE",
+            Kind::Support => "SUPPORT",
+            Kind::Interface => "SUPPORT_INTERFACE",
+            Kind::Skirt => "SKIRT",
+            Kind::Tower => "PRIME_TOWER",
+        }
+    }
+
     fn from_label(label: &str) -> Kind {
         match label {
             "WALL_OUTER" => Kind::OuterWall,
@@ -64,8 +79,12 @@ pub struct Move {
     pub to: [f32; 3],
     /// Vorgeschobenes Filament in Millimetern, negativ beim Zurückziehen.
     pub extruded: f32,
-    /// Dauer in Sekunden, ohne Beschleunigung.
+    /// Dauer in Sekunden. Erst [`crate::time`] rechnet Anfahren und Bremsen ein.
     pub seconds: f32,
+    /// Verlangtes Tempo in mm/s.
+    pub speed: f32,
+    /// Beschleunigung in mm/s², 0 wenn nichts eingestellt ist.
+    pub accel: f32,
     pub kind: Kind,
     pub tool: u8,
     /// Zeile im G-Code, ab 0.
@@ -128,6 +147,8 @@ struct Head {
     feed: f32,
     absolute: bool,
     absolute_e: bool,
+    /// Beim Drucken und bei Leerfahrten.
+    accel: [f32; 2],
 }
 
 /// Liest ein ganzes Programm. Unbekannte Befehle werden übergangen.
@@ -139,6 +160,7 @@ pub fn read(text: &str) -> Program {
         feed: 1500.0,
         absolute: true,
         absolute_e: true,
+        accel: [0.0; 2],
     };
     let (mut kind, mut tool) = (Kind::Solid, 0u8);
     let mut started = false;
@@ -195,6 +217,8 @@ pub fn read(text: &str) -> Program {
                         extruded,
                         seconds: length.max(if from == to { extruded.abs() } else { 0.0 }) * 60.0
                             / h.feed,
+                        speed: h.feed / 60.0,
+                        accel: h.accel[usize::from(extruded <= 0.0)],
                         kind: if extruded > 0.0 && from != to {
                             kind
                         } else {
@@ -228,6 +252,21 @@ pub fn read(text: &str) -> Program {
                     );
                 }
             }
+            // Warten zählt als Fahrt ohne Weg
+            "G4" => {
+                let s = value('S').unwrap_or(0.0) + value('P').unwrap_or(0.0) / 1000.0;
+                p.moves.push(Move {
+                    from: h.at,
+                    to: h.at,
+                    extruded: 0.0,
+                    seconds: s,
+                    speed: 0.0,
+                    accel: 0.0,
+                    kind: Kind::Travel,
+                    tool,
+                    line: n,
+                });
+            }
             "G28" => {
                 p.homes.push(n);
                 if code.split_whitespace().count() == 1 {
@@ -238,6 +277,13 @@ pub fn read(text: &str) -> Program {
             "G91" => h.absolute = false,
             "M82" => h.absolute_e = true,
             "M83" => h.absolute_e = false,
+            "M204" => {
+                for (letter, which) in [('S', 0..2), ('P', 0..1), ('T', 1..2)] {
+                    if let Some(a) = value(letter) {
+                        h.accel[which].fill(a);
+                    }
+                }
+            }
             "G92" => {
                 if let Some(v) = value('E') {
                     h.e = v;

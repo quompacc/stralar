@@ -65,6 +65,10 @@ pub struct Params {
     pub smallest_sparse: f64,
     /// Volle Schichten unter Decken, die auf Füllung liegen.
     pub under_ceiling: f64,
+    /// Abstand der dicken Bahnen, die über Füllung gespannt werden, 0 ohne.
+    pub inner_bridge: f64,
+    /// Bis zu dieser Breite werden volle Flächen längs gefüllt, 0 nie.
+    pub narrow: f64,
     /// Längere Brücken gelten als normale Fläche, 0 ohne Grenze.
     pub longest_bridge: f64,
 
@@ -119,6 +123,8 @@ impl Default for Params {
             overlap: 0.15,
             smallest_sparse: 0.0,
             under_ceiling: 0.0,
+            inner_bridge: 0.0,
+            narrow: 0.0,
             longest_bridge: 0.0,
             outline: 0.0,
             holes: 0.0,
@@ -159,6 +165,7 @@ impl Params {
             Kind::Solid => self.solid_width,
             Kind::Top => self.top_width,
             Kind::Support | Kind::Interface => self.support_width,
+            Kind::InnerBridge => self.inner_bridge,
             Kind::Bridge | Kind::Gap | Kind::Skirt | Kind::Brim => self.line_width,
         }
     }

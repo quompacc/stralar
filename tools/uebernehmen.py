@@ -249,6 +249,10 @@ for name, keys in REITER:
                 gs.append({"name": GRUPPEN.get(k, EINHEIT.sub("", titel)), "felder": fs})
     if name == "Stützen":
         next(g for g in gs if g["name"] == "Material")["felder"] += [sauber(f, "") for f in rest]
+        # Im alten Programm fest auf 40 mm/s, ohne es zu zeigen
+        next(g for g in gs if g["name"] == "Allgemein")["felder"].append(
+            {"ort": "support", "key": "speed", "name": "Tempo", "art": "zahl", "min": 5.0, "max": 500.0,
+             "schritt": 5.0, "standard": 150, "einheit": "mm/s", "ganz": False})
     if name == "Tempo":
         weg = [f for g in gs for f in g["felder"] if f["key"] in WEGE]
         extra = {f["key"]: f for g in gs for f in g["felder"] if f["key"] in ("detectOverhangWall", "topSurfaceSpeed")}
@@ -268,7 +272,51 @@ fehlt = set(re.findall(r'data-(?:process|support)="(\w+)"', html)) - {f["key"] f
 assert not fehlt, fehlt
 
 # ------------------------------------------------------- Drucker und Druckprofile
+def orca(ordner):
+    """Alle Profile einer Sorte, Vorfahren eingerechnet."""
+    roh = {}
+    for p in glob.glob(os.path.join(ORCA, "BBL", ordner, "**/*.json"), recursive=True):
+        j = json.load(open(p, encoding="utf-8"))
+        roh[j.get("name")] = j
+
+    def ganz(name):
+        j = roh[name]
+        return {**(ganz(j["inherits"]) if j.get("inherits") in roh else {}), **j}
+    return ganz
+
+
+def erste(r, k, sonst=None):
+    v = r.get(k, sonst)
+    v = v[0] if isinstance(v, list) else v
+    return sonst if v is None else glatte(float(v))
+
+
+glatte = lambda v: int(v) if v == int(v) else v
 kat = json.load(open(os.path.join(ALT, "presets/stralar/catalog.json"), encoding="utf-8"))
+maschine, ablauf = orca("machine"), orca("process")
+for p in kat["printers"]:
+    r = maschine(p["name"])
+    p["seitenluefter"] = bool(erste(r, "auxiliary_fan", 0))
+    p["filtert"] = bool(erste(r, "support_air_filtration", 0))
+    p["bewegung"] = {
+        "retraction": erste(r, "retraction_length"), "retractionSpeed": erste(r, "retraction_speed"),
+        "minTravel": erste(r, "retraction_minimum_travel"), "wipe": erste(r, "wipe_distance") if erste(r, "wipe") else 0,
+        "hop": erste(r, "z_hop"), "hopBelow": erste(r, "retract_lift_below"),
+        "speedXy": erste(r, "machine_max_speed_x"), "speedZ": erste(r, "machine_max_speed_z"),
+        "speedE": erste(r, "machine_max_speed_e"), "accelXy": erste(r, "machine_max_acceleration_x"),
+        "accelZ": erste(r, "machine_max_acceleration_z"), "accelE": erste(r, "machine_max_acceleration_e"),
+        "jerkXy": erste(r, "machine_max_jerk_x"), "jerkZ": erste(r, "machine_max_jerk_z"), "jerkE": erste(r, "machine_max_jerk_e"),
+    }
+# Diese Werte gingen im alten Programm beim Übernehmen verloren
+VERLOREN = {"overhang14Speed": "overhang_1_4_speed", "overhang24Speed": "overhang_2_4_speed",
+            "overhang34Speed": "overhang_3_4_speed", "overhang44Speed": "overhang_4_4_speed"}
+SCHALTER = {"enableOverhangSpeed": "enable_overhang_speed", "detectOverhangWall": "detect_overhang_wall",
+            "reduceInfillRetraction": "reduce_infill_retraction"}
+for p in kat["processes"]:
+    r = ablauf(p["name"])
+    p.update({k: erste(r, o, 0) for k, o in VERLOREN.items()})
+    p.update({k: bool(erste(r, o, 0)) for k, o in SCHALTER.items()})
+    p["support"] = {"speed": erste(r, "support_speed"), "interfaceSpeed": erste(r, "support_interface_speed")}
 schreibe("drucker.json", {"drucker": kat["printers"]})
 schreibe("profile.json", {"profile": kat["processes"]})
 druckername = {p["name"]: p["id"] for p in kat["printers"]}
@@ -337,6 +385,14 @@ for (bib, name), j in dateien.items():
         "fanMaxLayerTime": zahl(r, "fan_cooling_layer_time"), "slowDownLayerTime": zahl(r, "slow_down_layer_time"),
         "slowDownMinSpeed": zahl(r, "slow_down_min_speed"), "overhangFanSpeed": pct("overhang_fan_speed"),
         "fanDisableFirstLayers": zahl(r, "close_fan_the_first_x_layers", 1),
+        "luefterBleibt": bool(zahl(r, "reduce_fan_stop_start_freq", 0)),
+        "seitenluefter": pct("additional_cooling_fan_speed"), "abluft": pct("during_print_exhaust_fan_speed"),
+        "filtern": bool(zahl(r, "activate_air_filtration", 0)),
+        "ueberhangAb": float((r.get("overhang_fan_threshold") or ["95%"])[0].rstrip("%")) / 100,
+        "kammer": zahl(r, "chamber_temperatures", zahl(r, "chamber_temperature")),
+        "rueckzug": zahl(r, "filament_retraction_length"), "rueckzugTempo": zahl(r, "filament_retraction_speed"),
+        "abstreifen": zahl(r, "filament_wipe_distance"), "anheben": zahl(r, "filament_z_hop"),
+        "weichAb": zahl(r, "temperature_vitrification"), "heissest": zahl(r, "nozzle_temperature_range_high"),
         "dichte": zahl(r, "filament_density"), "preis": zahl(r, "filament_cost"),
         "cool": zahl(r, "cool_plate_temp"), "coolErste": zahl(r, "cool_plate_temp_initial_layer"),
         "eng": zahl(r, "eng_plate_temp"), "engErste": zahl(r, "eng_plate_temp_initial_layer"),

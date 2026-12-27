@@ -2,6 +2,43 @@ use crate::job::Job;
 use stralar_core::{Adhesion, Brim, Params, Pattern, Scarf, Seam, SeamAt, Support, SupportKind};
 use stralar_data::Place::{self, Process};
 
+/// Luft zwischen zwei gespannten Bahnen. Sie sind rund und sollen einander nicht verdrängen.
+const THREAD_GAP: f64 = 0.05;
+
+/// Bis zu so vielen Bahnen nebeneinander lohnt sich das Füllen längs.
+const NARROW: f64 = 8.0;
+
+/// Rechnet Bahnbreiten in Bahnabstände um.
+///
+/// Eine Bahn hat runde Seiten und füllt ihr Rechteck nicht aus. Damit zwischen zwei Bahnen
+/// nichts frei bleibt, liegen sie enger, als sie breit sind. Der äußere Rand rückt so
+/// weit nach innen, dass die Außenwand genau am Maß des Teils endet.
+///
+/// Volle Schichten über Füllung werden gespannt, so dick wie die Düse. Zusätzliche volle
+/// Schichten darunter braucht es dann nicht.
+pub(crate) fn packed(mut p: Params, nozzle: f64) -> Params {
+    let round = 1.0 - std::f64::consts::FRAC_PI_4;
+    let (less, first) = (round * p.layer_height, round * p.first_layer_height);
+    for w in [
+        &mut p.line_width,
+        &mut p.outer_wall_width,
+        &mut p.inner_wall_width,
+        &mut p.sparse_width,
+        &mut p.solid_width,
+        &mut p.top_width,
+        &mut p.support_width,
+    ] {
+        *w = (*w - less).max(*w / 2.0);
+    }
+    p.first_layer_width = p.first_layer_width.map(|w| (w - first).max(w / 2.0));
+    p.inner_bridge = nozzle + THREAD_GAP;
+    p.narrow = NARROW * p.solid_width;
+    p.under_ceiling = 0.0;
+    p.outline -= less / 2.0;
+    p.holes += less / 2.0;
+    p
+}
+
 impl Job {
     /// Die Einstellungen in der Form, die der neue Kern versteht.
     ///

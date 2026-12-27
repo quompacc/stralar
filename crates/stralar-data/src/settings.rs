@@ -152,6 +152,11 @@ impl Settings {
                     .insert((Place::Process, key.clone()), value.clone());
             }
         }
+        let support = process.values.get("support").and_then(Value::as_object);
+        for (key, value) in support.into_iter().flatten() {
+            self.base
+                .insert((Place::Support, key.clone()), value.clone());
+        }
         let base = &self.base;
         self.changed
             .retain(|k, v| base.get(k).is_none_or(|b| !same(b, v)));
@@ -264,7 +269,7 @@ mod tests {
 
     #[test]
     fn every_field_is_usable() {
-        assert_eq!(fields().count(), 150);
+        assert_eq!(fields().count(), 151);
         for f in fields() {
             match f.kind {
                 Kind::Number => assert!(f.default.is_number() && f.min.is_some(), "{}", f.key),

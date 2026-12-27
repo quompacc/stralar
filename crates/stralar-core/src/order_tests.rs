@@ -23,6 +23,8 @@ fn everything() -> Params {
             skirt_loops: 1,
             ..Adhesion::default()
         },
+        inner_bridge: 0.45,
+        narrow: 3.0,
         ..Params::default()
     }
 }
@@ -43,9 +45,24 @@ fn nothing_is_lost_and_everything_connects() {
         for (l, steps) in plans.iter().zip(&steps) {
             let line = |l: &Line| l.windows(2).map(|w| far(w[0], w[1])).sum::<f64>();
             let s = &l.support;
-            let lines = [&l.gaps, &l.sparse, &l.bridge, &s.lines, &s.dense_lines];
+            let lines = [
+                &l.gaps,
+                &l.sparse,
+                &l.bridge,
+                &l.inner,
+                &s.lines,
+                &s.dense_lines,
+            ];
             let lines = lines.into_iter().chain(l.solid.iter().chain(&l.top));
-            let rings = [&l.walls, &l.skirt, &l.brim, &s.walls, &s.dense_walls];
+            let rings = [
+                &l.walls,
+                &l.strips,
+                &l.top_strips,
+                &l.skirt,
+                &l.brim,
+                &s.walls,
+                &s.dense_walls,
+            ];
             let rings: Vec<&Wall> = rings.into_iter().flatten().collect();
             let want = lines.flatten().map(line).sum::<f64>()
                 + rings.iter().map(|w| w.length()).sum::<f64>();

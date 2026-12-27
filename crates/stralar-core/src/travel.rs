@@ -100,17 +100,26 @@ impl Edges {
 }
 
 /// Eine Fläche mit ihren Rändern.
-struct Zone {
+pub struct Zone {
     region: Region,
     edges: Edges,
 }
 
 impl Zone {
-    fn new(region: &Region) -> Self {
+    pub fn new(region: &Region) -> Self {
         Self {
             region: region.clone(),
             edges: Edges::new(region),
         }
+    }
+
+    pub fn contains(&self, p: Spot) -> bool {
+        self.region.contains(p)
+    }
+
+    /// Wo eine Strecke den Rand kreuzt, als Anteil ihrer Länge, der Reihe nach.
+    pub fn crossings(&self, a: Spot, b: Spot) -> impl Iterator<Item = f64> {
+        self.edges.hits(a, b).into_iter().map(|h| h.share)
     }
 
     /// Ob die ganze Strecke darin liegt.

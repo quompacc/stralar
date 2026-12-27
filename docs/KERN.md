@@ -21,9 +21,13 @@ kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung bes
 | Umrandung, Rand, Ohren, Windschutz, Floß | `adhesion.rs` | fertig |
 | Naht, auch schräg | `seam.rs`, `order.rs` | fertig, ohne aufgemalte Naht |
 | Reihenfolge und Fahrwege | `order.rs`, `travel.rs` | fertig für „Schicht für Schicht“ |
-| Tempo, Kühlung, G-Code, Reinigungsturm | | offen |
+| Überhang jeder Wandstelle messen | `overhang.rs` | fertig |
+| Tempo, Kühlung, Filament, Rückzug | `stralar-engine`: `pace.rs`, `cool.rs`, `head.rs` | fertig für ein Material |
+| Abläufe der Drucker, G-Code, Druckzeit | `stralar-gcode`: `template.rs`, `write.rs`, `time.rs` | fertig |
+| Alles zusammen | `stralar-engine/src/own.rs` (`slice_own`) | fertig für ein Material, vom Programm noch nicht benutzt |
+| Reinigungsturm, Materialwechsel | | offen |
 
-Auch offen: Bügeln, raue Oberfläche, Kreisausgleich, Überhang-Erkennung, eine Wand oben,
+Auch offen: Bügeln, raue Oberfläche, Kreisausgleich, eine Wand oben,
 Locked-zag, Vase, mehrere Materialien, Teil für Teil drucken. Letzteres braucht die Maße des
 Druckkopfs je Drucker, sonst fährt er in fertige Teile. Der alte Kern bot die Einstellung an, druckte aber
 nie so. Deshalb zeigt die Oberfläche sie nicht mehr.
@@ -37,6 +41,13 @@ nie so. Deshalb zeigt die Oberfläche sie nicht mehr.
 - Zu kleine Füllflächen werden voll gedruckt, bisher blieben sie leer.
 - Ringförmige Brücken werden ohne ihr Loch gefüllt.
 - Mit Elefantenfuß-Ausgleich liegt die Füllung der ersten Schicht nicht mehr auf der Wand.
+- Bahnen liegen enger, als sie breit sind (`packed` in `params.rs`). Der alte Kern legte sie im
+  vollen Abstand, förderte aber nur ihren ovalen Querschnitt: In vollen Flächen fehlten etwa 10 %.
+- Die unterste volle Schicht über Füllung wird als dicke Brücke gespannt. Dafür entfallen die vier vollen
+  Schichten, die der alte Kern darunter legte. „Dicke innerer Brücken“ hat damit keine Wirkung
+  mehr und muss beim Umstieg aus der Oberfläche.
+- Volle Flächen bis acht Bahnen Breite werden längs gefüllt statt quer (`strips.rs`), sichtbare bis drei.
+- Unterschiede unter 5 % der Bahnbreite zwischen zwei Schichten sind keine Stufe.
 - Keine Lückenlinien mehr an glatten Kanten. Der alte Kern druckte sie zum Teil außerhalb des Teils.
 
 ## Wände mit wechselnder Breite
@@ -101,3 +112,22 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 `cargo test -p stralar-engine compare -- --nocapture` misst Umriss, Wände, Füllung und volle Flächen
 in jeder Schicht. Bei Wänden mit wechselnder Breite misst es, wie viel leer bleibt und wie viel doppelt
 gedruckt wird, bei Stützen Material und Abstand, bei Fahrten Weg und Rückzüge. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.
+
+## Tempo, Kühlung und G-Code
+
+- **Druckzeit** (`time.rs`): mit Anfahren, Bremsen und Ecken, nach den Grenzen des Druckers. Ohne
+  Aufheizen und Kalibrieren. Gilt auch für Dateien des alten Kerns und für den Fortschritt am Drucker.
+- **Vergleich mit Bambu Studio 2.9** (sieben Drucke, X1 Carbon, PLA Basic): Auf Bambus Dateien weicht
+  diese Zeitrechnung höchstens 3 % von Bambus eigener Angabe ab. Gegen einen echten Druck ist sie
+  noch nicht geprüft.
+- **Kleine Schichten** werden von oben gebremst: das Schnellste zuerst, die Außenwand zuletzt. Der
+  alte Kern bremste alles gleich und wartete dann mit stehender Düse auf dem Teil.
+- **Zurückziehen**: Die Düse streift dabei auf der letzten Bahn ab und hebt schräg ab, während sie
+  schon fährt.
+- **Beschleunigung** steht als `M204 S`, wie bei Bambu. Der alte Kern schrieb `P` und `T` getrennt.
+- **Platzhalter** in den Abläufen: Ein unbekannter Name bricht ab. Der alte Kern setzte still 0 ein.
+  Die Höhe des Drucks und die Fläche der ersten Schicht sind echte Werte.
+- **Anfang**: zurückziehen, anheben, dann geradewegs zum ersten Punkt. Die Prüfung verweigert jede
+  tiefe Fahrt, die in der gesperrten Ecke endet.
+- „In der Füllung nicht zurückziehen“ bekommt der alte Kern nie: Er ließe es überall weg.
+- **Seitenlüfter** läuft, wenn Drucker und Material ihn vorsehen.

@@ -4,6 +4,7 @@
 //! immer zum Nächstliegenden, soweit nichts dagegen spricht.
 
 use crate::infill::Line;
+use crate::overhang::Below;
 use crate::params::Params;
 use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
@@ -23,6 +24,8 @@ pub enum Kind {
     Sparse,
     Solid,
     Bridge,
+    /// Unterste volle Schicht über Füllung.
+    InnerBridge,
     Top,
     Support,
     Interface,
@@ -37,6 +40,22 @@ pub struct Bead {
     pub rise: f64,
     /// Anteil des Materials einer vollen Bahn.
     pub flow: f64,
+    /// Wie weit das Stück bis zum nächsten Punkt übersteht: 0 gar nicht, 1 bis 4 je ein
+    /// Viertel der Breite mehr, 5 frei in der Luft. Nur bei Wänden gemessen.
+    pub over: u8,
+}
+
+impl Bead {
+    /// Ein Punkt einer ganz normalen Bahn.
+    pub(crate) fn plain(at: Spot, width: f64) -> Self {
+        Self {
+            at,
+            width,
+            rise: 1.0,
+            flow: 1.0,
+            over: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -118,17 +137,21 @@ pub fn order(
         let (start, paths) = &paths[i];
         let detour = p.avoid_walls.then_some(p.longest_detour);
         let ways = Ways::new(&plans[i], p.line_width, detour);
+        // Auf dem Bett und auf einem Floß hängt nichts über
+        let below = i.checked_sub(1).map(|i| &plans[i].outline);
+        let below = below.filter(|b| !b.is_empty());
+        let below = below.map(|b| Below::new(b, p.outer_wall_width));
         let mut at = *start;
         let mut out = Vec::with_capacity(paths.len());
         for path in paths {
             let to = path.beads[0].at;
             let (way, open) = ways.go(at, to);
             at = path.beads[path.beads.len() - 1].at;
-            out.push(Step {
-                way,
-                open,
-                path: path.clone(),
-            });
+            let mut path = path.clone();
+            if let (Some(below), Kind::OuterWall | Kind::InnerWall) = (&below, path.kind) {
+                below.mark(&mut path.beads);
+            }
+            out.push(Step { way, open, path });
         }
         out
     })
@@ -158,9 +181,13 @@ fn parts<'a>(l: &'a LayerPlan, seams: &[Option<Spot>], p: &Params) -> Vec<Group<
     };
     let inside = loose(Kind::Sparse, &l.sparse)
         .chain(loose(Kind::Bridge, &l.bridge))
+        .chain(loose(Kind::InnerBridge, &l.inner))
         .chain(sheets(Kind::Solid, &l.solid));
-    let inside = fills(inside.collect());
-    let top = fills(sheets(Kind::Top, &l.top).collect());
+    let mut inside = fills(inside.collect());
+    inside.walls = l.strips.iter().map(|w| (w, None)).collect();
+    let mut top = fills(sheets(Kind::Top, &l.top).collect());
+    top.kind = Kind::Top;
+    top.walls = l.top_strips.iter().map(|w| (w, None)).collect();
     if p.infill_first {
         vec![inside, walls, top]
     } else {
@@ -342,12 +369,7 @@ impl Hand<'_> {
             .points
             .iter()
             .zip(&w.widths)
-            .map(|(at, width)| Bead {
-                at: *at,
-                width: *width,
-                rise: 1.0,
-                flow: 1.0,
-            })
+            .map(|(at, width)| Bead::plain(*at, *width))
             .collect();
         if !w.closed {
             if far(w.points[w.points.len() - 1], *self.at) < far(w.points[0], *self.at) {
@@ -393,13 +415,7 @@ impl Hand<'_> {
             let width = self.p.width(s.kind, self.layer);
             for i in 0..s.lines.len() {
                 let l = &s.lines[if back { s.lines.len() - 1 - i } else { i }];
-                let bead = |at: &Spot| Bead {
-                    at: *at,
-                    width,
-                    rise: 1.0,
-                    flow: 1.0,
-                };
-                let mut beads: Vec<Bead> = l.iter().map(bead).collect();
+                let mut beads: Vec<Bead> = l.iter().map(|at| Bead::plain(*at, width)).collect();
                 if back {
                     beads.reverse();
                 }
@@ -416,13 +432,14 @@ impl Hand<'_> {
     }
 }
 
-fn mix(a: &Bead, b: &Bead, t: f64) -> Bead {
+pub(crate) fn mix(a: &Bead, b: &Bead, t: f64) -> Bead {
     let m = |a: f64, b: f64| a + (b - a) * t;
     Bead {
         at: [m(a.at[0], b.at[0]), m(a.at[1], b.at[1])],
         width: m(a.width, b.width),
         rise: m(a.rise, b.rise),
         flow: m(a.flow, b.flow),
+        over: a.over,
     }
 }
 

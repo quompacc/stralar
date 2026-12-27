@@ -1002,6 +1002,18 @@
       "name": "Nicht unter Brücken",
       "art": "schalter",
       "standard": false
+     },
+     {
+      "ort": "support",
+      "key": "speed",
+      "name": "Tempo",
+      "art": "zahl",
+      "min": 5.0,
+      "max": 500.0,
+      "schritt": 5.0,
+      "standard": 150,
+      "einheit": "mm/s",
+      "ganz": false
      }
     ]
    },

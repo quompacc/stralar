@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use stralar_gcode::{Limits, Problem, Program, check, read, rewrite_progress};
+use stralar_gcode::{Limits, Machine, Problem, Program, check, read, rewrite_progress, time};
 use stralar_mesh::{Triangle, write_stl};
 
 #[derive(Debug)]
@@ -67,6 +67,7 @@ pub struct Usage {
 pub struct Sliced {
     pub gcode: String,
     pub program: Program,
+    /// Druckzeit ohne Aufheizen und die übrigen Abläufe davor und danach.
     pub seconds: f64,
     pub usage: Vec<Usage>,
     /// Leer heißt: darf gedruckt werden.
@@ -170,24 +171,36 @@ pub fn slice(engine: Option<&Path>, job: &Job, cancel: &Cancel) -> Result<Sliced
         return Err(Error::Engine(last.chars().take(200).collect()));
     }
     let raw = std::fs::read_to_string(dir.0.join("druck.gcode"))?;
-    let result: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(dir.0.join("ergebnis.json"))?)
-            .map_err(|e| Error::Engine(e.to_string()))?;
-    let seconds = result["stats"]["estimatedPrintSeconds"]
-        .as_f64()
-        .unwrap_or(0.0);
-    let gcode = rewrite_progress(&raw, seconds);
-    drop(raw);
-    let program = read(&gcode);
+    Ok(finish(job, &raw))
+}
+
+/// Rechnet die Zeit aus, trägt den Fortschritt ein und prüft das Ergebnis.
+pub(crate) fn finish(job: &Job, raw: &str) -> Sliced {
+    let machine = machine(job);
+    let mut program = read(raw);
+    let seconds = time(&mut program, &machine);
+    let gcode = rewrite_progress(raw, &program, seconds);
+    // Die neuen Zeilen verschieben alle dahinter
+    let mut program = read(&gcode);
+    time(&mut program, &machine);
     let problems = check(&gcode, &program, &limits(job));
     let usage = usage(job, &program);
-    Ok(Sliced {
+    Sliced {
         gcode,
         program,
         seconds,
         usage,
         problems,
-    })
+    }
+}
+
+pub(crate) fn machine(job: &Job) -> Machine {
+    let m = &job.printer.motion;
+    Machine {
+        speed: [m.speed_xy, m.speed_z, m.speed_e],
+        accel: [m.accel_xy, m.accel_z, m.accel_e],
+        jerk: [m.jerk_xy, m.jerk_z, m.jerk_e],
+    }
 }
 
 fn limits(job: &Job) -> Limits {

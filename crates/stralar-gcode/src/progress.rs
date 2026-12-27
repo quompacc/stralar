@@ -1,12 +1,11 @@
-use crate::read::read;
+use crate::read::Program;
 
 /// Ersetzt die Fortschrittsangaben (`M73 P… R…`) durch solche nach Zeit.
 ///
 /// Der alte Kern zählte Schichten und meldete 100 %, bevor die letzte
 /// Schicht begonnen hatte. Hier kommt 100 % erst nach der letzten Bahn.
-/// `total` ist die erwartete Druckzeit in Sekunden.
-pub fn rewrite_progress(text: &str, total: f64) -> String {
-    let program = read(text);
+/// `program` gehört zu `text`, `total` ist die erwartete Druckzeit in Sekunden.
+pub fn rewrite_progress(text: &str, program: &Program, total: f64) -> String {
     let body = &program.moves[program.body.clone()];
     let sum: f64 = body.iter().map(|m| f64::from(m.seconds)).sum();
     let mut out = String::with_capacity(text.len() + 4096);
@@ -46,6 +45,7 @@ pub fn rewrite_progress(text: &str, total: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::read;
 
     #[test]
     fn a_hundred_percent_comes_only_after_the_last_line() {
@@ -64,7 +64,7 @@ mod tests {
             );
         }
         text += "M107\nM104 S0\n";
-        let new = rewrite_progress(&text, 3600.0);
+        let new = rewrite_progress(&text, &read(&text), 3600.0);
         let lines: Vec<_> = new.lines().collect();
         let hundred: Vec<_> = lines
             .iter()

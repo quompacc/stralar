@@ -13,26 +13,30 @@ pub struct Surfaces {
     pub sparse: Region,
     /// Hängt frei über einer Lücke.
     pub bridge: Region,
+    /// Unterste volle Schicht über Füllung. Sie liegt nur auf deren Linien auf.
+    pub inner: Region,
 }
 
 impl Surfaces {
-    pub fn parts(&self) -> [&Region; 5] {
+    pub fn parts(&self) -> [&Region; 6] {
         [
             &self.top,
             &self.bottom,
             &self.solid,
             &self.sparse,
             &self.bridge,
+            &self.inner,
         ]
     }
 
-    pub(crate) fn parts_mut(&mut self) -> [&mut Region; 5] {
+    pub(crate) fn parts_mut(&mut self) -> [&mut Region; 6] {
         [
             &mut self.top,
             &mut self.bottom,
             &mut self.solid,
             &mut self.sparse,
             &mut self.bridge,
+            &mut self.inner,
         ]
     }
 }
@@ -41,6 +45,10 @@ impl Surfaces {
 const FOUNDATION: f64 = 3.0;
 /// Schmalere Überhänge sind Absätze, keine Brücken, in Bahnbreiten.
 const BRIDGE: f64 = 3.0;
+
+/// Schmalere Unterschiede zwischen zwei Schichten sind keine Stufe, in Bahnbreiten. Sonst
+/// machte das Rauschen der Umrisse aus einer senkrechten Wand lauter Böden und Decken.
+const STEP: f64 = 0.05;
 
 /// `outlines` sind die Umrisse der Schichten, `inside` ihr Inneres ohne Wände.
 pub fn surfaces(
@@ -52,7 +60,12 @@ pub fn surfaces(
     let n = outlines.len();
     let w = p.line_width;
     let free = |i: usize, other: Option<usize>| match other.and_then(|o| inside.get(o)) {
-        Some(o) => inside[i].minus(o),
+        Some(o) => {
+            let all = inside[i].minus(o);
+            let wide = all.without_narrow(STEP * w);
+            // Was bleibt, behält seinen genauen Rand
+            wide.grown(STEP * w).within(&all)
+        }
         None => inside[i].clone(),
     };
     let below = crate::parallel(n, stop, |i| free(i, i.checked_sub(1)))?;
@@ -95,10 +108,12 @@ pub fn surfaces(
             bottom,
             sparse,
             bridge,
+            inner: Region::default(),
         }
     })?;
     under_ceilings(&mut all, p);
     small_to_solid(&mut all, p);
+    inner_bridges(&mut all, p);
     Some(all)
 }
 
@@ -139,6 +154,21 @@ fn under_ceilings(all: &mut [Surfaces], p: &Params) {
     }
 }
 
+/// Trennt ab, was über Füllung gespannt wird.
+fn inner_bridges(all: &mut [Surfaces], p: &Params) {
+    if p.inner_bridge <= 0.0 {
+        return;
+    }
+    // Schmale Streifen halten sich an ihren Nachbarn
+    let least = BRIDGE * p.inner_bridge;
+    for i in 1..all.len() {
+        let over = all[i].solid.within(&all[i - 1].sparse);
+        let over = over.without_narrow(least).within(&over);
+        all[i].solid = all[i].solid.minus(&over);
+        all[i].inner = over;
+    }
+}
+
 fn small_to_solid(all: &mut [Surfaces], p: &Params) {
     if p.smallest_sparse <= 0.0 {
         return;
@@ -172,6 +202,17 @@ mod tests {
     }
 
     #[test]
+    fn noise_on_a_wall_is_no_step() {
+        let p = Params::default();
+        let make =
+            |i: usize| square(0.0, 0.0, 20.0).grown(if i.is_multiple_of(2) { 0.0 } else { 0.01 });
+        let outlines: Vec<Region> = (0..20).map(make).collect();
+        let inside: Vec<Region> = outlines.iter().map(|o| o.grown(-0.8)).collect();
+        let s = surfaces(&outlines, &inside, &p, &|| false).unwrap();
+        assert!(s[10].solid.is_empty() && s[10].top.is_empty() && s[10].bottom.is_empty());
+    }
+
+    #[test]
     fn a_block_has_floor_filling_and_ceiling() {
         let s = run(&vec![square(0.0, 0.0, 20.0); 20], &Params::default());
         let full = |r: &Region| r.area() > 300.0;
@@ -183,6 +224,18 @@ mod tests {
     }
 
     #[test]
+    fn the_first_ceiling_over_filling_is_a_bridge() {
+        let p = Params {
+            inner_bridge: 0.45,
+            ..Params::default()
+        };
+        let s = run(&vec![square(0.0, 0.0, 20.0); 20], &p);
+        for (i, s) in s.iter().enumerate() {
+            assert_eq!(s.inner.area() > 300.0, i == 16, "layer {i}");
+        }
+    }
+
+    #[test]
     fn the_kinds_cover_the_inside_exactly_once() {
         // Sockel, Hals und eine überhängende Platte
         let mut o = vec![square(0.0, 0.0, 30.0); 10];
@@ -190,6 +243,7 @@ mod tests {
         o.extend(vec![square(5.0, 5.0, 20.0); 10]);
         let p = Params {
             under_ceiling: 0.8,
+            inner_bridge: 0.45,
             smallest_sparse: 15.0,
             ..Params::default()
         };

@@ -94,6 +94,8 @@ impl Job {
                 json!(tool.filter(|t| *t > 0).map_or(0, |t| t + 1)),
             );
         }
+        // Der alte Kern zöge damit auch über Luft und Wänden nicht zurück und machte Fäden
+        process.insert("reduceInfillRetraction".into(), json!(false));
         for key in ["id", "name"] {
             process.remove(key);
         }

@@ -41,6 +41,8 @@ fn the_nozzle_travels_less() {
             job.settings.set(Support, "enabled", json!(supports));
             job.settings.set(Support, "type", json!("tree"));
             job.settings.set(Process, "seamPosition", json!("aligned"));
+            job.settings
+                .set(Process, "detectOverhangWall", json!(false));
             let triangles: Vec<Triangle> = job.parts[0].placed().collect();
             let Some((_, _, code)) = old_with_code(&job, &triangles) else {
                 return;

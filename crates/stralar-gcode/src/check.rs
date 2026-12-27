@@ -23,6 +23,8 @@ const NOZZLE_MAX: f32 = 350.0;
 const BED_MAX: f32 = 130.0;
 /// Kälter fördert keine Düse.
 const COLD: f32 = 160.0;
+/// Tiefer darf die Düse in der gesperrten Ecke nicht halten.
+const SAFE: f32 = 2.0;
 /// Größter Querschnitt einer Bahn in mm². Mehr heißt: Die Zählweise für
 /// Filament ist verstellt (M82/M83), und die Düse zieht Klumpen.
 const THICKEST: f32 = 3.0;
@@ -103,6 +105,13 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         if z > bz + 0.01 {
             add(
                 format!("Eine Fahrt geht über {bz:.0} mm Höhe hinaus"),
+                Some(m.line),
+            );
+        }
+        // Dort steht das Messer. Ein Materialwechsel fährt neben dem Bett daran vorbei
+        if !m.prints() && m.length_xy() > 0.1 && z < SAFE && corner(m.to) {
+            add(
+                "Eine Fahrt endet in der gesperrten Ecke".into(),
                 Some(m.line),
             );
         }
@@ -228,6 +237,7 @@ mod tests {
         assert!(found(&program("", "G1 X300 Y100 E1.5", ""))[0].contains("neben dem Druckbett"));
         assert!(found(&program("", "G0 X900 Y100", ""))[0].contains("Bauraum"));
         assert!(found(&program("", "G1 X10 Y10 E3", ""))[0].contains("gesperrten Ecke"));
+        assert!(found(&program("", "G0 X5 Y5 Z0.6", ""))[0].contains("gesperrten Ecke"));
         assert!(found(&program("", "", "G1 Z350"))[0].contains("250 mm"));
     }
 

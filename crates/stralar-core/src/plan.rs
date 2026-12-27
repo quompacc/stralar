@@ -5,6 +5,7 @@ use crate::infill::{Fill, Line, fill};
 use crate::order::Kind;
 use crate::params::{Params, Pattern};
 use crate::region::Region;
+use crate::strips::strips;
 use crate::support::{SupportLayer, support};
 use crate::surfaces::surfaces;
 use crate::walls::{Shell, Wall, Walls, fixed, thin_gaps};
@@ -19,11 +20,17 @@ pub struct LayerPlan {
     pub sparse: Vec<Line>,
     /// Boden und volle Schichten innen. Je Fläche eine Liste, deren Reihenfolge zählt.
     pub solid: Vec<Vec<Line>>,
-    /// Oberseite, ebenso.
+    /// Schmale volle Stücke, längs gefüllt.
+    pub strips: Vec<Wall>,
+    /// Ebenso an der Oberseite.
+    pub top_strips: Vec<Wall>,
+    /// Oberseite, je Fläche eine Liste.
     pub top: Vec<Vec<Line>>,
     /// Was oben sichtbar bleibt.
     pub visible: Region,
     pub bridge: Vec<Line>,
+    /// Über Füllung gespannt.
+    pub inner: Vec<Line>,
     pub gaps: Vec<Line>,
     pub support: SupportLayer,
     pub brim: Vec<Wall>,
@@ -102,21 +109,44 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
                 .filter(|l| !l.is_empty())
                 .collect()
         };
-        let solid = if s.bottom.is_empty() {
+        let hidden = s.bottom.is_empty();
+        let mut narrow = Vec::new();
+        let mut wide = |r: &Region| {
+            let (rest, found) = strips(r, p.narrow, width(Kind::Solid));
+            narrow.extend(found);
+            rest
+        };
+        let solid = if hidden {
             // Sieht niemand, also zählt nur der kürzeste Weg
-            full(&s.solid, Pattern::Lines, Kind::Solid)
+            full(&wide(&s.solid), Pattern::Lines, Kind::Solid)
         } else if p.bottom_pattern == Pattern::Monotonic {
             // Gleich gefüllte Flächen zusammen, dann gibt es an ihren Grenzen keine Naht
-            full(&s.solid.plus(&s.bottom), Pattern::Monotonic, Kind::Solid)
+            full(
+                &wide(&s.solid.plus(&s.bottom)),
+                Pattern::Monotonic,
+                Kind::Solid,
+            )
         } else {
             let mut solid = full(&s.bottom, p.bottom_pattern, Kind::Solid);
-            solid.extend(full(&s.solid, Pattern::Lines, Kind::Solid));
+            solid.extend(full(&wide(&s.solid), Pattern::Lines, Kind::Solid));
             solid
         };
+        // Sichtbares behält sein Muster, solange es als Fläche zu erkennen ist
+        let least = p.narrow.min(3.0 * width(Kind::Top));
+        let (top, top_strips) = strips(&s.top, least, width(Kind::Top));
         let gaps = if p.adaptive_walls {
             Region::default()
         } else {
             thin_gaps(&outline, p.walls, p.line_width, p.thin_walls)
+        };
+        // Quer zu den Linien darunter, auf die es sich legt
+        let inner = Fill {
+            link: p.link,
+            ..Fill::full(
+                Pattern::Lines,
+                width(Kind::InnerBridge),
+                p.angle_in(p.angle, i.saturating_sub(1)) + 45.0,
+            )
         };
         LayerPlan {
             z: cuts[i].z,
@@ -124,9 +154,12 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             walls,
             sparse: fill(&s.sparse, &sparse),
             solid,
-            top: full(&s.top, p.top_pattern, Kind::Top),
+            strips: narrow,
+            top: full(&top, p.top_pattern, Kind::Top),
+            top_strips,
             visible: s.top,
             bridge: lengthwise(&s.bridge, p.line_width, p.link),
+            inner: fill(&s.inner, &inner),
             gaps: lengthwise(&gaps, p.line_width, p.link),
             support: below[i].clone(),
             outline,

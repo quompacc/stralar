@@ -9,6 +9,33 @@ pub struct Bed {
     pub z: f32,
 }
 
+/// Was der Druckkopf kann und wie er das Filament zurückzieht. Längen in Millimetern,
+/// Tempo in mm/s, Beschleunigung in mm/s².
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Motion {
+    pub retraction: f64,
+    pub retraction_speed: f64,
+    /// Kürzere Leerfahrten kommen ohne Rückzug aus.
+    pub min_travel: f64,
+    /// Weg, auf dem die Düse beim Zurückziehen abstreift.
+    pub wipe: f64,
+    /// So weit hebt die Düse bei Fahrten über Gedrucktes ab.
+    pub hop: f64,
+    /// Darüber hebt sie nicht mehr ab.
+    pub hop_below: f64,
+    pub speed_xy: f64,
+    pub speed_z: f64,
+    pub speed_e: f64,
+    pub accel_xy: f64,
+    pub accel_z: f64,
+    pub accel_e: f64,
+    /// Tempo, das ohne Bremsen die Richtung wechseln darf.
+    pub jerk_xy: f64,
+    pub jerk_z: f64,
+    pub jerk_e: f64,
+}
+
 /// Ein Drucker mit genau einer Düse. Start- und End-Ablauf gehören fest zu
 /// ihm: Ein fremder Ablauf hat schon einmal einen Druckkopf zerstört.
 #[derive(Debug, Clone, Deserialize)]
@@ -28,6 +55,14 @@ pub struct Printer {
     pub enable_pressure_advance: bool,
     #[serde(default)]
     pub bed_exclude_area: Vec<[f32; 2]>,
+    /// Hat einen Lüfter an der Seite des Druckraums.
+    #[serde(rename = "seitenluefter")]
+    pub side_fan: bool,
+    /// Kann die Abluft filtern.
+    #[serde(rename = "filtert")]
+    pub filters: bool,
+    #[serde(rename = "bewegung")]
+    pub motion: Motion,
     pub default_process_id: Option<String>,
     machine_start_gcode: String,
     machine_end_gcode: String,
@@ -126,6 +161,10 @@ mod tests {
         for p in printers() {
             assert!(p.start_gcode().len() > 50, "{}", p.id);
             assert!(p.end_gcode().len() > 20, "{}", p.id);
+            let m = &p.motion;
+            assert!((0.1..=3.0).contains(&m.retraction) && m.hop < 1.0);
+            assert!(m.speed_xy >= 200.0 && m.accel_xy >= 1000.0 && m.speed_e >= 10.0);
+            assert!(m.hop_below > 100.0);
             assert!(p.bed_size.x > 100.0 && p.bed_size.z > 100.0, "{}", p.id);
             assert!(
                 processes().iter().any(|q| q.printers.contains(&p.id)),

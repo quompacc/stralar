@@ -9,6 +9,7 @@
 //! Eigene Modelle: `STRALAR_TEILE=<ordner> cargo test -p stralar-engine compare -- --nocapture`
 
 mod support;
+mod times;
 mod walls;
 mod ways;
 

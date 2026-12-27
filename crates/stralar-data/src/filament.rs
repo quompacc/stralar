@@ -61,6 +61,38 @@ pub struct Variant {
     pub slow_down_min_speed: Option<f64>,
     pub overhang_fan_speed: Option<f64>,
     pub fan_disable_first_layers: i64,
+    /// Der Bauteillüfter läuft auch in langen Schichten weiter.
+    #[serde(rename = "luefterBleibt")]
+    pub fan_stays: bool,
+    /// Lüfter an der Seite, 0 bis 1.
+    #[serde(rename = "seitenluefter")]
+    pub side_fan: Option<f64>,
+    #[serde(rename = "abluft")]
+    pub exhaust: Option<f64>,
+    /// Die Abluft soll durch den Filter.
+    #[serde(rename = "filtern")]
+    pub filter: bool,
+    /// Ab diesem Anteil der Bahnbreite in der Luft gilt [`Self::overhang_fan_speed`].
+    #[serde(rename = "ueberhangAb")]
+    pub overhang_from: f64,
+    /// Temperatur des Druckraums, 0 ohne Heizung.
+    #[serde(rename = "kammer")]
+    pub chamber: Option<f64>,
+    // Eigene Werte statt der des Druckers
+    #[serde(rename = "rueckzug")]
+    pub retraction: Option<f64>,
+    #[serde(rename = "rueckzugTempo")]
+    pub retraction_speed: Option<f64>,
+    #[serde(rename = "abstreifen")]
+    pub wipe: Option<f64>,
+    #[serde(rename = "anheben")]
+    pub hop: Option<f64>,
+    /// Ab dieser Betttemperatur wird das Material weich.
+    #[serde(rename = "weichAb")]
+    pub softens: Option<f64>,
+    /// Höchste erlaubte Düsentemperatur.
+    #[serde(rename = "heissest")]
+    pub hottest: Option<f64>,
     #[serde(rename = "dichte")]
     pub density: Option<f64>,
     #[serde(rename = "preis")]

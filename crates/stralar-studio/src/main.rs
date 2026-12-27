@@ -15,6 +15,7 @@ mod icons;
 mod mouse;
 mod parts;
 mod state;
+mod stock;
 mod store;
 mod system;
 mod theme;

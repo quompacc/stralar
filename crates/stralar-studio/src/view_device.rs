@@ -9,12 +9,10 @@ use crate::ui::{Rect, Ui, rect};
 use crate::view_preview::duration;
 use crate::view_side::{self, PAD, color, label, with_nozzle};
 use crate::widgets::ui_id;
+use stralar_data::FilamentLibrary;
 use stralar_printer::{Activity, Misfit, Phase, Status, Tray, misfits};
 
 pub fn page(ui: &mut Ui, s: &mut State, body: Rect, connect: &dyn Fn(&mut Device)) {
-    if s.device.wants_link() {
-        connect(&mut s.device);
-    }
     let t = ui.theme;
     ui.fill(body, 0.0, t.background);
     let (area, side) = view_side::split(body);
@@ -70,14 +68,19 @@ fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status) {
     let up = ui.scroll(ui_id("device"), area, 366.0 + rows * 74.0);
     ui.push_clip(area);
     let y = area.y + 20.0 - up;
-    let now = rect(x, y, w, 148.0);
+    let busy = matches!(
+        p.activity,
+        Activity::Preparing | Activity::Printing | Activity::Paused
+    );
+    let job = p.job.as_ref().filter(|_| busy);
+    let now = rect(x, y, w, if job.is_some() { 148.0 } else { 92.0 });
     ui.panel(now, 16.0, t.surface, t.border);
     ui.text_in(x + 20.0, y + 30.0, w - 200.0, 20.0, Bold, t.text, model);
     let (text, ink) = activity(p, &t);
     let tw = ui.width(text, 14.0, Bold);
     ui.text(x + w - 20.0 - tw, y + 30.0, 14.0, Bold, ink, text);
-    match (&p.job, p.activity) {
-        (Some(job), Activity::Preparing | Activity::Printing | Activity::Paused) => {
+    match job {
+        Some(job) => {
             let left = p
                 .minutes_left
                 .map(|m| format!("noch {}", duration(f64::from(m) * 60.0)));
@@ -101,7 +104,7 @@ fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status) {
             }
             ui.text(x + 20.0, y + 118.0, 13.0, Regular, t.dim, &facts);
         }
-        _ => ui.text(x + 20.0, y + 64.0, 14.0, Regular, t.dim, "Kein Druck läuft"),
+        None => ui.text(x + 20.0, y + 64.0, 14.0, Regular, t.dim, "Kein Druck läuft"),
     }
     warmth(ui, rect(x, now.bottom() + 14.0, w, 88.0), p);
     let y = now.bottom() + 134.0;
@@ -143,7 +146,7 @@ fn warmth(ui: &mut Ui, r: Rect, p: &Status) {
     let list = [
         ("Düse", p.nozzle),
         ("Bett", p.bed),
-        ("Druckraum", p.chamber.map(|c| (c, 0.0))),
+        ("Kammer", p.chamber.map(|c| (c, 0.0))),
     ];
     let known: Vec<_> = list
         .into_iter()
@@ -178,9 +181,12 @@ fn spool(ui: &mut Ui, c: Rect, tray: &Tray) {
     let left = tray.left.map(|n| format!("{n} %")).unwrap_or_default();
     let lw = ui.width(&left, 13.0, Regular);
     let name = match (&tray.name, tray.material.as_str()) {
+        _ if tray.empty => "Leer",
         (Some(n), _) => n,
         (None, "") => "Unbekannt",
-        (None, m) => m,
+        (None, m) => FilamentLibrary::get()
+            .reported(&tray.code, m)
+            .map_or(m, |i| &FilamentLibrary::get().filaments[i].name),
     };
     let w = c.w - 84.0 - lw;
     ui.text_in(c.x + 56.0, c.y + 21.0, w, 14.0, Medium, t.text, name);

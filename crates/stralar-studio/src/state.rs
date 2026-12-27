@@ -13,6 +13,7 @@ use stralar_data::{
 use stralar_engine::{Error, Job, Progress, Sliced, Slot, slice};
 use stralar_gcode::Kind;
 use stralar_mesh::{Bounds, Coat, Join, Mark, Part, Point};
+use stralar_printer::Tray;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -78,6 +79,8 @@ pub struct State {
     /// Die Werte vor dem Zurücksetzen, falls es ein Versehen war.
     pub before_reset: Option<Settings>,
     pub slots: Vec<Slot>,
+    /// Was der Drucker zu jedem Platz gemeldet hat, leer ohne Drucker.
+    pub stock: Vec<Tray>,
     pub model_slot: usize,
     pub parts: Vec<Part>,
     pub selected: Option<usize>,
@@ -160,6 +163,7 @@ impl State {
             settings: Settings::new(process),
             before_reset: None,
             slots,
+            stock: Vec::new(),
             model_slot: 0,
             parts: Vec::new(),
             selected: None,
@@ -456,6 +460,7 @@ impl State {
                 let f = &lib.filaments[s.filament];
                 json!({ "hersteller": f.vendor, "name": f.name, "farbe": s.color })
             }).collect::<Vec<_>>(),
+            "eingelegt": self.export_stock(),
         })
     }
 
@@ -476,6 +481,7 @@ impl State {
             self.plate = p;
         }
         self.expert = v["profi"].as_bool().unwrap_or(false);
+        self.import_stock(&v["eingelegt"]);
         let lib = FilamentLibrary::get();
         for (slot, s) in self
             .slots

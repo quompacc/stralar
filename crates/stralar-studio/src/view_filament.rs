@@ -271,7 +271,7 @@ fn detail(ui: &mut Ui, s: &mut State, r: Rect, slot: usize) {
     if ui.button(
         view_side::main_button(r),
         None,
-        &format!("Für Platz {} nehmen", slot + 1),
+        &format!("Für {} nehmen", s.place_text(slot)),
         true,
         v.is_some(),
     ) {

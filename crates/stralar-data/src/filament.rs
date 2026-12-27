@@ -163,6 +163,9 @@ pub struct Filament {
     pub vendor: String,
     pub name: String,
     pub material: String,
+    /// So nennt ein Drucker von Bambu Lab dieses Filament.
+    #[serde(rename = "kennung")]
+    pub code: Option<String>,
     #[serde(rename = "varianten")]
     pub variants: Vec<Variant>,
 }
@@ -200,6 +203,20 @@ impl FilamentLibrary {
             .iter()
             .position(|f| f.vendor == vendor && f.name == name)
     }
+
+    /// Was ein Drucker als eingelegt meldet: genau dieses Filament oder, wenn er es nicht
+    /// kennt, das allgemeine aus demselben Material.
+    pub fn reported(&self, code: &str, material: &str) -> Option<usize> {
+        let exact = |f: &Filament| f.code.as_deref() == Some(code);
+        let all = &self.filaments;
+        all.iter()
+            .position(|f| !code.is_empty() && exact(f))
+            .or_else(|| self.find("Generic", material))
+            .or_else(|| {
+                let same = |f: &Filament| f.vendor == "Generic" && f.material == material;
+                all.iter().position(same)
+            })
+    }
 }
 
 #[cfg(test)]
@@ -225,6 +242,30 @@ mod tests {
                 let _ = (v.start_gcode(), v.end_gcode());
             }
         }
+    }
+
+    #[test]
+    fn reported_filaments_are_recognised() {
+        let lib = FilamentLibrary::get();
+        let name = |code, material| {
+            let f = &lib.filaments[lib.reported(code, material)?];
+            Some(format!("{} {}", f.vendor, f.name))
+        };
+        assert_eq!(name("GFL03", "PLA").as_deref(), Some("eSUN PLA+"));
+        assert_eq!(name("GFG99", "PETG").as_deref(), Some("Generic PETG"));
+        assert_eq!(name("P1234567", "ASA").as_deref(), Some("Generic ASA"));
+        assert_eq!(name("", "TPU-AMS").as_deref(), Some("Generic TPU for AMS"));
+        assert_eq!(name("", ""), None);
+        // Doppelte Kürzel wären nicht eindeutig
+        let mut codes: Vec<_> = lib
+            .filaments
+            .iter()
+            .filter_map(|f| f.code.as_ref())
+            .collect();
+        let count = codes.len();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!((codes.len(), count > 80), (count, true));
     }
 
     #[test]

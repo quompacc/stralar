@@ -46,7 +46,10 @@ pub fn inks(
             let name = &slot.filament().material;
             let tx = dot.right() + 5.0;
             let room = c.right() - tx - 2.0;
-            ui.text_in(tx, c.y + c.h / 2.0, room, 13.0, weight, ink, name);
+            // Bei vielen Plätzen reicht es nur für die Farbe
+            if room > 24.0 {
+                ui.text_in(tx, c.y + c.h / 2.0, room, 13.0, weight, ink, name);
+            }
         } else {
             ui.centered(c, 13.0, weight, ink, none);
         }

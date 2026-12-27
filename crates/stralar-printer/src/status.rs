@@ -20,12 +20,16 @@ pub enum Activity {
 pub struct Tray {
     /// „A1“ bis „D4“, „HT A“ oder „Außen“.
     pub place: String,
+    /// Im Fach steckt nichts.
+    pub empty: bool,
+    /// Kürzel des Filaments, wie „GFL99“.
+    pub code: String,
     /// Etwa „PLA“, leer bei unbekanntem Filament.
     pub material: String,
     /// Etwa „PLA Basic“, nur bei Spulen mit Kennung.
     pub name: Option<String>,
     pub color: Option<[u8; 3]>,
-    /// Rest in Prozent, falls der Drucker ihn kennt.
+    /// Rest in Prozent. Kennt der Drucker nur bei Spulen mit Kennung.
     pub left: Option<u8>,
     /// Gerade in der Düse.
     pub loaded: bool,
@@ -129,11 +133,21 @@ pub fn read(p: &Map<String, Value>) -> Status {
         layer: whole(get("layer_num")).zip(whole(get("total_layer_num")).filter(|n| *n > 0)),
         nozzle: pair("nozzle_temper", "nozzle_target_temper"),
         bed: pair("bed_temper", "bed_target_temper"),
-        chamber: number(get("chamber_temper")),
+        chamber: chamber(p),
         nozzles: nozzles(p),
         trays: trays(get("ams"), get("vt_tray")),
         trouble: number(get("print_error")).is_some_and(|n| n != 0.0),
     }
+}
+
+/// Neuere Programme der Drucker melden den Druckraum an anderer Stelle, gemessener und
+/// gewünschter Wert stecken dort in einer Zahl.
+fn chamber(p: &Map<String, Value>) -> Option<f64> {
+    let new = p
+        .get("device")
+        .and_then(|d| whole(&d["ctc"]["info"]["temp"]));
+    new.map(|n| f64::from(n & 0xffff))
+        .or_else(|| number(p.get("chamber_temper")?))
 }
 
 /// Drucker mit mehreren Düsen zählen sie einzeln auf.
@@ -183,8 +197,15 @@ fn trays(ams: &Value, outside: &Value) -> Vec<Tray> {
                 128..154 => (u, format!("HT {}", letter(u - 128))),
                 _ => continue,
             };
-            if tray.as_object().is_some_and(|t| t.len() > 1) && there(filled, number) {
+            let full = tray.as_object().is_some_and(|t| t.len() > 1) && there(filled, number);
+            if full {
                 out.push(tray_of(tray, place, now == Some(number)));
+            } else {
+                // Von der letzten Spule steht oft noch etwas darin
+                out.push(Tray {
+                    empty: true,
+                    ..tray_of(&Value::Null, place, false)
+                });
             }
         }
     }
@@ -206,14 +227,17 @@ fn tray_of(t: &Value, place: String, loaded: bool) -> Tray {
         let [r, g, b, a] = n.to_be_bytes();
         (a > 0).then_some([r, g, b])
     });
+    let name = words(&t["tray_sub_brands"]);
     Tray {
         place,
+        empty: false,
+        code: words(&t["tray_info_idx"]).unwrap_or_default(),
         material: words(&t["tray_type"]).unwrap_or_default(),
-        name: words(&t["tray_sub_brands"]),
         color,
         left: number(&t["remain"])
-            .filter(|n| (0.0..=100.0).contains(n))
+            .filter(|n| name.is_some() && (0.0..=100.0).contains(n))
             .map(|n| n as u8),
+        name,
         loaded,
     }
 }
@@ -241,9 +265,9 @@ mod tests {
             "ams": {
                 "tray_now": "1", "ams_exist_bits": "1", "tray_exist_bits": "b",
                 "ams": [{ "id": "0", "tray": [
-                    { "id": "0", "tray_type": "PLA", "tray_sub_brands": "PLA Basic",
+                    { "id": "0", "tray_type": "PLA", "tray_sub_brands": "PLA Basic", "tray_info_idx": "GFA00",
                       "tray_color": "FF6A13FF", "remain": 80 },
-                    { "id": "1", "tray_type": "PETG", "tray_color": "000000FF", "remain": -1 },
+                    { "id": "1", "tray_type": "PETG", "tray_color": "000000FF", "remain": 0 },
                     { "id": "2" },
                     { "id": "3", "tray_color": "00000000" }
                 ]}]
@@ -260,11 +284,13 @@ mod tests {
         assert_eq!((s.layer, s.nozzles), (Some((0, 150)), vec![0.4]));
         assert_eq!((s.nozzle, s.trouble), (Some((219.8, 220.0)), false));
         let places: Vec<_> = s.trays.iter().map(|t| t.place.as_str()).collect();
-        assert_eq!(places, ["A1", "A2", "A4"]);
+        assert_eq!(places, ["A1", "A2", "A3", "A4"]);
+        assert!(s.trays[2].empty && !s.trays[3].empty);
+        assert_eq!(s.trays[0].code, "GFA00");
         assert_eq!(s.trays[0].color, Some([255, 106, 19]));
         assert_eq!((s.trays[0].left, s.trays[1].left), (Some(80), None));
         assert_eq!((s.trays[1].loaded, s.trays[0].loaded), (true, false));
-        assert_eq!((s.trays[2].material.as_str(), s.trays[2].color), ("", None));
+        assert_eq!((s.trays[3].material.as_str(), s.trays[3].color), ("", None));
     }
 
     #[test]
@@ -273,16 +299,19 @@ mod tests {
             full(),
             json!({ "layer_num": 1, "mc_percent": "42" }),
             json!({ "ams": { "tray_exist_bits": "a", "ams": [
-                { "id": "0", "tray": [{ "id": "0" }, { "id": "1", "remain": 50 }] }] } }),
+                { "id": "0", "tray": [{ "id": "0" }, { "id": "1", "tray_color": "FFFFFFFF" }] }] } }),
+            json!({ "device": { "ctc": { "info": { "temp": 28 + (45 << 16) } } } }),
         ]);
         assert_eq!((s.activity, s.percent), (Activity::Printing, Some(42)));
         assert_eq!(s.job.as_deref(), Some("Halter"));
-        let places: Vec<_> = s.trays.iter().map(|t| t.place.as_str()).collect();
-        assert_eq!(places, ["A2", "A4"]);
+        let empty: Vec<_> = s.trays.iter().map(|t| t.empty).collect();
+        assert_eq!(empty, [true, false, true, false]);
+        assert_eq!((s.trays[0].material.as_str(), s.trays[0].color), ("", None));
         assert_eq!(
-            (s.trays[0].material.as_str(), s.trays[0].left),
-            ("PETG", Some(50))
+            (s.trays[1].material.as_str(), s.trays[1].color),
+            ("PETG", Some([255; 3]))
         );
+        assert_eq!(s.chamber, Some(28.0));
     }
 
     #[test]

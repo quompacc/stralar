@@ -9,6 +9,8 @@ use stralar_printer::{Activity, Identity, Phase, Pin, Status, Tray, View};
 fn tray(place: &str, name: Option<&str>, material: &str, color: Option<[u8; 3]>) -> Tray {
     Tray {
         place: place.into(),
+        empty: material.is_empty(),
+        code: String::new(),
         material: material.into(),
         name: name.map(Into::into),
         color,
@@ -55,6 +57,14 @@ fn the_printer_page_shows_and_compares() {
         b.app.state.device.code = "12345678".into();
         b.app.state.device.view = view("X1 Carbon", 0.4);
         b.picture(&format!("{look}-drucker"));
+        b.click(1200.0, 130.0);
+        b.picture(&format!("{look}-drucker-liste"));
+        b.click(300.0, 780.0);
+        let mut idle = view("X1 Carbon", 0.4);
+        let status = idle.status.as_mut().unwrap();
+        status.activity = Activity::Finished;
+        b.app.state.device.view = idle;
+        b.picture(&format!("{look}-drucker-fertig"));
         b.app.state.device.view = view("A1 mini", 0.6);
         b.picture(&format!("{look}-drucker-falsch"));
         assert_eq!(b.app.state.printer.model, "X1 Carbon");

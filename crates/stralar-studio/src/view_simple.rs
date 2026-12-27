@@ -157,11 +157,8 @@ fn interface_pick(ui: &mut Ui, s: &mut State, r: Rect) {
         .checked_sub(1)
         .and_then(|i| s.slots.get(i))
         .map(|q| color(q.color));
-    let note = if now == 0 {
-        String::new()
-    } else {
-        format!("Platz {now}")
-    };
+    let note = now.checked_sub(1).map(|i| s.place_text(i));
+    let note = note.unwrap_or_default();
     let title = names.get(now).cloned().unwrap_or_default();
     if let Some(i) = ui.pick(ui_id("interface"), r, &title, &note, dot, &list, Some(now)) {
         s.set(Place::Process, "supportInterfaceFilament", json!(i));

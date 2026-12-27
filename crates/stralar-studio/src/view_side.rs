@@ -76,7 +76,10 @@ fn printer_pick(ui: &mut Ui, s: &mut State, r: Rect) {
 
 fn material_pick(ui: &mut Ui, s: &mut State, r: Rect) {
     let mut names: Vec<String> = (0..s.slots.len())
-        .map(|i| format!("{}  {}", i + 1, slot_name(s, i)))
+        .map(|i| match s.is_empty(i) {
+            true => format!("{}  Leer", s.place(i)),
+            false => format!("{}  {}", s.place(i), slot_name(s, i)),
+        })
         .collect();
     names.push("Anderes Filament …".into());
     let list: Vec<Choice> = names
@@ -84,12 +87,16 @@ fn material_pick(ui: &mut Ui, s: &mut State, r: Rect) {
         .enumerate()
         .map(|(i, n)| Choice {
             name: n,
-            dot: s.slots.get(i).map(|q| color(q.color)),
+            dot: s
+                .slots
+                .get(i)
+                .filter(|_| !s.is_empty(i))
+                .map(|q| color(q.color)),
         })
         .collect();
     let dot = color(s.slots[s.model_slot].color);
     let f = s.slots[s.model_slot].filament();
-    let mut note = format!("Platz {}", s.model_slot + 1);
+    let mut note = s.place_text(s.model_slot);
     if f.vendor != "Generic" {
         note = format!("{note}, {}", f.vendor);
     }
@@ -102,7 +109,9 @@ fn material_pick(ui: &mut Ui, s: &mut State, r: Rect) {
         &list,
         Some(s.model_slot),
     ) {
-        if i < s.slots.len() {
+        if s.is_empty(i) {
+            s.message = Some(format!("{} ist leer", s.place_text(i)));
+        } else if i < s.slots.len() {
             s.model_slot = i;
             s.changed();
         } else {

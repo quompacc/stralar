@@ -24,7 +24,8 @@ use stralar_mesh::{Coat, Mark, Part, Triangle};
 struct Shown {
     sliced: Arc<Sliced>,
     hidden: Vec<Kind>,
-    by_material: bool,
+    /// Farben der Plätze, falls nach Material gefärbt ist.
+    tones: Option<Vec<[u8; 3]>>,
     beads: Option<Beads>,
     starts: Vec<u32>,
 }
@@ -192,7 +193,12 @@ impl App {
         if s.page == Page::Preview && s.sliced.is_none() {
             s.page = Page::Prepare;
         }
+        // Die Materialplätze richten sich nach dem Drucker, also gleich nach dem Start verbinden
+        if s.device.wants_link() {
+            s.device.connect(wake.clone());
+        }
         s.device.follow();
+        s.follow_stock();
         let run = {
             let wake = wake.clone();
             move |s: &mut State| s.start(wake.clone())
@@ -290,10 +296,12 @@ impl App {
         match &self.state.sliced {
             None => self.shown = None,
             Some(s) => {
+                let st = &self.state;
+                let tones = st
+                    .by_material
+                    .then(|| st.slots.iter().map(|s| s.color).collect::<Vec<_>>());
                 let old = self.shown.as_ref().is_some_and(|o| {
-                    Arc::ptr_eq(&o.sliced, s)
-                        && o.hidden == self.state.hidden
-                        && o.by_material == self.state.by_material
+                    Arc::ptr_eq(&o.sliced, s) && o.hidden == self.state.hidden && o.tones == tones
                 });
                 if !old {
                     let slots = self.state.by_material.then_some(&self.state.slots[..]);
@@ -301,7 +309,7 @@ impl App {
                     self.shown = Some(Shown {
                         sliced: s.clone(),
                         hidden: self.state.hidden.clone(),
-                        by_material: self.state.by_material,
+                        tones,
                         beads: gfx.load_beads(&p.beads),
                         starts: p.starts,
                     });

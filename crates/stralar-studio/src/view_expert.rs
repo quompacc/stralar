@@ -213,11 +213,12 @@ fn machine(ui: &mut Ui, s: &mut State, r: Rect) {
             t.text,
             &name,
         );
-        let note = if on {
-            format!("Platz {}, für die Teile", i + 1)
-        } else {
-            format!("Platz {}", i + 1)
-        };
+        let mut note = s.place_text(i);
+        if s.is_empty(i) {
+            note += ", leer";
+        } else if on {
+            note += ", für die Teile";
+        }
         ui.text_in(
             c.x + 48.0,
             c.y + 36.0,

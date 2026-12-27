@@ -142,7 +142,12 @@ Nachricht bittet um den Zustand, ein Test wacht darüber. Senden gibt es noch ni
   Düse ist die am Drucker eingestellte, messen kann er sie nicht.
 - Zugangscode und Kennung liegen in `verbindung.json`, unter Linux und Mac nur für den Nutzer lesbar.
 
-Geprüft an einem nachgestellten Drucker, noch an keinem echten.
+- Die Materialplätze sind die des Druckers (`stock.rs` im Studio), samt Außenspule. Er nennt ein Filament
+  beim Kürzel, die Datenbank kennt dazu das Profil. Ein von Hand gewähltes Filament bleibt, bis im Fach
+  etwas anderes steckt. Verschwindet ein Fach, bleibt sein Platz leer stehen: Bemalte Teile meinen die Nummer.
+- Ein bekannter Drucker wird gleich beim Start verbunden.
+
+Geprüft an einem nachgestellten Drucker und lesend an einem X1 Carbon.
 
 ## 3MF-Dateien
 

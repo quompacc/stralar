@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Übernimmt Einstellungen, Drucker, Druckprofile und Filamente in data/.
 
-Aufruf: python3 -I tools/uebernehmen.py <alter Stralar-Ordner> <Orca resources/profiles>
+Aufruf: python3 -I tools/uebernehmen.py <alter Stralar-Ordner> <Orca resources/profiles> <Bambu Studio profiles>
 
-Quellen: das alte Stralar Studio (AGPL-3.0) und OrcaSlicer (AGPL-3.0).
+Quellen: das alte Stralar Studio (AGPL-3.0) und OrcaSlicer (AGPL-3.0),
+dazu die Kürzel der Filamente aus Bambu Studio (AGPL-3.0).
 """
 import collections, glob, json, os, re, sys
 
-ALT, ORCA = sys.argv[1], sys.argv[2]
+ALT, ORCA, BAMBU = sys.argv[1:4]
 ZIEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 SRC = os.path.join(ALT, "apps/gui/src")
 lies = lambda p: open(os.path.join(SRC, p), encoding="utf-8").read()
@@ -422,6 +423,15 @@ def glatt(o):
     return {k: (int(v) if isinstance(v, float) and v == int(v) else v) for k, v in o.items() if v is not None}
 
 
+def kurz(hersteller, name):
+    """Der Name ohne Drucker und Hersteller."""
+    serie = re.sub(r"\s*@.*$", "", name).strip()
+    for vorn in (hersteller, re.sub(r" Lab$", "", hersteller)):
+        if serie.lower().startswith(vorn.lower() + " "):
+            serie = serie[len(vorn) + 1:]
+    return serie
+
+
 nach_name, unbekannt = collections.OrderedDict(), collections.Counter()
 for (bib, name), j in dateien.items():
     if j.get("instantiation") != "true":
@@ -434,10 +444,7 @@ for (bib, name), j in dateien.items():
             unbekannt[n] += 1
         continue  # nur für Drucker, die wir noch nicht kennen
     hersteller = (r.get("filament_vendor") or ["Generic"])[0]
-    serie = re.sub(r"\s*@.*$", "", name).strip()
-    for vorn in (hersteller, re.sub(r" Lab$", "", hersteller)):
-        if serie.lower().startswith(vorn.lower() + " "):
-            serie = serie[len(vorn) + 1:]
+    serie = kurz(hersteller, name)
     pct = lambda k: None if zahl(r, k) is None else zahl(r, k) / 100
     heiss = zahl(r, "hot_plate_temp", 60)
     v = glatt({
@@ -474,6 +481,17 @@ for (bib, name), j in dateien.items():
     f = nach_name.setdefault((hersteller, serie), {"hersteller": hersteller, "name": serie,
                                                    "material": (r.get("filament_type") or ["PLA"])[0], "varianten": []})
     f["varianten"].append(v)
+
+# Bambu-Drucker nennen ein eingelegtes Filament nur beim Kürzel. Orca hat dafür eigene, das
+# Kürzel des Druckers steht bei Bambu Studio. Übernommen wird nur die Zuordnung zum Namen.
+kuerzel = {}
+for p in sorted(glob.glob(os.path.join(BAMBU, "BBL/filament/**/*.json"), recursive=True)):
+    j = json.load(open(p, encoding="utf-8"))
+    if j.get("filament_id"):
+        kuerzel.setdefault(re.sub(r"\s*@.*$", "", j["name"]).strip().lower(), j["filament_id"])
+for (hersteller, serie), f in nach_name.items():
+    namen = (f"{hersteller} {serie}", re.sub(r" Lab$", "", hersteller) + " " + serie, serie)
+    f["kennung"] = next((kuerzel[n.lower()] for n in namen if n.lower() in kuerzel), None)
 
 filamente = sorted(nach_name.values(), key=lambda f: (f["hersteller"].lower(), f["name"].lower()))
 # G-Code-Stücke wiederholen sich sehr oft: einmal ablegen, per Nummer nennen

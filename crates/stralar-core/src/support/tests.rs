@@ -1,0 +1,184 @@
+use super::*;
+use crate::cut::tests::cuboid;
+use crate::cut::{Sample, cut, heights};
+use crate::region::square;
+
+const STAY: &(dyn Fn() -> bool + Sync) = &|| false;
+
+/// Tisch mit einem Bein: Platte 40 × 40 ab 20 mm Höhe.
+fn table() -> Vec<Cut> {
+    let mut t = cuboid([0.0, 0.0, 0.0], [6.0, 40.0, 20.0]);
+    t.extend(cuboid([0.0, 0.0, 20.0], [40.0, 40.0, 23.0]));
+    slices(&t, 23.0)
+}
+
+fn slices(t: &[stralar_mesh::Triangle], top: f64) -> Vec<Cut> {
+    cut(t, &heights(top, 0.2, 0.2), Sample::Middle, STAY).unwrap()
+}
+
+fn run(cuts: &[Cut], s: &Support) -> Vec<SupportLayer> {
+    let outlines: Vec<Region> = cuts.iter().map(|c| c.region.clone()).collect();
+    support(&outlines, cuts, s, [0.4, 0.4], STAY).unwrap()
+}
+
+fn volume(layers: &[SupportLayer]) -> f64 {
+    let walls = layers
+        .iter()
+        .flat_map(|l| l.walls.iter().chain(&l.dense_walls));
+    let lines = layers
+        .iter()
+        .flat_map(|l| l.lines.iter().chain(&l.dense_lines));
+    let far = |[a, b]: &Line| (a[0] - b[0]).hypot(a[1] - b[1]);
+    0.2 * (walls.map(Wall::area).sum::<f64>() + 0.4 * lines.map(far).sum::<f64>())
+}
+
+/// Nichts berührt das Teil, nichts hängt frei, und alle Bahnen liegen in der Fläche.
+fn sound(cuts: &[Cut], layers: &[SupportLayer], s: &Support) {
+    for (i, l) in layers.iter().enumerate() {
+        let near = cuts[i].region.grown(s.side_gap - 0.05);
+        assert!(l.area.within(&near).area() < 0.01, "touches in layer {i}");
+        for k in [i.wrapping_sub(1), i + 1] {
+            if let Some(c) = cuts.get(k) {
+                assert!(
+                    l.area.within(&c.region).area() < 0.01,
+                    "no air at layer {i}"
+                );
+            }
+        }
+        if i > 1 {
+            let ground = layers[i - 1].area.plus(&cuts[i - 2].region);
+            let held = l.area.touching(&ground, 0.0).area();
+            assert!((held - l.area.area()).abs() < 0.01, "floats in layer {i}");
+        }
+        let room = l.area.grown(0.05);
+        for w in l.walls.iter().chain(&l.dense_walls) {
+            assert!(
+                w.points.iter().all(|p| room.contains(*p)),
+                "wall in layer {i}"
+            );
+        }
+    }
+}
+
+#[test]
+fn both_kinds_hold_the_whole_table() {
+    let cuts = table();
+    for kind in [Kind::Tree, Kind::Column] {
+        let s = Support {
+            kind,
+            ..Support::default()
+        };
+        let l = run(&cuts, &s);
+        sound(&cuts, &l, &s);
+        // Schicht 100 ist die erste der Platte, 99 bleibt Luft
+        assert!(l[99].area.is_empty());
+        assert_eq!(l[98].level, Some(0));
+        assert_eq!(l[96].level, Some(2));
+        assert_eq!(l[95].level, None);
+        let held = l[98].dense.area();
+        assert!((held - 33.5 * 40.0).abs() < 10.0, "{kind:?} holds {held}");
+        assert!(l[100..].iter().all(|l| l.area.is_empty()));
+        println!("{kind:?}: {:.0} mm³", volume(&l));
+    }
+}
+
+#[test]
+fn a_tree_is_thick_below_and_fine_above() {
+    let l = run(&table(), &Support::default());
+    let count = |i: usize| l[i].area.islands().len();
+    println!("{:?}", (0..98).step_by(8).map(count).collect::<Vec<_>>());
+    assert!(count(90) > 40);
+    assert!(count(1) * 4 < count(90));
+    let mean = |i: usize| l[i].area.area() / count(i) as f64;
+    assert!(mean(20) > 2.5 * mean(80), "{} {}", mean(20), mean(80));
+}
+
+#[test]
+fn every_disk_stands_on_the_one_below() {
+    let l = run(&table(), &Support::default());
+    for i in 1..95 {
+        let free = l[i].area.minus(&l[i - 1].area.grown(0.3));
+        assert!(free.area() < 0.05, "layer {i}: {}", free.area());
+    }
+}
+
+#[test]
+fn it_stands_on_the_part_only_if_allowed() {
+    // Ein Dach über einer Bodenplatte, die überall übersteht
+    let mut t = cuboid([-15.0, -15.0, 0.0], [55.0, 55.0, 2.0]);
+    t.extend(cuboid([0.0, 0.0, 2.0], [6.0, 40.0, 12.0]));
+    t.extend(cuboid([0.0, 0.0, 12.0], [25.0, 40.0, 14.0]));
+    let cuts = slices(&t, 14.0);
+    for kind in [Kind::Tree, Kind::Column] {
+        let mut s = Support {
+            kind,
+            ..Support::default()
+        };
+        let l = run(&cuts, &s);
+        sound(&cuts, &l, &s);
+        assert!(l[10].area.is_empty(), "one layer of air on the part");
+        assert_eq!(l[11].level, Some(0), "{kind:?}");
+        assert!(!l[30].area.is_empty());
+        s.plate_only = true;
+        assert!(run(&cuts, &s).iter().all(|l| l.area.is_empty()), "{kind:?}");
+    }
+}
+
+#[test]
+fn slopes_count_from_the_angle_on() {
+    let cone = |angle: f64, layers: usize| {
+        let layer = |i: usize| {
+            let half = 5.0 + i as f64 * 0.2 * angle.to_radians().tan();
+            Cut {
+                z: (i + 1) as f64 * 0.2,
+                height: 0.2,
+                region: square(-half, -half, 2.0 * half),
+            }
+        };
+        (0..layers).map(layer).collect::<Vec<_>>()
+    };
+    for kind in [Kind::Tree, Kind::Column] {
+        let s = Support {
+            kind,
+            ..Support::default()
+        };
+        assert!(run(&cone(48.0, 60), &s).iter().all(|l| l.area.is_empty()));
+        for (angle, layers) in [(55.0, 50), (65.0, 40), (80.0, 20)] {
+            let cuts = cone(angle, layers);
+            let start = std::time::Instant::now();
+            let l = run(&cuts, &s);
+            println!("{kind:?} {angle}: {:?} {:.0}", start.elapsed(), volume(&l));
+            sound(&cuts, &l, &s);
+            let dense = l.iter().filter(|l| !l.dense.is_empty()).count();
+            assert!(dense + 6 > layers, "{kind:?} {angle}: {dense} of {layers}");
+        }
+    }
+}
+
+#[test]
+fn bridges_and_small_steps_can_stay_free() {
+    let mut t = cuboid([0.0, 0.0, 0.0], [5.0, 20.0, 10.0]);
+    t.extend(cuboid([20.0, 0.0, 0.0], [25.0, 20.0, 10.0]));
+    t.extend(cuboid([0.0, 0.0, 10.0], [25.0, 20.0, 12.0]));
+    let cuts = slices(&t, 12.0);
+    let mut s = Support::default();
+    let any = |s: &Support| run(&cuts, s).iter().any(|l| !l.area.is_empty());
+    assert!(any(&s));
+    s.skip_bridges = true;
+    assert!(!any(&s));
+    s.longest_bridge = 10.0;
+    assert!(any(&s), "too long to bridge");
+    let mut step = cuboid([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
+    step.extend(cuboid([-0.4, -0.4, 10.0], [20.4, 20.4, 12.0]));
+    assert!(
+        run(&slices(&step, 12.0), &Support::default())
+            .iter()
+            .all(|l| l.area.is_empty())
+    );
+}
+
+#[test]
+fn the_same_part_gives_the_same_tree() {
+    let s = Support::default();
+    assert_eq!(run(&table(), &s), run(&table(), &s));
+}

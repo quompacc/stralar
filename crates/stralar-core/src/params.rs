@@ -1,3 +1,4 @@
+use crate::support::Support;
 use crate::walls::Shell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +64,7 @@ pub struct Params {
     pub elephant_foot: f64,
     /// Kleinstes Detail der Umrisse.
     pub resolution: f64,
+    pub support: Option<Support>,
 }
 
 impl Default for Params {
@@ -100,6 +102,7 @@ impl Default for Params {
             holes: 0.0,
             elephant_foot: 0.0,
             resolution: 0.0,
+            support: None,
         }
     }
 }

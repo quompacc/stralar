@@ -1,0 +1,169 @@
+//! Stützen: Was in der Luft hinge, bekommt Halt von unten.
+//!
+//! 1. `need`: wo etwas überhängt
+//! 2. `room`: wo Stützen stehen dürfen, ohne das Teil zu berühren
+//! 3. `tree` oder `column`: der Weg nach unten
+//! 4. `paths`: Bahnen daraus
+
+mod column;
+mod need;
+mod paths;
+mod room;
+mod tree;
+
+use crate::region::Region;
+use crate::walls::Wall;
+use crate::{Cut, Line};
+use room::Room;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Säulen gerade nach unten.
+    Column,
+    /// Äste, die sich zu Stämmen vereinen.
+    Tree,
+}
+
+/// Vorgaben für Stützen. Längen in Millimetern, Winkel in Grad.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Support {
+    pub kind: Kind,
+    /// Flächen, die weiter als das von der Senkrechten abweichen, brauchen Halt.
+    pub from_angle: f64,
+    /// Nur Stützen, die auf dem Druckbett stehen.
+    pub plate_only: bool,
+    /// Was sich von Rand zu Rand überbrücken lässt, bleibt frei.
+    pub skip_bridges: bool,
+    /// Längste solche Brücke, 0 ohne Grenze.
+    pub longest_bridge: f64,
+    /// Seitlicher Abstand zum Teil.
+    pub side_gap: f64,
+    /// Luft über und unter der Stütze. Gerundet auf ganze Schichten, mindestens eine.
+    pub gap: f64,
+    /// Um so viel breiter als der Überhang.
+    pub grow: f64,
+    /// Füllung der Säulen, 0 bis 1.
+    pub density: f64,
+    /// Dichte Schichten unter dem Teil.
+    pub roof: usize,
+    /// Dichte Schichten, wo eine Stütze auf dem Teil steht.
+    pub floor: usize,
+    /// Abstand der Linien in den dichten Schichten, 0 für geschlossen.
+    pub roof_spacing: f64,
+    /// Größte Neigung der Äste.
+    pub branch_angle: f64,
+    /// Dicke eines Astes kurz unter dem Teil.
+    pub branch: f64,
+    /// Wände der Äste, 0 nach Dicke.
+    pub walls: usize,
+}
+
+impl Default for Support {
+    fn default() -> Self {
+        Self {
+            kind: Kind::Tree,
+            from_angle: 50.0,
+            plate_only: false,
+            skip_bridges: false,
+            longest_bridge: 0.0,
+            side_gap: 0.5,
+            gap: 0.2,
+            grow: 0.0,
+            density: 0.15,
+            roof: 3,
+            floor: 2,
+            roof_spacing: 0.0,
+            branch_angle: 40.0,
+            branch: 2.0,
+            walls: 1,
+        }
+    }
+}
+
+/// Stützen in einer Schicht.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SupportLayer {
+    /// Alles zusammen, mit `dense`.
+    pub area: Region,
+    /// Trennschicht zum Teil.
+    pub dense: Region,
+    /// Wie viele Schichten die Trennschicht vom Teil entfernt ist, 0 berührt es fast.
+    pub level: Option<usize>,
+    pub walls: Vec<Wall>,
+    pub lines: Vec<Line>,
+    pub dense_walls: Vec<Wall>,
+    pub dense_lines: Vec<Line>,
+}
+
+/// Flächen einer Schicht, bevor Bahnen daraus werden.
+#[derive(Debug, Clone, Default)]
+struct Shape {
+    base: Region,
+    dense: Region,
+    level: Option<usize>,
+    /// Voll zu druckende Standfläche.
+    foot: Region,
+}
+
+impl Shape {
+    fn add_dense(&mut self, r: &Region, level: usize) {
+        self.dense = self.dense.plus(r);
+        self.level = Some(self.level.map_or(level, |l| l.min(level)));
+    }
+}
+
+/// `outlines` sind die Umrisse zu `cuts`, `width` ist die Bahnbreite und `first_width`
+/// die der ersten Schicht. `None`, wenn `stop` abbricht.
+pub fn support(
+    outlines: &[Region],
+    cuts: &[Cut],
+    s: &Support,
+    [width, first_width]: [f64; 2],
+    stop: &(dyn Fn() -> bool + Sync),
+) -> Option<Vec<SupportLayer>> {
+    let contacts = need::contacts(outlines, cuts, s, width, stop)?;
+    if contacts.iter().all(Region::is_empty) {
+        return Some(vec![SupportLayer::default(); cuts.len()]);
+    }
+    let room = Room::new(outlines, cuts, s, stop)?;
+    let shapes = match s.kind {
+        Kind::Tree => tree::shapes(&contacts, room, cuts, s, width, stop)?,
+        Kind::Column => column::shapes(&contacts, &room, s, width, stop)?,
+    };
+    let shapes = standing(shapes, outlines, s, cuts);
+    crate::parallel(cuts.len(), stop, |i| {
+        let width = if i == 0 { first_width } else { width };
+        paths::layer(&shapes[i], s, width)
+    })
+}
+
+/// Schichten Luft zwischen Stütze und Teil.
+fn gap_layers(s: &Support, cuts: &[Cut]) -> usize {
+    let height = cuts.last().map_or(0.2, |c| c.height);
+    ((s.gap / height).round() as usize).max(1)
+}
+
+/// Lässt weg, was selbst in der Luft hinge: Jedes Stück braucht etwas unter sich.
+fn standing(mut shapes: Vec<Shape>, outlines: &[Region], s: &Support, cuts: &[Cut]) -> Vec<Shape> {
+    let gap = gap_layers(s, cuts);
+    let mut below = Region::default();
+    for (i, shape) in shapes.iter_mut().enumerate() {
+        let all = shape.base.plus(&shape.dense);
+        if i > 0 {
+            let ground = match i.checked_sub(gap + 1) {
+                Some(k) if !s.plate_only => below.plus(&outlines[k]),
+                _ => std::mem::take(&mut below),
+            };
+            below = all.touching(&ground, 0.05);
+            shape.base = shape.base.within(&below);
+            shape.dense = shape.dense.within(&below);
+        } else {
+            below = all;
+        }
+    }
+    shapes
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

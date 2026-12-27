@@ -8,6 +8,7 @@
 //!
 //! Eigene Modelle: `STRALAR_TEILE=<ordner> cargo test -p stralar-engine compare -- --nocapture`
 
+mod support;
 mod walls;
 
 use crate::{Job, Slot, find_engine};

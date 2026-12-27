@@ -3,6 +3,7 @@ use crate::cut::Cut;
 use crate::infill::{Line, fill};
 use crate::params::{Params, Pattern};
 use crate::region::Region;
+use crate::support::{SupportLayer, support};
 use crate::surfaces::surfaces;
 use crate::walls::{Shell, Wall, Walls, fixed, thin_gaps};
 
@@ -17,6 +18,7 @@ pub struct LayerPlan {
     pub solid: Vec<Line>,
     pub bridge: Vec<Line>,
     pub gaps: Vec<Line>,
+    pub support: SupportLayer,
 }
 
 /// `None`, wenn `stop` abbricht.
@@ -39,6 +41,13 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
     let shells = crate::parallel(cuts.len(), stop, |i| make(&outlines[i], &p.shell(false)))?;
     let (rings, inside): (Vec<_>, Vec<_>) = shells.into_iter().map(|w| (w.walls, w.inside)).unzip();
     let kinds = surfaces(&outlines, &inside, p, stop)?;
+    let below = match &p.support {
+        Some(s) => {
+            let first = p.first_layer_width.unwrap_or(p.line_width);
+            support(&outlines, cuts, s, [p.line_width, first], stop)?
+        }
+        None => vec![SupportLayer::default(); cuts.len()],
+    };
     crate::parallel(cuts.len(), stop, |i| {
         let first = i == 0;
         let width = |w: f64| p.first_layer_width.filter(|_| first).unwrap_or(w);
@@ -105,6 +114,7 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             solid,
             bridge: lengthwise(&s.bridge, p.line_width),
             gaps: lengthwise(&gaps, p.line_width),
+            support: below[i].clone(),
             outline,
         }
     })

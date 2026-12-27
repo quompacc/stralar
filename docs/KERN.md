@@ -17,7 +17,7 @@ kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung bes
 | Füllmuster | `infill.rs`, `waves.rs` | Linien, Gitter, Dreieck, Wabe, Gyroid, Ringe |
 | Bahnen je Schicht | `plan.rs` | fertig für das oben |
 | Wände mit wechselnder Breite (in den Profilen „Arachne“) | `adaptive.rs`, `thin.rs` | fertig |
-| Stützen, Trennschicht | | offen |
+| Stützen, Trennschicht | `support/` | fertig, ohne aufgemalte Stützen und ohne Materialwahl |
 | Skirt, Rand, Floß | | offen |
 | Reihenfolge, Naht, Fahrwege | | offen |
 | Tempo, Kühlung, G-Code, Reinigungsturm | | offen |
@@ -51,8 +51,20 @@ Mitte und Dicke kommen aus dem Kreis, der beide Seiten berührt. Ein Voronoi-Dia
 Arachne braucht es dafür nicht. Eine Bibliothek dafür (`boostvoronoi`) war geprüft und verworfen:
 nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
 
+## Stützen
+
+- **Was Halt braucht** (`need.rs`): alles flacher als der eingestellte Winkel. Eine einzelne kleine
+  Stufe zählt nicht, eine Schräge aus vielen kleinen Stufen schon.
+- **Luft** (`room.rs`): über und unter jeder Stütze bleiben 0,2 mm frei, mindestens eine Schicht.
+  Im alten Kern galt das nur für Säulen, Bäume klebten am Teil.
+- **Bäume** (`tree.rs`): alle 4 mm eine dünne Spitze, oben als Trichter. Zwei Nachbarn treffen sich
+  nach etwa einem Drittel der Resthöhe, so ist unten ein Stamm und oben viele feine Äste. Ein Ast
+  rückt je Schicht nur so weit, dass er auf der vorigen aufliegt, auch beim Vereinen.
+- **Säulen** (`column.rs`): gerade nach unten, ein Ring hält die Linien zusammen.
+- Am Ende fällt weg, was selbst nichts unter sich hätte.
+
 ## Vergleich mit dem alten Kern
 
 `cargo test -p stralar-engine compare -- --nocapture` misst Umriss, Wände, Füllung und volle Flächen
 in jeder Schicht. Bei Wänden mit wechselnder Breite misst es, wie viel leer bleibt und wie viel doppelt
-gedruckt wird. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.
+gedruckt wird, bei Stützen Material und Abstand. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.

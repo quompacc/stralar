@@ -10,6 +10,7 @@ mod infill;
 mod params;
 mod plan;
 mod region;
+mod support;
 mod surfaces;
 mod thin;
 mod walls;
@@ -21,6 +22,7 @@ pub use infill::{Line, fill};
 pub use params::{Params, Pattern};
 pub use plan::{LayerPlan, plan};
 pub use region::{Region, Spot};
+pub use support::{Kind as SupportKind, Support, SupportLayer, support};
 pub use surfaces::{Surfaces, surfaces};
 pub use walls::{Shell, Wall, Walls, fixed, thin_gaps};
 

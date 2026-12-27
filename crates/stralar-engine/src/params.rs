@@ -1,6 +1,6 @@
 use crate::job::Job;
-use stralar_core::{Params, Pattern};
-use stralar_data::Place::Process;
+use stralar_core::{Params, Pattern, Support, SupportKind};
+use stralar_data::Place::{self, Process};
 
 impl Job {
     /// Die Einstellungen in der Form, die der neue Kern versteht.
@@ -90,6 +90,31 @@ impl Job {
             holes: number("xyHoleCompensation"),
             elephant_foot: number("elefantFootCompensation"),
             resolution: number("resolution"),
+            support: self.support(),
         }
+    }
+
+    fn support(&self) -> Option<Support> {
+        let s = &self.settings;
+        let number = |key: &str| s.number(Place::Support, key);
+        s.is_on(Place::Support, "enabled").then(|| Support {
+            kind: match s.get(Place::Support, "type").as_str() {
+                Some("tree") => SupportKind::Tree,
+                _ => SupportKind::Column,
+            },
+            from_angle: number("thresholdAngle"),
+            plate_only: s.is_on(Place::Support, "supportOnBuildPlateOnly"),
+            skip_bridges: s.is_on(Place::Support, "bridgeNoSupport"),
+            longest_bridge: s.number(Process, "maxBridgeLength"),
+            grow: number("expansion"),
+            density: number("density"),
+            roof: number("interfaceTopLayers") as usize,
+            floor: number("interfaceBottomLayers") as usize,
+            roof_spacing: number("interfaceSpacing"),
+            branch_angle: number("treeSupportBranchAngle"),
+            branch: number("treeSupportBranchDiameter"),
+            walls: number("treeSupportWallCount") as usize,
+            ..Support::default()
+        })
     }
 }

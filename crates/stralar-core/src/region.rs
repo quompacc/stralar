@@ -48,14 +48,7 @@ impl Region {
     }
 
     pub fn bounds(&self) -> Option<(Spot, Spot)> {
-        let mut all = self.0.iter().flatten();
-        let first = all.next()?;
-        let (mut min, mut max) = ([first.x, first.y], [first.x, first.y]);
-        for p in all {
-            min = [min[0].min(p.x), min[1].min(p.y)];
-            max = [max[0].max(p.x), max[1].max(p.y)];
-        }
-        Some((min, max))
+        bounds(self.0.iter().flatten())
     }
 
     pub fn plus(&self, other: &Region) -> Region {
@@ -109,6 +102,11 @@ impl Region {
         self.grown(-width / 2.0).grown(width / 2.0)
     }
 
+    /// Schließt Ritzen, die schmaler sind als `width`.
+    pub fn without_slits(&self, width: f64) -> Region {
+        self.grown(width / 2.0).grown(-width / 2.0)
+    }
+
     /// Lässt Ecken weg, die weniger als `detail` ausmachen.
     pub fn simple(&self, detail: f64) -> Region {
         Self(simplify_paths(&self.0, detail, true))
@@ -117,6 +115,25 @@ impl Region {
     pub fn contains(&self, [x, y]: Spot) -> bool {
         let p = PointD { x, y };
         self.0.iter().map(|l| winds(l, &p)).sum::<i32>() != 0
+    }
+
+    /// Der nächste Punkt auf dem Rand.
+    pub fn nearest_edge(&self, p: Spot) -> Option<Spot> {
+        let mut best: Option<(f64, Spot)> = None;
+        for l in &self.0 {
+            for (i, a) in l.iter().enumerate() {
+                let b = &l[(i + 1) % l.len()];
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let along = (p[0] - a.x) * dx + (p[1] - a.y) * dy;
+                let share = (along / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
+                let q = [a.x + dx * share, a.y + dy * share];
+                let far = (p[0] - q[0]).hypot(p[1] - q[1]);
+                if best.is_none_or(|(d, _)| far < d) {
+                    best = Some((far, q));
+                }
+            }
+        }
+        best.map(|(_, q)| q)
     }
 
     /// Die einzelnen Stücke, jedes mit seinen Löchern.
@@ -137,6 +154,28 @@ impl Region {
             }
         }
         out.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// Nur die Stücke, die `other` um mehr als `least` mm² überlappen.
+    pub fn touching(&self, other: &Region, least: f64) -> Region {
+        let boxes: Vec<_> = other
+            .0
+            .iter()
+            .filter_map(|l| Some((bounds(l)?, l)))
+            .collect();
+        let held = self.islands().into_iter().filter(|r| {
+            let Some((min, max)) = r.bounds() else {
+                return false;
+            };
+            // Ränder, die ganz woanders liegen, ändern hier nichts
+            let near = boxes
+                .iter()
+                .filter(|((a, b), _)| (0..2).all(|k| a[k] <= max[k] && b[k] >= min[k]))
+                .map(|(_, l)| (*l).clone())
+                .collect();
+            r.within(&Region(near)).area() > least
+        });
+        Region(held.flat_map(|r| r.0).collect())
     }
 
     /// Schneidet offene Linienzüge auf die Fläche zu.
@@ -175,6 +214,31 @@ impl Region {
             .collect();
         Region(o).grown(outer).minus(&Region(h).grown(holes))
     }
+}
+
+/// Ein Kreis als Vieleck. Immer mit denselben Ecken, damit gestapelte Kreise glatt werden.
+pub(crate) fn disk(at: Spot, radius: f64) -> Region {
+    const CORNERS: u32 = 32;
+    Region(vec![
+        (0..CORNERS)
+            .map(|i| f64::from(i) / f64::from(CORNERS) * std::f64::consts::TAU)
+            .map(|a| PointD {
+                x: at[0] + radius * a.cos(),
+                y: at[1] + radius * a.sin(),
+            })
+            .collect(),
+    ])
+}
+
+fn bounds<'a>(points: impl IntoIterator<Item = &'a PointD>) -> Option<(Spot, Spot)> {
+    let mut points = points.into_iter();
+    let first = points.next()?;
+    let (mut min, mut max) = ([first.x, first.y], [first.x, first.y]);
+    for p in points {
+        min = [min[0].min(p.x), min[1].min(p.y)];
+        max = [max[0].max(p.x), max[1].max(p.y)];
+    }
+    Some((min, max))
 }
 
 fn winds(path: &[PointD], p: &PointD) -> i32 {

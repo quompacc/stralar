@@ -59,7 +59,8 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
   Im alten Kern galt das nur für Säulen, Bäume klebten am Teil.
 - **Bäume** (`tree.rs`): alle 4 mm eine dünne Spitze, oben als Trichter. Zwei Nachbarn treffen sich
   nach etwa einem Drittel der Resthöhe, so ist unten ein Stamm und oben viele feine Äste. Ein Ast
-  rückt je Schicht nur so weit, dass er auf der vorigen aufliegt, auch beim Vereinen.
+  rückt je Schicht nur so weit, dass er auf der vorigen aufliegt, auch beim Vereinen, und ändert seine
+  Richtung nur allmählich.
 - **Säulen** (`column.rs`): gerade nach unten, ein Ring hält die Linien zusammen.
 - Am Ende fällt weg, was selbst nichts unter sich hätte.
 

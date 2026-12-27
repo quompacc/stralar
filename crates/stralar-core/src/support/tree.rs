@@ -19,6 +19,9 @@ const HEAD: f64 = 1.3;
 /// Nach diesem Anteil der Resthöhe sollen sich zwei Nachbarn treffen. So verzweigt
 /// sich der Baum unten schnell und oben immer feiner.
 const MEET: f64 = 0.3;
+/// Auf dieser Höhe darf ein Ast von senkrecht auf ganz schräg wechseln. So läuft er
+/// in Bögen statt in Knicken.
+const BEND: f64 = 3.0;
 /// Radius je Millimeter Weg nach unten, 2,5°.
 const THICKEN: f64 = 0.044;
 /// So viel vom Querschnitt eines Astes kommt im Stamm dazu.
@@ -33,6 +36,8 @@ const FOOT: f64 = 1.5;
 
 struct Branch {
     at: Spot,
+    /// Letzter Schritt zur Seite, als Anteil des größten erlaubten.
+    drift: Spot,
     radius: f64,
     /// Summe der Querschnitte aller Äste darin, als Quadrat des Radius.
     load: f64,
@@ -101,6 +106,7 @@ pub fn shapes(
                     tips.push(Tip { at, z: cuts[i].z });
                     live.push(Branch {
                         at,
+                        drift: [0.0; 2],
                         radius,
                         load: SHARE * (s.branch / 2.0).powi(2),
                         depth: 0.0,
@@ -123,7 +129,9 @@ pub fn shapes(
         if i == 0 {
             break;
         }
-        let wants = lean(&live, room.steps[i - 1], cuts[i].z / cuts[i].height);
+        let step = room.steps[i - 1];
+        let bend = cuts[i].height / BEND;
+        let wants = lean(&live, step, cuts[i].z / cuts[i].height, bend);
         let mut next: Vec<Branch> = Vec::with_capacity(live.len());
         for (mut b, want) in live.into_iter().zip(wants) {
             let depth = b.depth + cuts[i].height;
@@ -150,6 +158,7 @@ pub fn shapes(
                 Some((at, radius, plate)) => {
                     b = Branch {
                         at,
+                        drift: minus(at, b.at).map(|d| d / step),
                         radius,
                         depth,
                         plate,
@@ -166,7 +175,7 @@ pub fn shapes(
                 }),
             }
         }
-        live = join(next, room.steps[i - 1], &mut joined);
+        live = join(next, step, &mut joined);
     }
     let home = |mut id: usize| {
         while joined[id] != id {
@@ -257,8 +266,9 @@ fn places(area: &Region, s: &Support) -> Vec<Spot> {
 }
 
 /// Wohin jeder Ast in der nächsten Schicht möchte: auf seinen nächsten Nachbarn zu.
-/// `left` ist die Zahl der Schichten bis zum Druckbett.
-fn lean(live: &[Branch], step: f64, left: f64) -> Vec<Spot> {
+/// `left` ist die Zahl der Schichten bis zum Druckbett, `bend` die größte
+/// Richtungsänderung als Anteil eines Schrittes.
+fn lean(live: &[Branch], step: f64, left: f64, bend: f64) -> Vec<Spot> {
     live.iter()
         .enumerate()
         .map(|(i, a)| {
@@ -271,25 +281,28 @@ fn lean(live: &[Branch], step: f64, left: f64) -> Vec<Spot> {
                 .filter(|(k, b)| *k != i && a.plate == b.plate)
                 .map(|(_, b)| (far(a.at, b.at), b))
                 .min_by(|x, y| x.0.total_cmp(&y.0));
-            let Some((d, b)) = near.filter(|(d, _)| *d > 1e-9) else {
-                return a.at;
-            };
-            if d > 1.6 * step * left {
-                return a.at; // Sie träfen sich nicht mehr
+            let mut goal = [0.0; 2];
+            // Sonst träfen sie sich nicht mehr
+            if let Some((d, b)) = near.filter(|(d, _)| *d > 1e-9 && *d < 1.6 * step * left) {
+                // Der dünnere geht weiter als der dicke
+                let share = b.load / (a.load + b.load);
+                let calm = d / (2.0 * MEET * left);
+                let touching = d < a.radius + b.radius;
+                let speed = if touching {
+                    step
+                } else {
+                    calm.max(0.15 * step)
+                };
+                let by = (2.0 * speed * share).min(step).min(d * share);
+                goal = minus(b.at, a.at).map(|v| v / d * by / step);
+                if d < 4.0 * step {
+                    // Fast vereint: Das liegt schon im gemeinsamen Stamm verborgen
+                    return along(a.at, goal, step);
+                }
             }
-            // Der dünnere geht weiter als der dicke
-            let share = 2.0 * b.load / (a.load + b.load);
-            let calm = d / (2.0 * MEET * left);
-            let touching = d < a.radius + b.radius;
-            let speed = if touching {
-                step
-            } else {
-                calm.max(0.15 * step)
-            };
-            let by = (speed * share)
-                .min(step)
-                .min(d * b.load / (a.load + b.load));
-            along(a.at, minus(b.at, a.at), by / d)
+            let turn = minus(goal, a.drift);
+            let share = (bend / dot(turn, turn).sqrt().max(1e-9)).min(1.0);
+            along(a.at, along(a.drift, turn, share), step)
         })
         .collect()
 }
@@ -311,6 +324,8 @@ fn join(live: Vec<Branch>, step: f64, joined: &mut [usize]) -> Vec<Branch> {
         if b.radius > a.radius {
             (a.at, a.radius) = (b.at, b.radius);
         }
+        let share = b.load / (a.load + b.load);
+        a.drift = along(a.drift, minus(b.drift, a.drift), share);
         a.load += b.load;
         a.depth = a.depth.max(b.depth);
         joined[b.id] = a.id;

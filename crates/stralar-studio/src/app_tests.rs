@@ -512,3 +512,25 @@ fn text_and_joining_work_from_the_window() {
         b.picture(&format!("{look}-text-vorschau"));
     }
 }
+
+#[test]
+fn nothing_overlaps_in_the_smallest_window() {
+    let Some(mut b) = Bench::new(DARK) else {
+        return;
+    };
+    // Bei dieser Vergrößerung bleiben 1079 × 683 Punkte, das kleinste Fenster
+    b.app.ui.scale = 1.26;
+    for _ in 0..9 {
+        b.app.state.add(table());
+    }
+    b.app.state.selected = Some(0);
+    for (tool, look) in [(Tool::Move, "bewegen"), (Tool::Text, "text")] {
+        b.app.state.tool = tool;
+        b.picture(&format!("dunkel-klein-{look}"));
+        let area = b.app.area;
+        let edge = crate::view_tools::free_until(&b.app.state, area);
+        let panel = edge + 8.0 + crate::view_tools::height(tool);
+        assert!(panel <= area.bottom() - 60.0, "above the views");
+        assert!(edge - area.y > 200.0, "room for some parts");
+    }
+}

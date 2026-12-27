@@ -13,7 +13,8 @@ pub fn card(ui: &mut Ui, s: &mut State, area: Rect) {
         return;
     }
     let t = ui.theme;
-    let shown = s.parts.len().min(8);
+    let room = crate::view_tools::free_until(s, area) - area.y - 16.0 - 48.0;
+    let shown = s.parts.len().min(8).min((room / 54.0) as usize);
     let r = rect(
         area.right() - WIDTH - 16.0,
         area.y + 16.0,

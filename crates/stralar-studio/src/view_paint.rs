@@ -4,7 +4,7 @@ use crate::font::Weight::{Bold, Medium};
 use crate::state::{State, Way};
 use crate::ui::{Rect, Ui, rect};
 use crate::view_side::color;
-use crate::view_tools::{PANEL, number};
+use crate::view_tools::{PANEL, height, number};
 use stralar_engine::Slot;
 use stralar_mesh::{Coat, Mark};
 
@@ -63,7 +63,7 @@ pub fn inks(
 /// Material für Stellen, Flächen oder ganze Teile.
 pub fn color_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
     let t = ui.theme;
-    let r = rect(x, y, PANEL, 94.0);
+    let r = rect(x, y, PANEL, height(s.tool));
     ui.panel(r, 12.0, t.surface, t.border);
     let row = rect(r.x + 7.0, r.y + 6.0, r.w - 14.0, 38.0);
     if let Some(ink) = inks(ui, &s.slots, row, "Radieren", s.ink) {
@@ -95,7 +95,7 @@ pub fn color_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
 /// Stützen und Naht: hierhin, nicht hier, wegwischen.
 pub fn paint_panel(ui: &mut Ui, s: &mut State, coat: Coat, x: f32, y: f32) {
     let t = ui.theme;
-    let r = rect(x, y, PANEL, 94.0);
+    let r = rect(x, y, PANEL, height(s.tool));
     ui.panel(r, 12.0, t.surface, t.border);
     let marks = [Some(Mark::Here), Some(Mark::Never), None];
     let names = match coat {

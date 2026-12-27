@@ -210,6 +210,13 @@ impl Program {
 
     fn set_dark(&mut self, dark: bool) {
         self.app.ui.theme = if dark { DARK } else { LIGHT };
+        // Wo der Desktop keinen Rahmen zeichnet, wie GNOME, soll auch die eigene Titelleiste
+        // passen. Anderswo folgt sie dem System von selbst
+        #[cfg(target_os = "linux")]
+        if let Some(s) = &self.screen {
+            let theme = if dark { Theme::Dark } else { Theme::Light };
+            s.window.set_theme(Some(theme));
+        }
         self.redraw();
     }
 
@@ -239,6 +246,10 @@ impl ApplicationHandler<News> for Program {
                 }
                 s.window.request_redraw();
                 self.screen = Some(s);
+                // Hat das System schon vor dem Fenster geantwortet, weiß die Titelleiste es noch nicht
+                if self.told {
+                    self.set_dark(self.app.ui.theme.dark);
+                }
             }
             Err(e) => {
                 self.failed = Some(e);

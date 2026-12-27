@@ -54,23 +54,60 @@ pub const LIST: [(Icon, &str, Do); 16] = [
     (Icon::Trash, "Entfernen", Do::Remove),
 ];
 
+/// Höhe eines Eintrags. In niedrigen Fenstern rückt die Leiste zusammen.
 const ROW: f32 = 36.0;
+/// So viel nehmen die Blickrichtungen unten ein, samt Abstand.
+const FOOT: f32 = 68.0;
 /// Breite des größten Felds.
 pub const PANEL: f32 = 354.0;
+
+/// Platz der Leiste.
+fn bar(area: Rect) -> Rect {
+    let row = ((area.h - 16.0 - FOOT - 12.0) / LIST.len() as f32).min(ROW);
+    let h = LIST.len() as f32 * row + 12.0;
+    rect(area.x + 16.0, area.y + 16.0, 162.0, h)
+}
+
+/// Höhe des Felds zu einem Werkzeug.
+pub fn height(tool: Tool) -> f32 {
+    match tool {
+        Tool::Move | Tool::Turn | Tool::Size | Tool::Mirror | Tool::Measure => 48.0,
+        Tool::Cut | Tool::Paint(_) => 94.0,
+        Tool::Join => 142.0,
+        Tool::Text => 188.0,
+    }
+}
+
+/// Ecke des Felds: oben neben der Leiste. In schmalen Fenstern stehen dort die Teile, dann
+/// kommt es nach unten, über die Blickrichtungen.
+fn panel_at(tool: Tool, area: Rect) -> (f32, f32) {
+    let r = bar(area);
+    let beside = area.w >= 2.0 * 16.0 + r.w + 8.0 + PANEL + 8.0 + crate::view_parts::WIDTH;
+    let y = if beside {
+        r.y
+    } else {
+        area.bottom() - FOOT - height(tool)
+    };
+    (r.right() + 8.0, y)
+}
+
+/// Bis hierhin darf die Karte mit den Teilen reichen.
+pub fn free_until(s: &State, area: Rect) -> f32 {
+    match panel_at(s.tool, area).1 {
+        y if y > area.y + 16.0 => y - 8.0,
+        _ => area.bottom() - FOOT,
+    }
+}
 
 /// Werkzeuge für Teile. Jedes steht mit Namen da, immer an derselben Stelle. Was gerade
 /// nicht geht, ist blass.
 pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
     let t = ui.theme;
-    let r = rect(
-        area.x + 16.0,
-        area.y + 16.0,
-        162.0,
-        LIST.len() as f32 * ROW + 12.0,
-    );
+    let r = bar(area);
+    let row = (r.h - 12.0) / LIST.len() as f32;
     ui.panel(r, 14.0, t.surface, t.border);
     for (i, (icon, name, what)) in LIST.into_iter().enumerate() {
-        let c = rect(r.x + 6.0, r.y + 6.0 + i as f32 * ROW, r.w - 12.0, ROW);
+        let c = rect(r.x + 6.0, r.y + 6.0 + i as f32 * row, r.w - 12.0, row);
         let hint = match what {
             Do::Open => None,
             Do::Arrange | Do::Use(Tool::Measure | Tool::Paint(_) | Tool::Text) => {
@@ -90,9 +127,16 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
             c
         };
         let ink = pale(if on { t.accent } else { t.dim });
-        ui.icon(icon, c.x + 10.0, c.y + 8.0, 20.0, ink);
+        ui.icon(icon, c.x + 10.0, c.y + row / 2.0 - 10.0, 20.0, ink);
         let weight = if on { Bold } else { Regular };
-        ui.text(c.x + 40.0, c.y + 18.0, 14.0, weight, pale(t.text), name);
+        ui.text(
+            c.x + 40.0,
+            c.y + row / 2.0,
+            14.0,
+            weight,
+            pale(t.text),
+            name,
+        );
         if ui.pressed(c) {
             match hint {
                 Some(h) => s.message = Some(h.into()),
@@ -101,13 +145,7 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
         }
     }
     ui.block(r);
-    // Neben der Leiste, in schmalen Fenstern darunter: Rechts oben stehen die Teile
-    let beside = area.w >= 2.0 * 16.0 + r.w + 8.0 + PANEL + 8.0 + crate::view_parts::WIDTH;
-    let (x, y) = if beside {
-        (r.right() + 8.0, r.y)
-    } else {
-        (r.x, r.bottom() + 8.0)
-    };
+    let (x, y) = panel_at(s.tool, area);
     match (s.tool, s.selected) {
         (Tool::Measure, _) if !s.parts.is_empty() => measure_panel(ui, s, x, y),
         (Tool::Paint(Coat::Color), _) if !s.parts.is_empty() => {
@@ -159,14 +197,15 @@ pub fn number(ui: &mut Ui, name: &str, r: Rect, value: f32, unit: &str) -> Optio
 
 fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
     let t = ui.theme;
-    let open = |ui: &mut Ui, w: f32, h: f32| {
+    let h = height(s.tool);
+    let open = |ui: &mut Ui, w: f32| {
         let r = rect(x, y, w, h);
         ui.panel(r, 12.0, t.surface, t.border);
         r
     };
     let r = match s.tool {
         Tool::Move => {
-            let r = open(ui, PANEL + 24.0, 48.0);
+            let r = open(ui, PANEL + 24.0);
             for (i, name) in ["X", "Y"].into_iter().enumerate() {
                 let fx = r.x + 12.0 + i as f32 * 114.0;
                 ui.text(fx, r.y + 24.0, 14.0, Bold, t.dim, name);
@@ -185,7 +224,7 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
             r
         }
         Tool::Turn => {
-            let r = open(ui, 278.0, 48.0);
+            let r = open(ui, 278.0);
             let f = rect(r.x + 7.0, r.y + 7.0, 84.0, 34.0);
             if let Some(v) = number(ui, "angle", f, s.turn_by, "°") {
                 s.turn_by = v.clamp(-360.0, 360.0);
@@ -201,7 +240,7 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
         }
         Tool::Size => {
             let size = s.parts[p].size().map(show);
-            let r = open(ui, PANEL, 48.0);
+            let r = open(ui, PANEL);
             let f = rect(r.x + 7.0, r.y + 7.0, 96.0, 34.0);
             let v = number(ui, "scale", f, s.parts[p].scale * 100.0, "%");
             if let Some(v) = v.filter(|v| *v >= 1.0) {
@@ -213,7 +252,7 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
             r
         }
         Tool::Mirror => {
-            let r = open(ui, PANEL, 48.0);
+            let r = open(ui, PANEL);
             for (i, [a, b]) in CUT_SIDES.into_iter().enumerate() {
                 let name = format!("{a}/{}", b.to_lowercase());
                 let b = rect(r.x + 6.0 + i as f32 * 114.0, r.y + 6.0, 112.0, 36.0);
@@ -224,7 +263,7 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
             r
         }
         Tool::Cut => {
-            let r = open(ui, PANEL, 94.0);
+            let r = open(ui, PANEL);
             cut_panel(ui, s, p, r);
             r
         }
@@ -261,7 +300,7 @@ fn cut_panel(ui: &mut Ui, s: &mut State, p: usize, r: Rect) {
 
 fn measure_panel(ui: &mut Ui, s: &State, x: f32, y: f32) {
     let t = ui.theme;
-    let r = rect(x, y, PANEL, 48.0);
+    let r = rect(x, y, PANEL, height(s.tool));
     ui.panel(r, 12.0, t.surface, t.border);
     let text = match s.measured[..] {
         [a, b] => {

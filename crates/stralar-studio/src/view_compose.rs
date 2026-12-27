@@ -4,7 +4,7 @@ use crate::font::Weight::{Medium, Regular};
 use crate::state::State;
 use crate::ui::{Ui, rect};
 use crate::view_paint::inks;
-use crate::view_tools::{PANEL, number};
+use crate::view_tools::{PANEL, height, number};
 use crate::widgets::{choices, ui_id};
 use stralar_mesh::Join;
 
@@ -13,7 +13,7 @@ pub fn join_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
         return;
     };
     let t = ui.theme;
-    let r = rect(x, y, PANEL, 142.0);
+    let r = rect(x, y, PANEL, height(s.tool));
     ui.panel(r, 12.0, t.surface, t.border);
     let others: Vec<usize> = (0..s.parts.len()).filter(|i| *i != own).collect();
     let names: Vec<String> = others.iter().map(|i| s.parts[*i].name.clone()).collect();
@@ -56,7 +56,7 @@ pub fn join_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
 
 pub fn text_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
     let t = ui.theme;
-    let r = rect(x, y, PANEL, 188.0);
+    let r = rect(x, y, PANEL, height(s.tool));
     ui.panel(r, 12.0, t.surface, t.border);
     let l = &mut s.lettering;
     let row = rect(r.x + 7.0, r.y + 7.0, r.w - 14.0, 38.0);

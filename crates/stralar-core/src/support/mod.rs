@@ -138,27 +138,63 @@ pub fn support(
     })
 }
 
-/// Schichten Luft zwischen Stütze und Teil.
-fn gap_layers(s: &Support, cuts: &[Cut]) -> usize {
+/// Die oberste Schicht der Stütze unter Schicht `t` des Teils. Dazwischen liegt so viel
+/// Luft wie verlangt, gerundet auf ganze Schichten.
+fn under(s: &Support, cuts: &[Cut], t: usize) -> Option<usize> {
+    let mut k = t.checked_sub(1)?;
     if s.gap <= 0.0 {
-        return 0;
+        return Some(k);
     }
-    let height = cuts.last().map_or(0.2, |c| c.height);
-    ((s.gap / height).round() as usize).max(1)
+    let mut air = 0.0;
+    loop {
+        let more = air + cuts[k].height;
+        if air > 0.0 && (more - s.gap).abs() > (air - s.gap).abs() + 1e-6 {
+            return Some(k);
+        }
+        air = more;
+        k = k.checked_sub(1)?;
+    }
 }
+
+/// Die unterste Schicht der Stütze über Schicht `b` des Teils.
+fn over(s: &Support, cuts: &[Cut], b: usize) -> usize {
+    let mut k = b + 1;
+    let mut air = 0.0;
+    while s.gap > 0.0 && k < cuts.len() {
+        let more = air + cuts[k].height;
+        if air > 0.0 && (more - s.gap).abs() > (air - s.gap).abs() + 1e-6 {
+            break;
+        }
+        air = more;
+        k += 1;
+    }
+    k
+}
+
+/// So weit darf eine Säule je Schicht überstehen, in Millimetern.
+const LEAN: f64 = 0.02;
 
 /// Lässt weg, was selbst in der Luft hinge: Jedes Stück braucht etwas unter sich.
 fn standing(mut shapes: Vec<Shape>, outlines: &[Region], s: &Support, cuts: &[Cut]) -> Vec<Shape> {
-    let gap = gap_layers(s, cuts);
+    // Das höchste Stück Teil, auf dem eine Stütze in dieser Schicht stehen kann
+    let mut foot = vec![None; cuts.len() + 1];
+    for b in 0..cuts.len() {
+        foot[over(s, cuts, b).min(cuts.len())] = Some(b);
+    }
     let mut below = Region::default();
     for (i, shape) in shapes.iter_mut().enumerate() {
         let all = shape.base.plus(&shape.dense);
         if i > 0 {
             let mut ground = vec![&below];
-            if let Some(k) = i.checked_sub(gap + 1).filter(|_| !s.plate_only) {
+            if let Some(k) = foot[i].filter(|_| !s.plate_only) {
                 ground.push(&outlines[k]);
             }
-            below = all.touching(&ground, 0.05);
+            below = if s.plate_only && s.kind == Kind::Column {
+                // Ein Zipfel, der durch ein Loch zum Bett reicht, trägt nicht die ganze Fläche
+                all.within(&below.grown(LEAN))
+            } else {
+                all.touching(&ground, 0.05)
+            };
             shape.base = shape.base.within(&below);
             shape.dense = shape.dense.within(&below);
         } else {

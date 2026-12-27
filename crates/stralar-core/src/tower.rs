@@ -3,7 +3,8 @@
 //! Die Wände des Turms druckt immer das Material des Teils. Zwei Materialien, die
 //! nicht aneinander haften, können ihn so nicht auseinanderfallen lassen.
 
-use crate::order::{Bead, Kind, Path};
+use crate::bead::Bead;
+use crate::order::{Kind, Path};
 use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
 

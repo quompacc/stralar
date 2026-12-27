@@ -81,7 +81,7 @@ fn label(kind: Kind) -> gcode::Kind {
         Kind::OuterWall => gcode::Kind::OuterWall,
         Kind::InnerWall | Kind::Gap => gcode::Kind::InnerWall,
         Kind::Sparse => gcode::Kind::Infill,
-        Kind::Solid | Kind::Top => gcode::Kind::Solid,
+        Kind::Solid | Kind::Top | Kind::Ironing => gcode::Kind::Solid,
         Kind::Bridge | Kind::InnerBridge => gcode::Kind::Bridge,
         Kind::Support => gcode::Kind::Support,
         Kind::Interface => gcode::Kind::Interface,
@@ -210,7 +210,9 @@ impl<'a> Head<'a> {
             let lift = back && z < self.now.hop_below;
             let tower = [before, Some(step.path.kind)].contains(&Some(Kind::Tower));
             let hop = self.tower_hop.filter(|_| tower).unwrap_or(self.now.hop);
-            self.go(&way, z + if lift { hop } else { 0.0 }, down, first);
+            // Eine steigende Wand geht ohne Umweg nach oben weiter
+            let top = if lift { z + hop } else { down.max(self.at[2]) };
+            self.go(&way, top, down, first);
             if back {
                 self.push(self.at, pulled, self.now.retraction_speed, first);
             }

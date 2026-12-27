@@ -1,6 +1,9 @@
 use crate::adhesion::Adhesion;
+use crate::fuzzy::Fuzzy;
+use crate::iron::Iron;
 use crate::order::Kind;
 use crate::seam::Seam;
+use crate::sparse::Zones;
 use crate::support::Support;
 use crate::tools::Tools;
 use crate::tower::Tower;
@@ -18,12 +21,15 @@ pub enum Pattern {
     Triangles,
     Honeycomb,
     Gyroid,
+    /// Linien, die nach einigen Schichten fließend die Richtung wechseln.
+    Crosshatch,
     Concentric,
 }
 
 /// Maße und Vorgaben für die Bahnen. Längen in Millimetern, Winkel in Grad.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Params {
+    /// Höhe einer normalen Schicht.
     pub layer_height: f64,
     pub first_layer_height: f64,
     /// Grundbreite, gilt für alles ohne eigene Angabe.
@@ -43,14 +49,25 @@ pub struct Params {
     pub adaptive_walls: bool,
     /// Auch Lücken behalten, die schmaler sind als eine Bahn.
     pub thin_walls: bool,
+    /// Wo die Oberseite frei liegt, steht nur die Außenwand.
+    pub one_wall_on_top: bool,
+    /// Eine einzige Wand, die wie eine Schraube steigt. Braucht `walls` 1, keine Füllung,
+    /// keine Decke und feste Wandbreite.
+    pub vase: bool,
+    pub fuzzy: Option<Fuzzy>,
     pub bottom_layers: usize,
     pub top_layers: usize,
     pub top_pattern: Pattern,
     pub bottom_pattern: Pattern,
+    pub iron: Option<Iron>,
 
     /// Anteil der gefüllten Fläche, 0 bis 1.
     pub density: f64,
     pub pattern: Pattern,
+    /// Ersetzt `density`, `pattern` und `sparse_width`.
+    pub zones: Option<Zones>,
+    /// Füllung mehrerer Schichten auf einmal, zusammen höchstens so hoch. 0 nie.
+    pub combine: f64,
     pub angle: f64,
     pub solid_angle: f64,
     /// Drehung jeder zweiten Schicht.
@@ -76,6 +93,8 @@ pub struct Params {
 
     pub outline: f64,
     pub holes: f64,
+    /// Zugabe zum Radius runder Löcher.
+    pub round_holes: f64,
     /// Einzug der ersten Schicht.
     pub elephant_foot: f64,
     /// Kleinstes Detail der Umrisse.
@@ -113,12 +132,18 @@ impl Default for Params {
             walls: 2,
             adaptive_walls: true,
             thin_walls: false,
+            one_wall_on_top: false,
+            vase: false,
+            fuzzy: None,
             bottom_layers: 4,
             top_layers: 4,
             top_pattern: Pattern::Monotonic,
             bottom_pattern: Pattern::Monotonic,
+            iron: None,
             density: 0.2,
             pattern: Pattern::Grid,
+            zones: None,
+            combine: 0.0,
             angle: 45.0,
             solid_angle: 45.0,
             alternate: 90.0,
@@ -133,6 +158,7 @@ impl Default for Params {
             longest_bridge: 0.0,
             outline: 0.0,
             holes: 0.0,
+            round_holes: 0.0,
             elephant_foot: 0.0,
             resolution: 0.0,
             link: 2.5,
@@ -162,7 +188,8 @@ impl Params {
 
     /// Breite einer Bahn. `layer` zählt vom Druckbett, mit Floß.
     pub fn width(&self, kind: Kind, layer: usize) -> f64 {
-        if let Some(w) = self.first_layer_width.filter(|_| layer == 0) {
+        let own = kind != Kind::Ironing;
+        if let Some(w) = self.first_layer_width.filter(|_| own && layer == 0) {
             return w;
         }
         match kind {
@@ -172,6 +199,7 @@ impl Params {
             Kind::Solid => self.solid_width,
             Kind::Top => self.top_width,
             Kind::Support | Kind::Interface => self.support_width,
+            Kind::Ironing => self.iron.as_ref().map_or(self.top_width, |i| i.spacing),
             Kind::InnerBridge => self.inner_bridge,
             Kind::Bridge | Kind::Gap | Kind::Skirt | Kind::Brim | Kind::Tower => self.line_width,
         }

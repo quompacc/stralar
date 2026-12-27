@@ -158,19 +158,19 @@
       "optionen": [
        [
         "no_ironing",
-        "Kein Bügeln"
+        "Aus"
        ],
        [
         "top_surfaces",
-        "Oberflächen"
+        "Alle Oberseiten"
        ],
        [
         "topmost_surface",
-        "Oberste Schicht"
+        "Nur ganz oben"
        ],
        [
         "all_solid_layer",
-        "Alle Vollschichten"
+        "Jede volle Schicht"
        ]
       ],
       "standard": "no_ironing"
@@ -504,16 +504,16 @@
      {
       "ort": "process",
       "key": "wallGenerator",
-      "name": "Wandberechnung",
+      "name": "Wandbreite",
       "art": "auswahl",
       "optionen": [
        [
         "arachne",
-        "Arachne"
+        "Angepasst"
        ],
        [
         "classic",
-        "Klassisch"
+        "Feste Breite"
        ]
       ],
       "standard": "arachne"
@@ -584,19 +584,19 @@
       "optionen": [
        [
         "monotonicline",
-        "Monotonische Linie"
+        "Einzelne Linien"
        ],
        [
         "monotonic",
-        "Monotonisch"
+        "Verbundene Linien"
        ],
        [
         "concentric",
-        "Konzentrisch"
+        "Ringe"
        ],
        [
         "rectilinear",
-        "Rechtwinklig"
+        "Kürzester Weg"
        ]
       ],
       "standard": "monotonicline"
@@ -608,20 +608,20 @@
       "art": "auswahl",
       "optionen": [
        [
-        "monotonic",
-        "Monotonisch"
+        "monotonicline",
+        "Einzelne Linien"
        ],
        [
-        "monotonicline",
-        "Monotonische Linie"
+        "monotonic",
+        "Verbundene Linien"
        ],
        [
         "concentric",
-        "Konzentrisch"
+        "Ringe"
        ],
        [
         "rectilinear",
-        "Rechtwinklig"
+        "Kürzester Weg"
        ]
       ],
       "standard": "monotonic"
@@ -694,11 +694,11 @@
        ],
        [
         "crosshatch",
-        "Crosshatch"
+        "Wechselgitter"
        ],
        [
         "locked-zag",
-        "Locked-zag"
+        "Haut und Kern"
        ]
       ],
       "standard": "grid"
@@ -809,18 +809,6 @@
      },
      {
       "ort": "process",
-      "key": "internalBridgeSupportThickness",
-      "name": "Dicke innerer Brücken",
-      "art": "zahl",
-      "min": 0.0,
-      "max": 5.0,
-      "schritt": 0.1,
-      "standard": 0.8,
-      "einheit": "mm",
-      "ganz": false
-     },
-     {
-      "ort": "process",
       "key": "infillLockDepth",
       "name": "Verzahnung Kern und Haut",
       "art": "zahl",
@@ -838,23 +826,31 @@
       "art": "auswahl",
       "optionen": [
        [
-        "zigzag",
-        "Zickzack"
-       ],
-       [
-        "crosszag",
-        "Crosszag"
-       ],
-       [
         "line",
         "Linien"
        ],
        [
         "grid",
         "Gitter"
+       ],
+       [
+        "triangle",
+        "Dreieck"
+       ],
+       [
+        "honeycomb",
+        "Wabe"
+       ],
+       [
+        "gyroid",
+        "Gyroid"
+       ],
+       [
+        "crosshatch",
+        "Wechselgitter"
        ]
       ],
-      "standard": "zigzag"
+      "standard": "line"
      },
      {
       "ort": "process",
@@ -863,23 +859,31 @@
       "art": "auswahl",
       "optionen": [
        [
-        "crosszag",
-        "Crosszag"
-       ],
-       [
-        "zigzag",
-        "Zickzack"
-       ],
-       [
         "line",
         "Linien"
        ],
        [
         "grid",
         "Gitter"
+       ],
+       [
+        "triangle",
+        "Dreieck"
+       ],
+       [
+        "honeycomb",
+        "Wabe"
+       ],
+       [
+        "gyroid",
+        "Gyroid"
+       ],
+       [
+        "crosshatch",
+        "Wechselgitter"
        ]
       ],
-      "standard": "crosszag"
+      "standard": "grid"
      },
      {
       "ort": "process",
@@ -1135,23 +1139,6 @@
     ]
    },
    {
-    "name": "Gitter",
-    "felder": [
-     {
-      "ort": "support",
-      "key": "basePatternSpacing",
-      "name": "Linienabstand",
-      "art": "zahl",
-      "min": 0.5,
-      "max": 10.0,
-      "schritt": 0.5,
-      "standard": 2.5,
-      "einheit": "mm",
-      "ganz": false
-     }
-    ]
-   },
-   {
     "name": "Floß",
     "felder": [
      {
@@ -1209,7 +1196,7 @@
        ],
        [
         "limited",
-        "Bis Skirt-Höhe"
+        "Wie Umrandung"
        ],
        [
         "enabled",
@@ -1701,7 +1688,7 @@
       "min": 0.0,
       "max": 500.0,
       "schritt": 5.0,
-      "standard": 0,
+      "standard": 50,
       "einheit": "mm",
       "ganz": false
      },
@@ -1725,7 +1712,7 @@
       "min": 0.0,
       "max": 500.0,
       "schritt": 5.0,
-      "standard": 0,
+      "standard": 200,
       "einheit": "mm/s",
       "ganz": false
      },
@@ -1737,7 +1724,7 @@
       "min": 0.0,
       "max": 500.0,
       "schritt": 5.0,
-      "standard": 0,
+      "standard": 100,
       "einheit": "mm/s",
       "ganz": false
      },

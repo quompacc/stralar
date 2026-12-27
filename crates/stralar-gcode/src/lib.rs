@@ -2,6 +2,7 @@
 //! Liest fertigen G-Code zurück: für die Vorschau, für die Prüfung vor dem
 //! Druck und für eine Fortschrittsanzeige nach Zeit.
 
+mod arcs;
 mod check;
 mod progress;
 mod read;
@@ -9,6 +10,7 @@ mod template;
 mod time;
 mod write;
 
+pub use arcs::{Piece, arcs};
 pub use check::{Limits, Problem, check};
 pub use progress::rewrite_progress;
 pub use read::{Change, Kind, Layer, Move, Program, read};

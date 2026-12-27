@@ -23,7 +23,7 @@ pub struct Fill {
     pub angle: f64,
     /// Versatz des Rasters quer zu den Linien.
     pub shift: f64,
-    /// Höhe der Schicht, zählt nur für Gyroid.
+    /// Höhe der Schicht, zählt nur für Gyroid und Crosshatch.
     pub z: f64,
     /// Nachbarn werden am Rand verbunden, wenn der Weg dort höchstens so viele
     /// Linienabstände lang ist. 0 verbindet nichts.
@@ -67,6 +67,7 @@ pub fn fill(region: &Region, f: &Fill) -> Vec<Line> {
         Pattern::Strokes => single(0.0),
         Pattern::Concentric => rings(region, f.width, gap),
         Pattern::Gyroid => waves::gyroid(region, f.width, f.density, f.z),
+        Pattern::Crosshatch => waves::crosshatch(region, f.width, f.density, f.angle, f.z),
         Pattern::Honeycomb => waves::honeycomb(region, f.width, f.density, f.angle),
     }
 }
@@ -115,9 +116,10 @@ mod tests {
             Pattern::Triangles,
             Pattern::Honeycomb,
             Pattern::Gyroid,
+            Pattern::Crosshatch,
             Pattern::Concentric,
         ] {
-            // Gyroid schwankt mit der Höhe, deshalb über viele Schichten gemittelt
+            // Manche schwanken mit der Höhe, deshalb über viele Schichten gemittelt
             let n = 40;
             let sum: f64 = (0..n)
                 .map(|i| {
@@ -144,7 +146,12 @@ mod tests {
     fn nothing_leaves_the_region() {
         let r = square(0.0, 0.0, 30.0).minus(&square(10.0, 10.0, 10.0));
         let (inner, outer) = (r.grown(-0.01), r.grown(0.01));
-        for pattern in [Pattern::Grid, Pattern::Honeycomb, Pattern::Gyroid] {
+        for pattern in [
+            Pattern::Grid,
+            Pattern::Honeycomb,
+            Pattern::Gyroid,
+            Pattern::Crosshatch,
+        ] {
             let l = fill(&r, &sparse(pattern, 0.3, 45.0, 1.3));
             let paths = l.clone();
             let kept: f64 = outer

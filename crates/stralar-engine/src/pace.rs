@@ -25,7 +25,7 @@ pub struct Where {
 #[derive(Debug, Clone)]
 pub struct Pace {
     /// Je Art Tempo und Beschleunigung, in der Reihenfolge von [`Kind`].
-    kinds: [(f64, f64); 13],
+    kinds: [(f64, f64); 14],
     first: f64,
     first_fill: f64,
     first_accel: f64,
@@ -74,6 +74,7 @@ impl Pace {
                 or("topSurfaceSpeed", solid),
                 or("topSurfaceAcceleration", normal),
             ),
+            (number("ironingSpeed"), or("topSurfaceAcceleration", normal)),
             (support, normal),
             (interface, normal),
             (or("primeTowerMaxSpeed", inner), normal),

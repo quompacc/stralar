@@ -46,12 +46,18 @@ def defs(name):
 
 
 STANDARD = {"process": defs("defaultProcessSettings"), "support": defs("defaultSupportSettings")}
+# Mit 0 täte „In der Höhe langsamer“ nichts
+STANDARD["process"].update(slowdownStartSpeed=200, slowdownEndSpeed=100, slowdownStartHeight=50)
 JOBNAME = {"treeBranchAngle": "treeSupportBranchAngle", "treeBranchDiameter": "treeSupportBranchDiameter",
            "treeWallCount": "treeSupportWallCount"}
 # Im alten Programm ohne Wirkung. Werden nicht gezeigt. „printSequence“ (Teil für Teil) braucht
 # erst eine Prüfung, dass der Druckkopf an fertigen Teilen vorbeikommt.
 OHNE_WIRKUNG = {"interfaceShells", "overrideFilamentScarfSeamSetting", "seamSlopeGap", "standbyTemperatureDelta",
                 "printSequence",
+                # Volle Schichten über Füllung werden immer gespannt
+                "internalBridgeSupportThickness",
+                # Sagt dasselbe wie die Dichte der Stützen und wurde nie gelesen
+                "basePatternSpacing",
                 # Die Höhenachse schafft nur 20 mm/s, die Wände des Turms sind immer aus einem Material, und
                 # gewartet wird schon beim Wechsel
                 "primeTowerLiftSpeed", "enableTowerInterfaceFeatures", "enableTowerInterfaceCooldownDuringTower",
@@ -182,14 +188,14 @@ NAMEN = {
     "enableCircleCompensation": "Runde Löcher ausgleichen", "circleCompensationManualOffset": "Zugabe für runde Löcher",
     "maxBridgeLength": "Längste Brücke", "resolution": "Auflösung", "internalSolidInfillLineWidth": "Volle Flächen",
     "initialLayerLineWidth": "Erste Schicht", "topSurfaceLineWidth": "Oberseite", "skeletonInfillLineWidth": "Füllung innen (Kern)",
-    "skinInfillLineWidth": "Füllung außen (Haut)", "wallGenerator": "Wandberechnung", "onlyOneWallTop": "Oben nur eine Wand",
+    "skinInfillLineWidth": "Füllung außen (Haut)", "wallGenerator": "Wandbreite", "onlyOneWallTop": "Oben nur eine Wand",
     "wallInfillOrder": "Reihenfolge", "topSolidLayers": "Schichten oben", "bottomSolidLayers": "Schichten unten",
     "bottomShellThickness": "Mindestdicke unten", "topShellThickness": "Mindestdicke oben", "topSurfacePattern": "Muster oben",
     "bottomSurfacePattern": "Muster unten", "infillDensity": "Dichte", "sparseInfillPattern": "Muster", "infillAngle": "Winkel",
     "solidInfillAngle": "Winkel voller Flächen", "infillWallOverlap": "Überlappung mit der Wand",
     "alternateInfillAngles": "Winkel abwechseln", "alternateInfillAngleStep": "Winkel je Wechsel",
     "infillCombination": "Schichten zusammenfassen", "infillRotateStep": "Drehung je Schicht", "infillShiftStep": "Versatz je Schicht",
-    "symmetricInfillYAxis": "Spiegeln", "minimumSparseInfillArea": "Kleine Flächen voll bis", "internalBridgeSupportThickness": "Dicke innerer Brücken",
+    "symmetricInfillYAxis": "Spiegeln", "minimumSparseInfillArea": "Kleine Flächen voll bis", 
     "infillLockDepth": "Verzahnung Kern und Haut", "lockedSkeletonInfillPattern": "Muster Kern", "lockedSkinInfillPattern": "Muster Haut",
     "skeletonInfillDensity": "Dichte Kern", "skinInfillDensity": "Dichte Haut", "skinInfillDepth": "Tiefe Haut",
     "enabled": "Stützen", "type": "Art", "thresholdAngle": "Überhang ab", "supportOnBuildPlateOnly": "Nur vom Druckbett",
@@ -229,6 +235,24 @@ WEGE = ["layerTimeSmoothing", "layerTimeSmoothingThreshold", "enableHeightSlowdo
         "slowdownStartSpeed", "slowdownEndSpeed", "reduceCrossingWall", "maxTravelDetourDistance"]
 
 
+# Auswahl mit klaren Namen. Was hier fehlt, war nur ein zweiter Name für etwas anderes
+AUSWAHL = {
+    "ironingType": {"no_ironing": "Aus", "top_surfaces": "Alle Oberseiten", "topmost_surface": "Nur ganz oben",
+                    "all_solid_layer": "Jede volle Schicht"},
+    "wallGenerator": {"arachne": "Angepasst", "classic": "Feste Breite"},
+    "topSurfacePattern": {"monotonicline": "Einzelne Linien", "monotonic": "Verbundene Linien", "concentric": "Ringe",
+                          "rectilinear": "Kürzester Weg"},
+    "sparseInfillPattern": {"line": "Linien", "grid": "Gitter", "triangle": "Dreieck", "honeycomb": "Wabe", "gyroid": "Gyroid",
+                            "crosshatch": "Wechselgitter", "locked-zag": "Haut und Kern"},
+    "lockedSkinInfillPattern": {"line": "Linien", "grid": "Gitter", "triangle": "Dreieck", "honeycomb": "Wabe", "gyroid": "Gyroid",
+                                "crosshatch": "Wechselgitter"},
+    "draftShield": {"disabled": "Aus", "limited": "Wie Umrandung", "enabled": "Volle Höhe"},
+}
+AUSWAHL["bottomSurfacePattern"] = AUSWAHL["topSurfacePattern"]
+AUSWAHL["lockedSkeletonInfillPattern"] = AUSWAHL["lockedSkinInfillPattern"]
+GLEICH = {"zigzag": "line", "crosszag": "grid"}
+
+
 def sauber(f, gruppe):
     e = EINHEIT.search(f["name"]) or EINHEIT.search(gruppe)
     f = {k: v for k, v in f.items() if k != "id"}
@@ -241,6 +265,10 @@ def sauber(f, gruppe):
     if f["key"] in ("layerHeight", "firstLayerHeight", "lineWidth") or "LineWidth" in f["key"]:
         f["einheit"] = "mm"
     f["name"] = NAMEN.get(f["key"], f["name"])
+    if f["key"] in AUSWAHL:
+        f["optionen"] = [list(o) for o in AUSWAHL[f["key"]].items()]
+        f["standard"] = GLEICH.get(f["standard"], f["standard"])
+        assert f["standard"] in AUSWAHL[f["key"]], f
     if f["art"] == "zahl":
         f["ganz"] = isinstance(f["standard"], int) and f.get("schritt", 1) >= 1 and "einheit" not in f
     return f
@@ -344,11 +372,13 @@ for p in kat["printers"]:
 VERLOREN = {"overhang14Speed": "overhang_1_4_speed", "overhang24Speed": "overhang_2_4_speed",
             "overhang34Speed": "overhang_3_4_speed", "overhang44Speed": "overhang_4_4_speed"}
 SCHALTER = {"enableOverhangSpeed": "enable_overhang_speed", "detectOverhangWall": "detect_overhang_wall",
-            "reduceInfillRetraction": "reduce_infill_retraction"}
+            "reduceInfillRetraction": "reduce_infill_retraction", "onlyOneWallTop": "only_one_wall_top",
+            "enableArcFitting": "enable_arc_fitting"}
 for p in kat["processes"]:
     r = ablauf(p["name"])
     p.update({k: erste(r, o, 0) for k, o in VERLOREN.items()})
     p.update({k: bool(erste(r, o, 0)) for k, o in SCHALTER.items()})
+    p.update({k: GLEICH.get(p[k], p[k]) for k in ("lockedSkeletonInfillPattern", "lockedSkinInfillPattern") if k in p})
     p["support"] = {"speed": erste(r, "support_speed"), "interfaceSpeed": erste(r, "support_interface_speed")}
 schreibe("drucker.json", {"drucker": kat["printers"]})
 schreibe("profile.json", {"profile": kat["processes"]})

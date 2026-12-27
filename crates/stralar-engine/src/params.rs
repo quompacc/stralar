@@ -2,7 +2,8 @@ use crate::job::Job;
 use crate::job::tool_order;
 use crate::values::variant;
 use stralar_core::{
-    Adhesion, Brim, Params, Pattern, Scarf, Seam, SeamAt, Support, SupportKind, Tools, Tower,
+    Adhesion, Brim, Fuzzy, Iron, IronAt, Params, Pattern, Scarf, Seam, SeamAt, Support,
+    SupportKind, Tools, Tower, Zone, Zones,
 };
 use stralar_data::Place::{self, Process};
 
@@ -41,6 +42,9 @@ pub(crate) fn packed(mut p: Params, nozzle: f64) -> Params {
     ] {
         *w = (*w - less).max(*w / 2.0);
     }
+    for z in p.zones.iter_mut().flat_map(|z| [&mut z.skin, &mut z.core]) {
+        z.width = (z.width - less).max(z.width / 2.0);
+    }
     p.first_layer_width = p.first_layer_width.map(|w| (w - first).max(w / 2.0));
     p.inner_bridge = nozzle + THREAD_GAP;
     p.narrow = NARROW * p.solid_width;
@@ -51,6 +55,17 @@ pub(crate) fn packed(mut p: Params, nozzle: f64) -> Params {
     p.outline -= less / 2.0;
     p.holes += less / 2.0;
     p
+}
+
+fn sparse_pattern(name: &str) -> Pattern {
+    match name {
+        "line" | "zigzag" | "rectilinear" => Pattern::Lines,
+        "triangle" | "triangles" => Pattern::Triangles,
+        "honeycomb" => Pattern::Honeycomb,
+        "gyroid" => Pattern::Gyroid,
+        "crosshatch" => Pattern::Crosshatch,
+        _ => Pattern::Grid,
+    }
 }
 
 impl Job {
@@ -80,7 +95,8 @@ impl Job {
             _ => Pattern::Monotonic,
         };
         let vase = s.is_on(Process, "spiralMode");
-        let mirror = s.is_on(Process, "symmetricInfillYAxis");
+        // Eine Vase ist nur Boden und Wand
+        let shaped = |on: bool| on && !vase;
         Params {
             layer_height,
             first_layer_height: number("firstLayerHeight"),
@@ -100,13 +116,12 @@ impl Job {
             } else {
                 number("wallCount") as usize
             },
-            adaptive_walls: text("wallGenerator") == "arachne",
+            adaptive_walls: shaped(text("wallGenerator") == "arachne"),
             thin_walls: s.is_on(Process, "detectThinWall"),
-            bottom_layers: if vase {
-                0
-            } else {
-                layers("bottomSolidLayers", "bottomShellThickness")
-            },
+            one_wall_on_top: shaped(s.is_on(Process, "onlyOneWallTop")),
+            vase,
+            fuzzy: self.fuzzy(),
+            bottom_layers: layers("bottomSolidLayers", "bottomShellThickness"),
             top_layers: if vase {
                 0
             } else {
@@ -114,13 +129,14 @@ impl Job {
             },
             top_pattern: surface("topSurfacePattern"),
             bottom_pattern: surface("bottomSurfacePattern"),
+            iron: self.iron().filter(|_| !vase),
             density: if vase { 0.0 } else { number("infillDensity") },
-            pattern: match text("sparseInfillPattern") {
-                "line" | "zigzag" | "rectilinear" => Pattern::Lines,
-                "triangle" | "triangles" => Pattern::Triangles,
-                "honeycomb" => Pattern::Honeycomb,
-                "gyroid" => Pattern::Gyroid,
-                _ => Pattern::Grid,
+            pattern: sparse_pattern(text("sparseInfillPattern")),
+            zones: self.zones(line_width).filter(|_| !vase),
+            combine: if shaped(s.is_on(Process, "infillCombination")) {
+                f64::from(self.printer.nozzle_diameter)
+            } else {
+                0.0
             },
             angle: number("infillAngle"),
             solid_angle: number("solidInfillAngle"),
@@ -129,7 +145,7 @@ impl Job {
             } else {
                 0.0
             },
-            mirror,
+            mirror: s.is_on(Process, "symmetricInfillYAxis"),
             turn: number("infillRotateStep"),
             shift: number("infillShiftStep"),
             overlap: number("infillWallOverlap"),
@@ -142,18 +158,82 @@ impl Job {
             longest_bridge: number("maxBridgeLength"),
             outline: number("xyContourCompensation"),
             holes: number("xyHoleCompensation"),
+            round_holes: if s.is_on(Process, "enableCircleCompensation") {
+                number("circleCompensationManualOffset")
+            } else {
+                0.0
+            },
             elephant_foot: number("elefantFootCompensation"),
             resolution: number("resolution"),
-            support: self.support(),
+            support: self.support().filter(|_| !vase),
             adhesion: self.adhesion(),
             seam: self.seam(),
             tools: self.tools(),
-            tower: self.tower(),
+            tower: self.tower().filter(|_| !vase),
             infill_first: text("wallInfillOrder").starts_with("infill"),
             avoid_walls: s.is_on(Process, "reduceCrossingWall"),
             longest_detour: number("maxTravelDetourDistance"),
             ..Params::default()
         }
+    }
+
+    fn fuzzy(&self) -> Option<Fuzzy> {
+        let s = &self.settings;
+        let all = match s.get(Process, "fuzzySkin").as_str() {
+            Some("external") => false,
+            Some("all_walls") => true,
+            _ => return None,
+        };
+        Some(Fuzzy {
+            all,
+            depth: s.number(Process, "fuzzySkinThickness"),
+            spacing: s.number(Process, "fuzzySkinPointDistance"),
+        })
+    }
+
+    fn iron(&self) -> Option<Iron> {
+        let s = &self.settings;
+        let at = match s.get(Process, "ironingType").as_str() {
+            Some("top_surfaces") => IronAt::Top,
+            Some("topmost_surface") => IronAt::Highest,
+            Some("all_solid_layer") => IronAt::Solid,
+            _ => return None,
+        };
+        Some(Iron {
+            at,
+            flow: s.number(Process, "ironingFlow"),
+            inset: s.number(Process, "ironingInset"),
+            spacing: s.number(Process, "ironingSpacing"),
+        })
+    }
+
+    /// Eigene Füllung außen und im Kern. `line_width` gilt, wo keine Breite steht.
+    fn zones(&self, line_width: f64) -> Option<Zones> {
+        let s = &self.settings;
+        let text = |key: &str| s.get(Process, key).as_str().unwrap_or("");
+        let number = |key: &str| s.number(Process, key);
+        let zone = |pattern: &str, density: &str, width: &str| Zone {
+            pattern: sparse_pattern(text(pattern)),
+            density: number(density),
+            width: match number(width) {
+                w if w > 0.0 => w,
+                _ => line_width,
+            },
+        };
+        (text("sparseInfillPattern") == "locked-zag").then(|| Zones {
+            depth: number("skinInfillDepth"),
+            lock: number("infillLockDepth"),
+            skin: zone(
+                "lockedSkinInfillPattern",
+                "skinInfillDensity",
+                "skinInfillLineWidth",
+            ),
+            core: zone(
+                "lockedSkeletonInfillPattern",
+                "skeletonInfillDensity",
+                "skeletonInfillLineWidth",
+            ),
+        })
     }
 
     fn adhesion(&self) -> Adhesion {

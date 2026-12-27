@@ -1,6 +1,6 @@
 //! Der Platz um das Teil: Wo darf eine Stütze sein, und von wo kommt sie zum Druckbett?
 
-use super::{Support, gap_layers};
+use super::{Support, over, under};
 use crate::cut::Cut;
 use crate::region::Region;
 
@@ -35,11 +35,14 @@ impl Room {
         s: &Support,
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Option<Self> {
-        let gap = gap_layers(s, cuts);
         let closed = crate::parallel(cuts.len(), stop, |i| {
             // Seitlich der Abstand, darüber und darunter die Luft
             let side = outlines[i].grown(s.side_gap);
-            let near = i.saturating_sub(gap)..(i + gap + 1).min(cuts.len());
+            let from = (0..i).rev().take_while(|b| over(s, cuts, *b) > i).last();
+            let to = (i + 1..cuts.len())
+                .take_while(|t| under(s, cuts, *t).is_none_or(|k| k < i))
+                .last();
+            let near = from.unwrap_or(i)..to.unwrap_or(i) + 1;
             Region::all(outlines[near].iter().chain([&side]))
         })?;
         let slope = s.branch_angle.clamp(1.0, 80.0).to_radians().tan();

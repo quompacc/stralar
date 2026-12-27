@@ -141,3 +141,54 @@ pub fn honeycomb(region: &Region, width: f64, density: f64, angle: f64) -> Vec<L
         .collect();
     trails(region.clip_lines(&paths))
 }
+
+/// Gerade Linien, die nach einer Weile die Richtung um 90° wechseln. Dazwischen bekommen
+/// sie Zacken, deren Flanken von Schicht zu Schicht wachsen. Treffen sie sich, laufen die
+/// Linien in der anderen Richtung durch. So liegt immer Material auf Material.
+pub fn crosshatch(region: &Region, width: f64, density: f64, angle: f64, z: f64) -> Vec<Line> {
+    // Die Zacken brauchen im Mittel die Hälfte mehr. Sie nehmen die halbe Höhe ein
+    let gap = (1.25 * width / density.min(1.0)).max(width);
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in region.loops().flatten().map(|p| turned(p, -angle)) {
+        for k in 0..2 {
+            min[k] = min[k].min(p[k]);
+            max[k] = max[k].max(p[k]);
+        }
+    }
+    if min[0] > max[0] {
+        return Vec::new();
+    }
+    // Gerade, dann Übergang, beides so hoch wie der Abstand. Danach dasselbe quer
+    let at = (z / gap).rem_euclid(4.0);
+    let (turned_yet, at) = (at >= 2.0, at % 2.0);
+    let change = (at - 1.0).max(0.0);
+    let upright = turned_yet != (change > 0.5);
+    let high = change.min(1.0 - change) * gap;
+    let (along, across) = if upright { (1, 0) } else { (0, 1) };
+    let cell = |v: f64| (v / gap).floor() as i64;
+    let first = cell(min[along]) - 1;
+    let columns = first..=cell(max[along]) + 1;
+    let paths: Vec<Line> = (cell(min[across]) - 1..=cell(max[across]) + 1)
+        .map(|row| {
+            let mut line = Vec::new();
+            for c in columns.clone() {
+                // Nachbarn zacken gegeneinander, ihre Flanken liegen in einer Linie
+                let side = if (row + c).rem_euclid(2) == 0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let v = (row as f64 + 0.5) * gap + side * high;
+                for u in [c, c + 1] {
+                    let u = (u as f64 + 0.5) * gap;
+                    line.push(turned(if upright { [v, u] } else { [u, v] }, angle));
+                }
+            }
+            if high < 1e-9 {
+                line = vec![line[0], line[line.len() - 1]];
+            }
+            line
+        })
+        .collect();
+    region.clip_lines(&paths)
+}

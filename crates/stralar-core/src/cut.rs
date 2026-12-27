@@ -25,21 +25,6 @@ pub struct Cut {
 /// Offene Stellen im Netz bis zu dieser Breite werden geschlossen.
 const GAP: f64 = 0.2;
 
-/// Oberkante und Höhe jeder Schicht.
-pub fn heights(top: f64, first: f64, height: f64) -> Vec<(f64, f64)> {
-    if first <= 0.0 || height <= 0.0 || top <= 0.0 || top.is_nan() {
-        return Vec::new();
-    }
-    // Eine angefangene letzte Schicht zählt ab der halben Höhe
-    let more = ((top - first) / height + 0.5 - 1e-6).floor().max(0.0) as usize;
-    (0..=more)
-        .map(|i| {
-            let h = if i == 0 { first } else { height };
-            (first + i as f64 * height, h)
-        })
-        .collect()
-}
-
 /// `None`, wenn `stop` abbricht.
 pub fn cut(
     triangles: &[Triangle],
@@ -223,6 +208,7 @@ fn close(mut loose: Vec<Vec<Spot>>) -> Vec<Vec<Spot>> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::heights;
 
     pub fn cuboid(a: [f32; 3], b: [f32; 3]) -> Vec<Triangle> {
         let p = |i: usize| -> Point {

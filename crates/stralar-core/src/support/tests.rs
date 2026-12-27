@@ -1,6 +1,7 @@
 use super::*;
 use crate::cut::tests::cuboid;
-use crate::cut::{Sample, cut, heights};
+use crate::cut::{Sample, cut};
+use crate::heights;
 use crate::region::square;
 
 const STAY: &(dyn Fn() -> bool + Sync) = &|| false;
@@ -126,6 +127,23 @@ fn it_stands_on_the_part_only_if_allowed() {
         s.plate_only = true;
         assert!(run(&cuts, &s).iter().all(|l| l.area.is_empty()), "{kind:?}");
     }
+}
+
+#[test]
+fn a_hole_in_the_part_lets_only_its_own_column_through() {
+    let mut t = cuboid([-15.0, -15.0, 0.0], [8.0, 55.0, 2.0]);
+    t.extend(cuboid([14.0, -15.0, 0.0], [55.0, 55.0, 2.0]));
+    t.extend(cuboid([0.0, 0.0, 2.0], [6.0, 40.0, 12.0]));
+    t.extend(cuboid([0.0, 0.0, 12.0], [25.0, 40.0, 14.0]));
+    let s = Support {
+        kind: Kind::Column,
+        plate_only: true,
+        ..Support::default()
+    };
+    let l = run(&slices(&t, 14.0), &s);
+    // Der Spalt ist 6 mm breit, zu beiden Seiten bleibt Abstand
+    let (a, b) = l[30].area.bounds().unwrap();
+    assert!(b[0] - a[0] < 6.5, "{a:?} {b:?}");
 }
 
 #[test]

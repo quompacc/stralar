@@ -7,7 +7,6 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use stralar_data::Place::Process;
 use stralar_gcode::{Limits, Machine, Problem, Program, check, read, rewrite_progress, time};
 use stralar_mesh::{Triangle, write_stl};
 
@@ -136,12 +135,7 @@ pub fn slice(engine: Option<&Path>, job: &Job, cancel: &Cancel) -> Result<Sliced
     }
     // Der alte Kern schreibt für einen Wechsel nur `T1`, ohne Schneiden und Spülen
     if tool_order(job.model_slot, &job.settings, job.slots.len()).len() > 1 {
-        return match missing(job) {
-            Some(what) => Err(Error::Obstacle(format!(
-                "Mit mehreren Materialien geht „{what}“ noch nicht"
-            ))),
-            None => slice_own(job, cancel),
-        };
+        return slice_own(job, cancel);
     }
     let engine = engine.ok_or(Error::NoEngine)?;
     let dir = Workdir::new()?;
@@ -185,35 +179,6 @@ pub fn slice(engine: Option<&Path>, job: &Job, cancel: &Cancel) -> Result<Sliced
     let raw = std::fs::read_to_string(dir.0.join("druck.gcode"))?;
     let order = tool_order(job.model_slot, &job.settings, job.slots.len());
     Ok(finish(job, &raw, &order))
-}
-
-/// Eine eingeschaltete Einstellung, die der neue Kern noch nicht beherrscht.
-fn missing(job: &Job) -> Option<&'static str> {
-    let s = &job.settings;
-    let text = |key: &str| s.get(Process, key).as_str().unwrap_or("");
-    let pattern = text("sparseInfillPattern");
-    [
-        (
-            s.is_on(Process, "adaptiveLayerHeight"),
-            "Adaptive Schichthöhe",
-        ),
-        (text("ironingType") != "no_ironing", "Glätten"),
-        (text("fuzzySkin") != "none", "Raue Oberfläche"),
-        (
-            s.is_on(Process, "enableCircleCompensation"),
-            "Runde Löcher ausgleichen",
-        ),
-        (s.is_on(Process, "onlyOneWallTop"), "Oben nur eine Wand"),
-        (
-            s.is_on(Process, "infillCombination"),
-            "Schichten zusammenfassen",
-        ),
-        (pattern == "locked-zag", "Locked-zag"),
-        (pattern == "crosshatch", "Crosshatch"),
-        (s.is_on(Process, "spiralMode"), "Vase"),
-    ]
-    .into_iter()
-    .find_map(|(on, name)| on.then_some(name))
 }
 
 /// Rechnet die Zeit aus, trägt den Fortschritt ein und prüft das Ergebnis. `tools` sagt,

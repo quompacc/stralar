@@ -93,6 +93,7 @@ fn job(mut part: Part, generator: &str) -> Job {
     settings.set(Process, "wallGenerator", json!(generator));
     settings.set(Process, "minimumSparseInfillArea", json!(0));
     settings.set(Process, "elefantFootCompensation", json!(0));
+    settings.set(Process, "onlyOneWallTop", json!(false));
     Job {
         printer,
         plate: Plate::Textured,
@@ -189,6 +190,7 @@ fn run(job: &Job, triangles: &[Triangle], sample: Sample) -> (Vec<LayerPlan>, f6
     let p = Params {
         // Der alte Kern verbindet Linien erst später, beim Schreiben des G-Codes
         link: 0.0,
+        under_ceiling: 0.8,
         ..job.params()
     };
     let start = Instant::now();
@@ -241,7 +243,10 @@ fn the_new_core_matches_the_old_one() {
                     old_loops(o, "perimeters").iter().map(|l| ring(l)).sum(),
                     w.walls.iter().map(|w| w.length()).sum(),
                 ],
-                [old_lines(o, &["sparseInfill"]), new_lines([&w.sparse])],
+                [
+                    old_lines(o, &["sparseInfill"]),
+                    new_lines(w.sparse.iter().map(|f| &f.lines)),
+                ],
                 [
                     old_lines(o, &["solidInfill", "bridge"]),
                     new_lines(w.solid.iter().chain(&w.top).chain([&w.bridge])),

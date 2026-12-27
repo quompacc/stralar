@@ -1,6 +1,6 @@
 //! Findet, was Halt braucht.
 
-use super::{Support, gap_layers};
+use super::{Support, under};
 use crate::cut::Cut;
 use crate::infill::{Fill, fill, turned};
 use crate::params::Pattern;
@@ -21,17 +21,22 @@ pub fn contacts(
     width: f64,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<Region>> {
-    let gap = gap_layers(s, cuts);
     let found = crate::parallel(cuts.len(), stop, |t| {
-        if t <= gap {
+        if under(s, cuts, t).is_none() {
             return Region::default(); // darunter ist kein Platz
         }
         let r = overhang(outlines, cuts, t, s, width);
         r.grown(s.grow)
     })?;
     let mut out = vec![Region::default(); cuts.len()];
-    for (t, r) in found.into_iter().enumerate().skip(gap + 1) {
-        out[t - 1 - gap] = r;
+    for (t, r) in found.into_iter().enumerate() {
+        if let Some(k) = under(s, cuts, t).filter(|_| !r.is_empty()) {
+            out[k] = if out[k].is_empty() {
+                r
+            } else {
+                out[k].plus(&r)
+            };
+        }
     }
     Some(out)
 }

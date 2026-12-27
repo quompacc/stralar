@@ -1,6 +1,6 @@
 //! Misst an jeder Stelle einer Wand, wie viel von der Bahn in der Luft liegt.
 
-use crate::order::{Bead, mix};
+use crate::bead::{Bead, mix};
 use crate::region::{Region, Spot};
 use crate::thin::far;
 use crate::travel::Zone;

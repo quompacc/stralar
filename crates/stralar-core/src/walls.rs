@@ -109,6 +109,49 @@ pub fn fixed(region: &Region, shell: &Shell) -> Walls {
     }
 }
 
+/// Schmalere freie Stellen behalten alle Wände, in Bahnbreiten.
+const OPEN: f64 = 3.0;
+
+/// Wo über `region` nichts mehr kommt, steht nur die Außenwand. Der Rest dahinter gehört
+/// der Oberseite. `make` baut Wände, `above` ist die nächste Schicht.
+pub fn one_on_top(
+    region: &Region,
+    above: Option<&Region>,
+    shell: &Shell,
+    make: impl Fn(&Region, &Shell) -> Walls,
+) -> Walls {
+    let outer = Shell {
+        count: shell.count.min(1),
+        overlap: 0.0,
+        ..*shell
+    };
+    let mut out = make(region, &outer);
+    let open = match above {
+        Some(a) => out.inside.minus(a),
+        None => out.inside.clone(),
+    };
+    let open = open.without_narrow(OPEN * shell.inner).within(&open);
+    if shell.count < 2 || open.is_empty() {
+        return make(region, shell);
+    }
+    let rest = Shell {
+        count: shell.count - 1,
+        outer: shell.inner,
+        ..*shell
+    };
+    let rest = make(&out.inside.minus(&open), &rest);
+    out.walls.extend(rest.walls.into_iter().map(|w| Wall {
+        index: w.index + 1,
+        ..w
+    }));
+    // Auch hier reicht die Füllung ein Stück in die Wände
+    let open = open.grown(shell.overlap);
+    out.inside = rest
+        .inside
+        .plus(&open.within(&out.inside.grown(shell.overlap)));
+    out
+}
+
 /// Stellen im Wandband, die keine Wand fester Breite erreicht.
 pub fn thin_gaps(region: &Region, count: usize, width: f64, keep_all: bool) -> Region {
     if region.is_empty() || count == 0 {

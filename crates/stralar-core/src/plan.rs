@@ -2,13 +2,17 @@ use crate::adaptive::adaptive;
 use crate::adhesion::{on_raft, surround};
 use crate::cut::Cut;
 use crate::infill::{Fill, Line, fill};
+use crate::iron::iron;
 use crate::order::Kind;
 use crate::params::{Params, Pattern};
 use crate::region::Region;
+use crate::round::wider_holes;
+use crate::sparse::{Filling, combine, sparse};
 use crate::strips::strips;
 use crate::support::{SupportLayer, support};
-use crate::surfaces::surfaces;
-use crate::walls::{Shell, Wall, Walls, fixed, thin_gaps};
+use crate::surfaces::{Surfaces, surfaces};
+use crate::vase::mark;
+use crate::walls::{Shell, Wall, Walls, fixed, one_on_top, thin_gaps};
 
 /// Alle Bahnen einer Schicht, noch ohne Reihenfolge und Tempo.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -17,7 +21,9 @@ pub struct LayerPlan {
     pub height: f64,
     pub outline: Region,
     pub walls: Vec<Wall>,
-    pub sparse: Vec<Line>,
+    /// Die Wand steigt ohne Absatz, siehe [`crate::vase`].
+    pub spiral: bool,
+    pub sparse: Vec<Filling>,
     /// Boden und volle Schichten innen. Je Fläche eine Liste, deren Reihenfolge zählt.
     pub solid: Vec<Vec<Line>>,
     /// Schmale volle Stücke, längs gefüllt.
@@ -26,6 +32,8 @@ pub struct LayerPlan {
     pub top_strips: Vec<Wall>,
     /// Oberseite, je Fläche eine Liste.
     pub top: Vec<Vec<Line>>,
+    /// Wege zum Glätten, je Fläche eine Liste.
+    pub ironed: Vec<Vec<Line>>,
     /// Was oben sichtbar bleibt.
     pub visible: Region,
     pub bridge: Vec<Line>,
@@ -40,7 +48,13 @@ pub struct LayerPlan {
 /// `None`, wenn `stop` abbricht.
 pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Option<Vec<LayerPlan>> {
     let outlines = crate::parallel(cuts.len(), stop, |i| {
-        let r = cuts[i].region.sized(p.outline, p.holes);
+        let mut r = cuts[i].region.sized(p.outline, p.holes);
+        if p.vase {
+            r = r.without_holes();
+        }
+        if p.round_holes != 0.0 {
+            r = wider_holes(&r, p.round_holes);
+        }
         if p.resolution > 0.0 {
             r.simple(p.resolution)
         } else {
@@ -54,9 +68,28 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             fixed(outline, shell)
         }
     };
-    let shells = crate::parallel(cuts.len(), stop, |i| make(&outlines[i], &p.shell(1)))?;
+    let make = |i: usize, outline: &Region, shell: &Shell| -> Walls {
+        if p.one_wall_on_top {
+            one_on_top(outline, outlines.get(i + 1), shell, make)
+        } else {
+            make(outline, shell)
+        }
+    };
+    let shells = crate::parallel(cuts.len(), stop, |i| make(i, &outlines[i], &p.shell(1)))?;
     let (rings, inside): (Vec<_>, Vec<_>) = shells.into_iter().map(|w| (w.walls, w.inside)).unzip();
-    let kinds = surfaces(&outlines, &inside, p, stop)?;
+    let heights: Vec<f64> = cuts.iter().map(|c| c.height).collect();
+    let mut kinds = surfaces(&outlines, &inside, &heights, p, stop)?;
+    if p.vase {
+        // Über dem Boden steht nur die Wand
+        for s in kinds.iter_mut().skip(p.bottom_layers.max(1)) {
+            *s = Surfaces::default();
+        }
+    }
+    let thick = if p.combine > 0.0 {
+        combine(&mut kinds, cuts, p)
+    } else {
+        Vec::new()
+    };
     let below = match &p.support {
         Some(s) => {
             let widths = [1, p.adhesion.raft].map(|l| p.width(Kind::Support, l));
@@ -81,26 +114,12 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             // Erst jetzt, nach der Aufteilung: Mit dem Einzug und den breiteren Wänden
             // der ersten Schicht sähe die zweite rundum wie ein Überhang aus
             outline = outline.grown(-p.elephant_foot);
-            let real = make(&outline, &p.shell(0));
+            let real = make(i, &outline, &p.shell(0));
             walls = real.walls;
             for r in s.parts_mut() {
                 *r = r.within(&real.inside);
             }
         }
-        let angle = if p.pattern == Pattern::Honeycomb {
-            p.angle.rem_euclid(180.0)
-        } else {
-            p.angle_in(p.angle, i)
-        };
-        let sparse = Fill {
-            pattern: p.pattern,
-            width: width(Kind::Sparse),
-            density: p.density,
-            angle,
-            shift: i as f64 * p.shift * p.sparse_width,
-            z: cuts[i].z,
-            link: p.link,
-        };
         let straight = p.angle_in(p.solid_angle, i);
         let full = |r: &Region, pattern: Pattern, kind: Kind| -> Vec<Vec<Line>> {
             let link = p.link;
@@ -140,7 +159,7 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
         // Sichtbares behält sein Muster, solange es als Fläche zu erkennen ist
         let least = p.narrow.min(3.0 * width(Kind::Top));
         let (top, top_strips) = strips(&s.top, least, width(Kind::Top));
-        let gaps = if p.adaptive_walls {
+        let gaps = if p.adaptive_walls || p.vase {
             Region::default()
         } else {
             thin_gaps(&outline, p.walls, p.line_width, p.thin_walls)
@@ -154,11 +173,15 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
                 p.angle_in(p.angle, i.saturating_sub(1)) + 45.0,
             )
         };
+        let ironed = p.iron.as_ref().map_or(Vec::new(), |how| {
+            iron(&s, &outline, outlines.get(i + 1), how, straight)
+        });
         LayerPlan {
             z: cuts[i].z,
             height: cuts[i].height,
             walls,
-            sparse: fill(&s.sparse, &sparse),
+            sparse: sparse(&kinds, thick.get(i), cuts, p, [i, layer]),
+            ironed,
             solid,
             strips: narrow,
             top: full(&top, p.top_pattern, Kind::Top),
@@ -172,6 +195,10 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             ..LayerPlan::default()
         }
     })?;
+    let mut plans = plans;
+    if p.vase {
+        mark(&mut plans, p.bottom_layers);
+    }
     let mut plans = on_raft(plans, p);
     surround(&mut plans, p);
     Some(plans)
@@ -227,7 +254,8 @@ fn main_axis(region: &Region) -> f64 {
 mod tests {
     use super::*;
     use crate::cut::tests::cuboid;
-    use crate::cut::{Sample, cut, heights};
+    use crate::cut::{Sample, cut};
+    use crate::heights;
     use crate::region::square;
 
     fn cuts() -> Vec<Cut> {

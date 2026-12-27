@@ -1,5 +1,6 @@
 //! Schreibt Bewegungen als G-Code. Filament wird immer als Einzelmenge angegeben (M83).
 
+use crate::arcs::Piece;
 use crate::read::Kind;
 use std::fmt::Write;
 
@@ -47,7 +48,22 @@ impl Writer {
         };
     }
 
+    pub fn piece(&mut self, p: &Piece) {
+        match p {
+            Piece::Line(a) => self.act(a),
+            Piece::Arc {
+                act,
+                centre,
+                clockwise,
+            } => self.write(act, Some((*centre, *clockwise))),
+        }
+    }
+
     pub fn act(&mut self, a: &Act) {
+        self.write(a, None);
+    }
+
+    fn write(&mut self, a: &Act, arc: Option<([f64; 2], bool)>) {
         let fan = (a.fan.clamp(0.0, 1.0) * 255.0).round() as u8;
         if self.fan != Some(fan) {
             self.fan = Some(fan);
@@ -65,10 +81,22 @@ impl Writer {
         let to = a.to.map(|v| (v * 1000.0).round() / 1000.0);
         let e = ((a.e + self.owed) * 1e5).round() / 1e5;
         self.owed += a.e - e;
-        let mut line = String::from("G1");
+        let mut line = String::from(match arc {
+            None => "G1",
+            Some((_, true)) => "G2",
+            Some((_, false)) => "G3",
+        });
         for (i, letter) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if self.at.is_none_or(|at| at[i] != to[i]) {
                 let _ = write!(line, " {letter}{}", short(to[i], 3));
+            }
+        }
+        if let Some((centre, _)) = arc {
+            for (i, letter) in ['I', 'J'].into_iter().enumerate() {
+                let v = short(centre[i], 3);
+                if v != "0" {
+                    let _ = write!(line, " {letter}{v}");
+                }
             }
         }
         if e != 0.0 {

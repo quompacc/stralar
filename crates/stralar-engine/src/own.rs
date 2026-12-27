@@ -8,8 +8,9 @@ use crate::job::tool_order;
 use crate::params::packed;
 use crate::run::{Cancel, Error, Sliced, finish, machine};
 use crate::values::{Extent, values, variant};
-use stralar_core::{Halt, Sample, cut, heights, order, plan};
-use stralar_gcode::{Kind, Values, Writer, fill_in, seconds};
+use stralar_core::{Halt, Sample, cut, fine_heights, heights, order, plan, vase_fits};
+use stralar_data::Place::Process;
+use stralar_gcode::{Kind, Values, Writer, arcs, fill_in, seconds};
 use stralar_mesh::Triangle;
 
 /// Tempo der Fahrt zum ersten Punkt in mm/s.
@@ -46,8 +47,18 @@ fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
     let triangles: Vec<Triangle> = job.parts.iter().flat_map(|p| p.placed()).collect();
     let p = packed(job.params(), f64::from(job.printer.nozzle_diameter));
     let top = triangles.iter().flatten().map(|p| p[2]).fold(0.0, f32::max);
-    let heights = heights(f64::from(top), p.first_layer_height, p.layer_height);
+    let (top, first, height) = (f64::from(top), p.first_layer_height, p.layer_height);
+    let heights = if job.settings.is_on(Process, "adaptiveLayerHeight") {
+        fine_heights(&triangles, top, first, height)
+    } else {
+        heights(top, first, height)
+    };
     let cuts = cut(&triangles, &heights, Sample::Middle, &stop).ok_or(Error::Cancelled)?;
+    if p.vase && !vase_fits(cuts.iter().map(|c| &c.region)) {
+        return Err(Error::Obstacle(
+            "Vase geht nur mit einem Teil, das überall aus einem Stück ist".into(),
+        ));
+    }
     let plans = plan(&cuts, &p, &stop).ok_or(Error::Cancelled)?;
     let steps = order(&plans, &p, &stop).map_err(|h| match h {
         Halt::Cancelled => Error::Cancelled,
@@ -131,6 +142,8 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
     let first = f.nozzle_temperature_initial_layer;
     let count = layers.len();
     let speed = job.printer.motion.speed_xy.min(ARRIVAL) * 60.0;
+    let bend = job.settings.is_on(Process, "enableArcFitting");
+    let tolerance = job.settings.number(Process, "arcFittingTolerance");
     let mut w = Writer::default();
     w.raw(&format!(
         "; HEADER_BLOCK_START\n; Stralar Studio {}\n; Printer preset: {}\n; Filament preset: {}\n; Process preset: {}\n; total layer number: {count}\n; max_z_height: {:.2}\n; HEADER_BLOCK_END\n; EXECUTABLE_BLOCK_START",
@@ -191,8 +204,14 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
                     side_fan(&mut w, job, tool);
                 }
             }
-            for a in &s.acts {
-                w.act(a);
+            if bend {
+                for piece in arcs(s.from, &s.acts, tolerance) {
+                    w.piece(&piece);
+                }
+            } else {
+                for a in &s.acts {
+                    w.act(a);
+                }
             }
         }
     }

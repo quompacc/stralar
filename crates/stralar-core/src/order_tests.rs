@@ -1,7 +1,7 @@
 use super::*;
 use crate::cut::tests::cuboid;
-use crate::seam::{Seam, SeamAt};
-use crate::{Adhesion, Support, Tools, Tower, plan};
+use crate::seam::{Scarf, Seam, SeamAt};
+use crate::{Adhesion, Iron, IronAt, Pattern, Support, Tools, Tower, Zone, Zones, plan};
 use crate::{Sample, cut, heights};
 
 fn run(p: &Params) -> (Vec<LayerPlan>, Vec<Vec<Step>>) {
@@ -45,15 +45,13 @@ fn nothing_is_lost_and_everything_connects() {
         for (l, steps) in plans.iter().zip(&steps) {
             let line = |l: &Line| l.windows(2).map(|w| far(w[0], w[1])).sum::<f64>();
             let s = &l.support;
-            let lines = [
-                &l.gaps,
-                &l.sparse,
-                &l.bridge,
-                &l.inner,
-                &s.lines,
-                &s.dense_lines,
-            ];
-            let lines = lines.into_iter().chain(l.solid.iter().chain(&l.top));
+            let lines = [&l.gaps, &l.bridge, &l.inner, &s.lines, &s.dense_lines];
+            let lines = lines.into_iter().chain(
+                l.sparse
+                    .iter()
+                    .map(|f| &f.lines)
+                    .chain(l.solid.iter().chain(&l.top)),
+            );
             let rings = [
                 &l.walls,
                 &l.strips,
@@ -271,4 +269,145 @@ fn a_tight_interface_carries_like_a_bed() {
     assert!(line(&tight[25].bridge) < 0.2 * line(&loose[25].bridge));
     let air = |s: &Step| s.path.beads.iter().filter(|b| b.over == 5).count();
     assert!(steps[25].iter().map(air).sum::<usize>() < 4);
+}
+
+/// Bedeckte Fläche mal Fluss, je Art.
+fn made(steps: &[Step], kind: Kind) -> f64 {
+    let paths = steps.iter().map(|s| &s.path).filter(|p| p.kind == kind);
+    paths
+        .flat_map(|p| p.beads.windows(2))
+        .map(|w| far(w[0].at, w[1].at) * w[0].width * w[0].flow)
+        .sum()
+}
+
+#[test]
+fn a_free_top_gets_one_wall_and_stays_full() {
+    // Oben auf der großen Platte ein kleiner Klotz
+    let mut t = cuboid([0.0, 0.0, 0.0], [40.0, 20.0, 2.0]);
+    t.extend(cuboid([10.0, 5.0, 2.0], [20.0, 15.0, 4.0]));
+    let cuts = cut(&t, &heights(4.0, 0.2, 0.2), Sample::Middle, &|| false).unwrap();
+    let count = |one: bool| {
+        let p = Params {
+            walls: 3,
+            one_wall_on_top: one,
+            overlap: 0.0,
+            ..Params::default()
+        };
+        let plans = plan(&cuts, &p, &|| false).unwrap();
+        let steps = order(&plans, &p, &|| false).unwrap();
+        // In der obersten Schicht der Platte und eine darunter
+        [9, 8].map(|i| {
+            let s = &steps[i];
+            let full: f64 = [
+                Kind::OuterWall,
+                Kind::InnerWall,
+                Kind::Solid,
+                Kind::Top,
+                Kind::InnerBridge,
+            ]
+            .iter()
+            .map(|k| made(s, *k))
+            .sum();
+            (made(s, Kind::InnerWall), full)
+        })
+    };
+    let (many, one) = (count(false), count(true));
+    // Unter dem Klotz stehen die Wände weiter, am Rand der Platte nicht
+    assert!(
+        one[0].0 > 10.0 && one[0].0 < 0.45 * many[0].0,
+        "{one:?} {many:?}"
+    );
+    assert_eq!(one[1].0, many[1].0);
+    assert!(
+        (one[0].1 / many[0].1 - 1.0).abs() < 0.02,
+        "{one:?} {many:?}"
+    );
+}
+
+#[test]
+fn ironing_comes_last_and_only_where_asked() {
+    let p = |at| Params {
+        iron: Some(Iron {
+            at,
+            flow: 0.1,
+            inset: 0.2,
+            spacing: 0.15,
+        }),
+        ..Params::default()
+    };
+    let layers = |at| -> Vec<usize> {
+        let (_, steps) = run(&p(at));
+        let has = |l: &Vec<Step>| l.iter().any(|s| s.path.kind == Kind::Ironing);
+        let last = steps[39].last().unwrap();
+        assert_eq!(last.path.kind, Kind::Ironing);
+        assert!((made(&steps[39], Kind::Ironing) / made(&steps[39], Kind::Top) - 0.1).abs() < 0.02);
+        (0..steps.len()).filter(|i| has(&steps[*i])).collect()
+    };
+    assert_eq!(layers(IronAt::Top), [39]);
+    assert_eq!(layers(IronAt::Highest), [39]);
+    let solid = layers(IronAt::Solid);
+    assert!(solid.contains(&0) && !solid.contains(&10) && solid.contains(&36));
+}
+
+#[test]
+fn combined_infill_uses_the_same_material_in_half_the_passes() {
+    let sum = |combine: f64| {
+        let (_, steps) = run(&Params {
+            combine,
+            ..Params::default()
+        });
+        let part = |i: &usize| made(&steps[*i], Kind::Sparse);
+        let all: f64 = (5..23).map(|i| part(&i)).sum();
+        (all, (5..23).filter(|i| part(i) > 1.0).count())
+    };
+    let (each, both) = (sum(0.0), sum(0.4));
+    assert!((both.0 / each.0 - 1.0).abs() < 0.03, "{each:?} {both:?}");
+    assert_eq!((each.1, both.1), (18, 9));
+}
+
+#[test]
+fn zones_put_the_dense_pattern_outside() {
+    let zone = |density| Zone {
+        pattern: Pattern::Lines,
+        density,
+        width: 0.4,
+    };
+    let (_, steps) = run(&Params {
+        zones: Some(Zones {
+            depth: 1.5,
+            lock: 0.5,
+            skin: zone(0.5),
+            core: zone(0.1),
+        }),
+        link: 0.0,
+        ..Params::default()
+    });
+    // Mitten in einem Klotz: 6,7 × 18,7 mm Füllung, davon innen 3,7 × 15,7
+    let (all, core) = (6.7 * 18.7, 3.7 * 15.7);
+    let want = 2.0 * (0.5 * (all - core) + 0.1 * 4.7 * 16.7);
+    let have = made(&steps[12], Kind::Sparse);
+    assert!((have / want - 1.0).abs() < 0.12, "{have} {want}");
+}
+
+#[test]
+fn thin_layers_keep_supports_apart_and_covers_thick() {
+    let mut t = cuboid([0.0, 0.0, 0.0], [8.0, 20.0, 5.0]);
+    t.extend(cuboid([0.0, 0.0, 5.0], [30.0, 20.0, 8.0]));
+    let mut layers = vec![(0.2, 0.2)];
+    while layers.last().unwrap().0 < 7.99 {
+        let z: f64 = layers.last().unwrap().0;
+        let h = if (3.0..7.9).contains(&z) { 0.1 } else { 0.2 };
+        layers.push((((z + h) * 1000.0).round() / 1000.0, h));
+    }
+    let cuts = cut(&t, &layers, Sample::Middle, &|| false).unwrap();
+    let plans = plan(&cuts, &everything(), &|| false).unwrap();
+    let top = plans.iter().rev().find(|l| !l.support.dense.is_empty());
+    assert!((top.unwrap().z - 4.8).abs() < 1e-6, "{}", top.unwrap().z);
+    // Vier Schichten zu 0,2 mm sind verlangt, also acht dünne
+    let full = plans
+        .iter()
+        .rev()
+        .take_while(|l| l.sparse.is_empty())
+        .count();
+    assert!((7..=9).contains(&full), "{full}");
 }

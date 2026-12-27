@@ -6,15 +6,21 @@
 
 mod adaptive;
 mod adhesion;
+mod bead;
 mod cut;
+mod fuzzy;
+mod heights;
 mod infill;
+mod iron;
 mod order;
 mod overhang;
 mod params;
 mod plan;
 mod region;
+mod round;
 mod rows;
 mod seam;
+mod sparse;
 mod strips;
 mod support;
 mod surfaces;
@@ -22,22 +28,29 @@ mod thin;
 mod tools;
 mod tower;
 mod travel;
+mod vase;
 mod walls;
 mod waves;
 
 pub use adaptive::adaptive;
 pub use adhesion::{Adhesion, Brim};
-pub use cut::{Cut, Sample, cut, heights};
+pub use bead::Bead;
+pub use cut::{Cut, Sample, cut};
+pub use fuzzy::Fuzzy;
+pub use heights::{fine_heights, heights};
 pub use infill::{Fill, Line, fill};
-pub use order::{Bead, Halt, Kind, Path, Step, order};
+pub use iron::{Iron, IronAt};
+pub use order::{Halt, Kind, Path, Step, order};
 pub use params::{Params, Pattern};
 pub use plan::{LayerPlan, plan};
 pub use region::{Region, Spot};
 pub use seam::{Scarf, Seam, SeamAt};
+pub use sparse::{Filling, Zone, Zones};
 pub use support::{Kind as SupportKind, Support, SupportLayer, support};
 pub use surfaces::{Surfaces, surfaces};
 pub use tools::Tools;
 pub use tower::Tower;
+pub use vase::vase_fits;
 pub use walls::{Shell, Wall, Walls, fixed, thin_gaps};
 
 /// Rechnet `f` für alle Zahlen unter `n` auf allen Prozessorkernen. Die

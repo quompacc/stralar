@@ -29,6 +29,17 @@ impl Surfaces {
         ]
     }
 
+    /// Was ganz gefüllt wird, also alles außer `sparse`.
+    pub(crate) fn full(&self) -> [&Region; 5] {
+        [
+            &self.top,
+            &self.bottom,
+            &self.solid,
+            &self.bridge,
+            &self.inner,
+        ]
+    }
+
     pub(crate) fn parts_mut(&mut self) -> [&mut Region; 6] {
         [
             &mut self.top,
@@ -50,10 +61,26 @@ const BRIDGE: f64 = 3.0;
 /// machte das Rauschen der Umrisse aus einer senkrechten Wand lauter Böden und Decken.
 const STEP: f64 = 0.05;
 
-/// `outlines` sind die Umrisse der Schichten, `inside` ihr Inneres ohne Wände.
+/// `count` Schichten ab `from`, und weitere, bis sie so dick sind wie `count` normale. An
+/// Schrägen können sie dünner sein.
+fn reach(from: impl Iterator<Item = usize>, heights: &[f64], count: usize, height: f64) -> usize {
+    let (mut n, mut thick) = (0, 0.0);
+    for i in from {
+        if n >= count && thick >= count as f64 * height - 1e-6 {
+            break;
+        }
+        n += 1;
+        thick += heights[i];
+    }
+    n
+}
+
+/// `outlines` sind die Umrisse der Schichten, `inside` ihr Inneres ohne Wände, `heights`
+/// ihre Höhen.
 pub fn surfaces(
     outlines: &[Region],
     inside: &[Region],
+    heights: &[f64],
     p: &Params,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<Surfaces>> {
@@ -72,14 +99,9 @@ pub fn surfaces(
     let above = crate::parallel(n, stop, |i| free(i, Some(i + 1)))?;
     let mut all = crate::parallel(n, stop, |i| {
         let mine = &inside[i];
-        let low = (i + 1).saturating_sub(p.bottom_layers);
-        let high = (i + p.top_layers).min(n);
-        let shell = Region::all(
-            below[low..=i]
-                .iter()
-                .take(p.bottom_layers)
-                .chain(&above[i..high]),
-        );
+        let down = reach((0..=i).rev(), heights, p.bottom_layers, p.layer_height);
+        let up = reach(i..n, heights, p.top_layers, p.layer_height);
+        let shell = Region::all(below[i + 1 - down..=i].iter().chain(&above[i..i + up]));
         let shell = shell.within(mine);
         let rest = mine.minus(&shell);
         let step = if p.top_layers + p.bottom_layers > 0 {
@@ -198,7 +220,14 @@ mod tests {
     }
 
     fn run(outlines: &[Region], p: &Params) -> Vec<Surfaces> {
-        surfaces(outlines, &inside(outlines, p), p, &|| false).unwrap()
+        surfaces(
+            outlines,
+            &inside(outlines, p),
+            &vec![0.2; outlines.len()],
+            p,
+            &|| false,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -208,7 +237,7 @@ mod tests {
             |i: usize| square(0.0, 0.0, 20.0).grown(if i.is_multiple_of(2) { 0.0 } else { 0.01 });
         let outlines: Vec<Region> = (0..20).map(make).collect();
         let inside: Vec<Region> = outlines.iter().map(|o| o.grown(-0.8)).collect();
-        let s = surfaces(&outlines, &inside, &p, &|| false).unwrap();
+        let s = surfaces(&outlines, &inside, &[0.2; 20], &p, &|| false).unwrap();
         assert!(s[10].solid.is_empty() && s[10].top.is_empty() && s[10].bottom.is_empty());
     }
 

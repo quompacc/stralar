@@ -3,16 +3,18 @@
 //! Umrandung, Rand, Stützen, dann ein Stück des Teils nach dem anderen. Der Weg geht
 //! immer zum Nächstliegenden, soweit nichts dagegen spricht.
 
+use crate::bead::{Bead, mix, part, scarf};
+use crate::fuzzy::roughen;
 use crate::infill::Line;
 use crate::overhang::Below;
 use crate::params::Params;
 use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
-use crate::seam::{Scarf, nearest, seams, turn};
+use crate::seam::{nearest, seams, turn};
 use crate::thin::far;
-use crate::tools::Tools;
 use crate::tower::{changes, tower};
 use crate::travel::Ways;
+use crate::vase::Turn;
 use crate::walls::Wall;
 
 /// Was eine Bahn druckt.
@@ -29,36 +31,11 @@ pub enum Kind {
     /// Unterste volle Schicht über Füllung.
     InnerBridge,
     Top,
+    /// Glättet die Oberseite mit wenig Material.
+    Ironing,
     Support,
     Interface,
     Tower,
-}
-
-/// Ein Punkt einer Bahn.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bead {
-    pub at: Spot,
-    pub width: f64,
-    /// Höhe der Düse in der Schicht: 0 unten, 1 oben. Sonst immer 1.
-    pub rise: f64,
-    /// Anteil des Materials einer vollen Bahn.
-    pub flow: f64,
-    /// Wie weit das Stück bis zum nächsten Punkt übersteht: 0 gar nicht, 1 bis 4 je ein
-    /// Viertel der Breite mehr, 5 frei in der Luft. Nur bei Wänden gemessen.
-    pub over: u8,
-}
-
-impl Bead {
-    /// Ein Punkt einer ganz normalen Bahn.
-    pub(crate) fn plain(at: Spot, width: f64) -> Self {
-        Self {
-            at,
-            width,
-            rise: 1.0,
-            flow: 1.0,
-            over: 0,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -100,6 +77,9 @@ const ROUNDS: usize = 12;
 struct Sheet<'a> {
     kind: Kind,
     lines: &'a [Line],
+    width: f64,
+    /// Material im Verhältnis zu einer Bahn mit der Höhe der Schicht.
+    flow: f64,
 }
 
 /// Bahnen, die gemeinsam an der Reihe sind: erst die Wände, dann die Linien.
@@ -132,8 +112,8 @@ pub fn order(
     let places = crate::parallel(plans.len(), stop, |i| {
         let l = &plans[i];
         let work = |tool: &usize| {
-            let supports = places(&l.support.area, supports(l, *tool, &p.tools));
-            let own = (*tool == p.tools.model).then(|| parts(l, &seams[i], p));
+            let supports = places(&l.support.area, supports(l, *tool, p, i));
+            let own = (*tool == p.tools.model).then(|| parts(l, &seams[i], p, i));
             let parts = own.map_or(Vec::new(), |g| places(&l.outline, g));
             (*tool, [supports, parts])
         };
@@ -153,6 +133,7 @@ pub fn order(
             layer: i,
             p,
             tool: 0,
+            turn: Turn::of(plans, i),
             out: Vec::new(),
         };
         let slice = tower.get(i).cloned().unwrap_or_default();
@@ -198,6 +179,9 @@ pub fn order(
             if let (Some(below), Kind::OuterWall | Kind::InnerWall) = (&below, path.kind) {
                 below.mark(&mut path.beads);
             }
+            if let Some(f) = p.fuzzy.as_ref().filter(|f| i > 0 && f.wants(path.kind)) {
+                roughen(&mut path.beads, f, [i, out.len()]);
+            }
             out.push(Step {
                 way,
                 open,
@@ -210,47 +194,83 @@ pub fn order(
     .ok_or(Halt::Cancelled)
 }
 
-/// Jede Linie für sich, die Reihenfolge ist frei.
-fn loose(kind: Kind, lines: &[Line]) -> impl Iterator<Item = Sheet<'_>> {
+/// Baut die Linien einer Schicht zusammen.
+struct Lines<'a> {
+    p: &'a Params,
+    layer: usize,
+}
+
+impl Lines<'_> {
+    /// Jede Linie für sich, die Reihenfolge ist frei.
+    fn loose<'b>(
+        &self,
+        kind: Kind,
+        lines: &'b [Line],
+    ) -> impl Iterator<Item = Sheet<'b>> + use<'b> {
+        let width = self.p.width(kind, self.layer);
+        loose(kind, lines, width, 1.0)
+    }
+
+    fn sheets<'b>(
+        &self,
+        kind: Kind,
+        lists: &'b [Vec<Line>],
+        flow: f64,
+    ) -> impl Iterator<Item = Sheet<'b>> + use<'b> {
+        let width = self.p.width(kind, self.layer);
+        lists.iter().map(move |lines| Sheet {
+            kind,
+            lines,
+            width,
+            flow,
+        })
+    }
+}
+
+fn loose(kind: Kind, lines: &[Line], width: f64, flow: f64) -> impl Iterator<Item = Sheet<'_>> {
     lines.iter().map(move |l| Sheet {
         kind,
         lines: std::slice::from_ref(l),
+        width,
+        flow,
     })
 }
 
 /// Was zum Teil gehört, in Druckreihenfolge.
-fn parts<'a>(l: &'a LayerPlan, seams: &[Option<Spot>], p: &Params) -> Vec<Group<'a>> {
-    let sheets =
-        |kind, lists: &'a [Vec<Line>]| lists.iter().map(move |lines| Sheet { kind, lines });
+fn parts<'a>(l: &'a LayerPlan, seams: &[Option<Spot>], p: &Params, layer: usize) -> Vec<Group<'a>> {
+    let make = Lines { p, layer };
     let walls = Group {
         kind: Kind::OuterWall,
         walls: l.walls.iter().zip(seams.iter().copied()).collect(),
-        sheets: loose(Kind::Gap, &l.gaps).collect(),
+        sheets: make.loose(Kind::Gap, &l.gaps).collect(),
     };
-    let fills = |sheets| Group {
-        kind: Kind::Solid,
-        walls: Vec::new(),
+    let group = |kind, strips: &'a [Wall], sheets| Group {
+        kind,
+        walls: strips.iter().map(|w| (w, None)).collect(),
         sheets,
     };
-    let inside = loose(Kind::Sparse, &l.sparse)
-        .chain(loose(Kind::Bridge, &l.bridge))
-        .chain(loose(Kind::InnerBridge, &l.inner))
-        .chain(sheets(Kind::Solid, &l.solid));
-    let mut inside = fills(inside.collect());
-    inside.walls = l.strips.iter().map(|w| (w, None)).collect();
-    let mut top = fills(sheets(Kind::Top, &l.top).collect());
-    top.kind = Kind::Top;
-    top.walls = l.top_strips.iter().map(|w| (w, None)).collect();
+    let sparse = l.sparse.iter();
+    let inside = sparse
+        .flat_map(|f| loose(Kind::Sparse, &f.lines, f.width, f.flow))
+        .chain(make.loose(Kind::Bridge, &l.bridge))
+        .chain(make.loose(Kind::InnerBridge, &l.inner))
+        .chain(make.sheets(Kind::Solid, &l.solid, 1.0));
+    let inside = group(Kind::Solid, &l.strips, inside.collect());
+    let top = make.sheets(Kind::Top, &l.top, 1.0).collect();
+    let top = group(Kind::Top, &l.top_strips, top);
+    let flow = p.iron.as_ref().map_or(0.0, |i| i.flow);
+    let ironed = make.sheets(Kind::Ironing, &l.ironed, flow).collect();
+    let ironed = group(Kind::Ironing, &[], ironed);
     if p.infill_first {
-        vec![inside, walls, top]
+        vec![inside, walls, top, ironed]
     } else {
-        vec![walls, inside, top]
+        vec![walls, inside, top, ironed]
     }
 }
 
 /// Was ein Material an den Stützen druckt.
-fn supports<'a>(l: &'a LayerPlan, tool: usize, t: &Tools) -> Vec<Group<'a>> {
-    let s = &l.support;
+fn supports<'a>(l: &'a LayerPlan, tool: usize, p: &Params, layer: usize) -> Vec<Group<'a>> {
+    let (s, t) = (&l.support, &p.tools);
     [
         (Kind::Support, t.support, &s.walls, &s.lines),
         (
@@ -265,7 +285,7 @@ fn supports<'a>(l: &'a LayerPlan, tool: usize, t: &Tools) -> Vec<Group<'a>> {
     .map(|(kind, _, walls, lines)| Group {
         kind,
         walls: walls.iter().map(|w| (w, None)).collect(),
-        sheets: loose(kind, lines).collect(),
+        sheets: Lines { p, layer }.loose(kind, lines).collect(),
     })
     .collect()
 }
@@ -361,6 +381,8 @@ struct Hand<'a> {
     layer: usize,
     p: &'a Params,
     tool: usize,
+    /// Die Außenwand steigt hier ohne Naht an.
+    turn: Option<Turn<'a>>,
     out: Vec<(usize, Path)>,
 }
 
@@ -440,12 +462,17 @@ impl Hand<'_> {
             }
             return self.lay(kind, beads);
         }
+        let spiral = self.turn.filter(|_| kind == Kind::OuterWall);
+        let near = if spiral.is_some() { *self.at } else { near };
         let (i, t, _, _) = nearest(&w.points, near);
         let first = mix(&beads[i], &beads[(i + 1) % beads.len()], t);
         beads.rotate_left(i + 1);
         beads.insert(0, first);
         beads.push(first);
         beads.dedup_by(|a, b| far(a.at, b.at) < 1e-6);
+        if let Some(turn) = spiral {
+            return self.lay(kind, turn.climb(&beads));
+        }
         let sloped = self.p.seam.scarf.as_ref().filter(|s| {
             let ring: Vec<Spot> = beads[1..].iter().map(|b| b.at).collect();
             self.layer > 0
@@ -475,10 +502,13 @@ impl Hand<'_> {
         }) {
             let [a, b] = ends(&s);
             let back = far(b, *self.at) < far(a, *self.at);
-            let width = self.p.width(s.kind, self.layer);
             for i in 0..s.lines.len() {
                 let l = &s.lines[if back { s.lines.len() - 1 - i } else { i }];
-                let mut beads: Vec<Bead> = l.iter().map(|at| Bead::plain(*at, width)).collect();
+                let bead = |at: &Spot| Bead {
+                    flow: s.flow,
+                    ..Bead::plain(*at, s.width)
+                };
+                let mut beads: Vec<Bead> = l.iter().map(bead).collect();
                 if back {
                     beads.reverse();
                 }
@@ -500,64 +530,6 @@ impl Hand<'_> {
             self.lay(p.kind, p.beads);
         }
     }
-}
-
-pub(crate) fn mix(a: &Bead, b: &Bead, t: f64) -> Bead {
-    let m = |a: f64, b: f64| a + (b - a) * t;
-    Bead {
-        at: [m(a.at[0], b.at[0]), m(a.at[1], b.at[1])],
-        width: m(a.width, b.width),
-        rise: m(a.rise, b.rise),
-        flow: m(a.flow, b.flow),
-        over: a.over,
-    }
-}
-
-/// Das Stück einer Bahn zwischen zwei Längen.
-fn part(beads: &[Bead], from: f64, to: f64) -> Vec<Bead> {
-    let mut out = Vec::new();
-    let mut upto = 0.0;
-    for w in beads.windows(2) {
-        let d = far(w[0].at, w[1].at);
-        let next = upto + d;
-        if next > from && upto < to && d > 0.0 {
-            if out.is_empty() {
-                out.push(mix(&w[0], &w[1], ((from - upto) / d).max(0.0)));
-            }
-            out.push(mix(&w[0], &w[1], ((to - upto) / d).min(1.0)));
-        }
-        upto = next;
-    }
-    out
-}
-
-/// Anfang steigt an, das Ende läuft darüber aus. Zusammen ergibt das überall genau
-/// eine volle Bahn.
-fn scarf(beads: &[Bead], s: &Scarf) -> Vec<Bead> {
-    let length: f64 = beads.windows(2).map(|w| far(w[0].at, w[1].at)).sum();
-    let ramp = s.length.min(0.45 * length);
-    let mut upto = 0.0;
-    let mut last = beads[0].at;
-    let up: Vec<Bead> = part(beads, 0.0, ramp)
-        .into_iter()
-        .map(|b| {
-            upto += far(last, b.at);
-            last = b.at;
-            let high = s.from + (1.0 - s.from) * (upto / ramp).min(1.0);
-            Bead {
-                rise: high,
-                flow: high,
-                ..b
-            }
-        })
-        .collect();
-    let down = up.iter().map(|b| Bead {
-        rise: 1.0,
-        flow: 1.0 - b.flow,
-        ..*b
-    });
-    let flat = part(beads, ramp, length);
-    up.iter().copied().chain(flat).chain(down).collect()
 }
 
 #[cfg(test)]

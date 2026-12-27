@@ -23,6 +23,17 @@ pub fn variant(job: &Job, slot: usize) -> &'static Variant {
         .expect("obstacle() has checked the filament of the parts")
 }
 
+/// So nennt der Hersteller die Druckplatten in seinen Dateien.
+pub fn plate_name(plate: Plate) -> &'static str {
+    match plate {
+        Plate::Textured => "Textured PEI Plate",
+        Plate::Hot => "High Temp Plate",
+        Plate::Engineering => "Engineering Plate",
+        Plate::Cool => "Cool Plate",
+        Plate::Supertack => "Cool Plate SuperTack",
+    }
+}
+
 /// Alle Werte für den Anfang und das Ende eines Drucks, der mit `tool` beginnt. Die Nummer
 /// eines Materials ist sein Platz.
 pub fn values(job: &Job, tool: usize, bed: (f64, f64), extent: &Extent) -> Values {
@@ -44,13 +55,7 @@ pub fn values(job: &Job, tool: usize, bed: (f64, f64), extent: &Extent) -> Value
     let [low, high] = extent.first;
     let percent = |v: Option<f64>| (v.unwrap_or(0.0) * 100.0).round();
     let chamber = f.chamber.unwrap_or(0.0);
-    let plate = match job.plate {
-        Plate::Textured => "Textured PEI Plate",
-        Plate::Hot => "High Temp Plate",
-        Plate::Engineering => "Engineering Plate",
-        Plate::Cool => "Cool Plate",
-        Plate::Supertack => "Cool Plate SuperTack",
-    };
+    let plate = plate_name(job.plate);
     let side_fan = used
         .iter()
         .map(|s| percent(variant(job, *s).side_fan))

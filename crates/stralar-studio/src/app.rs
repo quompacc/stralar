@@ -1,6 +1,6 @@
 //! Fügt Zustand, Oberfläche und Grafik zu einem Bild zusammen.
 
-use crate::camera::{add, dot, sub};
+use crate::camera::{Camera, Side, add, dot, sub};
 use crate::compose::Lettering;
 use crate::font::Weight::{Bold, Regular};
 use crate::gfx::{Bead, Beads, Gfx, Mesh, Scene, Vertex};
@@ -21,6 +21,9 @@ use stralar_engine::Sliced;
 use stralar_gcode::Kind;
 use stralar_mesh::{Coat, Mark, Part, Triangle};
 use stralar_printer::Picture;
+
+/// Breite und Höhe des Vorschaubilds am Drucker.
+const PORTRAIT: u32 = 512;
 
 struct Shown {
     sliced: Arc<Sliced>,
@@ -128,6 +131,14 @@ impl App {
             gfx.set_atlas(&self.ui.fonts.pixels);
             self.ui.fonts.dirty = false;
         }
+        if self.state.device.out.wanted {
+            let order = self.portrait(gfx).and_then(|p| self.state.order(p));
+            match order {
+                Some(order) => self.state.device.send(order, wake.clone()),
+                None => self.state.device.out.stop(),
+            }
+            wake();
+        }
         let (s, a) = (&self.state, self.area);
         let scene = (!s.page.is_flat()).then(|| {
             let t = &self.ui.theme;
@@ -136,6 +147,7 @@ impl App {
                 eye: s.camera.eye(),
                 area: [a.x * scale, a.y * scale, a.w * scale, a.h * scale],
                 bed: [s.printer.bed_size.x, s.printer.bed_size.y],
+                plate: true,
                 parts: Vec::new(),
                 beads: None,
             };
@@ -203,6 +215,9 @@ impl App {
         }
         s.device.follow();
         s.follow_stock();
+        if s.device.out.follow() {
+            s.message = Some("Der Druck beginnt".into());
+        }
         let run = {
             let wake = wake.clone();
             move |s: &mut State| s.start(wake.clone())
@@ -257,6 +272,45 @@ impl App {
             self.keys();
             self.show_brush();
         }
+    }
+
+    /// Bild der Teile für das Display des Druckers.
+    pub(crate) fn portrait(&self, gfx: &mut Gfx) -> Option<Picture> {
+        let s = &self.state;
+        let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for b in s.parts.iter().map(Part::bounds) {
+            min = std::array::from_fn(|i| min[i].min(b.min[i]));
+            max = std::array::from_fn(|i| max[i].max(b.max[i]));
+        }
+        let camera = Camera::fit(Side::Free, min, max, 1.0);
+        let mut scene = Scene {
+            view: camera.matrix(1.0),
+            eye: camera.eye(),
+            area: [0.0, 0.0, PORTRAIT as f32, PORTRAIT as f32],
+            bed: [s.printer.bed_size.x, s.printer.bed_size.y],
+            plate: false,
+            parts: Vec::new(),
+            beads: None,
+        };
+        for (p, mesh) in s.parts.iter().zip(&self.meshes) {
+            let own = color(s.slots[s.slot_of(p)].color);
+            scene.parts.push((mesh, [p.at[0], p.at[1], 0.0], own));
+        }
+        for (i, mesh, shade) in &self.painted {
+            if let Shade::Slot(k) = shade
+                && let Some(slot) = s.slots.get(usize::from(*k))
+            {
+                let at = s.parts[*i].at;
+                scene
+                    .parts
+                    .push((mesh, [at[0], at[1], 0.0], color(slot.color)));
+            }
+        }
+        Some(Picture {
+            width: PORTRAIT,
+            height: PORTRAIT,
+            pixels: gfx.portrait(PORTRAIT, &self.ui.theme, &scene)?,
+        })
     }
 
     /// Bringt neue Teile und Bahnen auf die Grafikkarte.

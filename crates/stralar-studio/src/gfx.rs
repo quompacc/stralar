@@ -63,6 +63,8 @@ pub struct Scene<'a> {
     /// Ausschnitt in echten Bildpunkten.
     pub area: [f32; 4],
     pub bed: [f32; 2],
+    /// Ob die Druckplatte zu sehen ist.
+    pub plate: bool,
     pub parts: Vec<(&'a Mesh, [f32; 3], [f32; 4])>,
     pub beads: Option<(&'a Beads, std::ops::Range<u32>)>,
 }
@@ -364,7 +366,7 @@ impl Gfx {
                 bed_size: [bed[0], bed[1], 0.0, 0.0],
             }),
         );
-        let [r, g, b, _] = theme.background.map(f64::from);
+        let [r, g, b, a] = theme.background.map(f64::from);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -374,7 +376,7 @@ impl Gfx {
                     depth_slice: None,
                     resolve_target: Some(to),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
                         store: wgpu::StoreOp::Discard,
                     },
                 })],
@@ -394,7 +396,7 @@ impl Gfx {
                 let (sw, sh) = (sw.clamp(1.0, w as f32 - x), sh.clamp(1.0, h as f32 - y));
                 pass.set_viewport(x, y, sw, sh, 0.0, 1.0);
                 pass.set_bind_group(0, &self.group, &[]);
-                if s.eye[2] > 0.0 {
+                if s.plate && s.eye[2] > 0.0 {
                     pass.set_pipeline(&self.bed);
                     pass.draw(0..6, 0..1);
                 }
@@ -443,6 +445,73 @@ impl Gfx {
             pass.draw(0..6, 0..quads.len() as u32);
         }
         self.queue.submit([encoder.finish()]);
+    }
+
+    /// Zeichnet eine Szene für sich, vor durchsichtigem Grund: `size` Punkte im Quadrat, je
+    /// Punkt Rot, Grün, Blau und Deckkraft.
+    pub fn portrait(&mut self, size: u32, theme: &Theme, scene: &Scene<'_>) -> Option<Vec<u8>> {
+        let mut theme = *theme;
+        theme.background = [0.0; 4];
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = target.create_view(&Default::default());
+        self.draw(&view, [size; 2], &theme, Some(scene), &[]);
+        // Zeilen müssen auf 256 Byte aufgehen
+        let row = (size * 4).next_multiple_of(256);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * size),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            target.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        let data = buffer.slice(..).get_mapped_range().ok()?;
+        let swapped = matches!(
+            self.format.remove_srgb_suffix(),
+            wgpu::TextureFormat::Bgra8Unorm
+        );
+        let mut out = Vec::with_capacity((size * size * 4) as usize);
+        for line in data.chunks(row as usize) {
+            for p in line[..size as usize * 4].as_chunks::<4>().0 {
+                let [r, g, b, a] = if swapped {
+                    [p[2], p[1], p[0], p[3]]
+                } else {
+                    *p
+                };
+                // Am Rand ist die Farbe schon mit der Deckkraft verrechnet, das macht sie zu dunkel
+                let full = |c: u8| (u32::from(c) * 255 / u32::from(a.max(1))).min(255) as u8;
+                out.extend([full(r), full(g), full(b), a]);
+            }
+        }
+        Some(out)
     }
 }
 

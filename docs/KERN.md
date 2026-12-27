@@ -132,8 +132,9 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 
 ## Verbindung zum Drucker
 
-`stralar-printer` spricht im eigenen Netz mit Druckern von Bambu Lab. Bisher liest es nur: Die einzige
-Nachricht bittet um den Zustand, ein Test wacht darüber. Senden gibt es noch nicht.
+`stralar-printer` spricht im eigenen Netz mit Druckern von Bambu Lab. Es liest
+Zustand und Kamerabild und schickt Drucke. Zwei Nachrichten gehen hinaus: die Bitte um den Zustand und
+der Druckauftrag. Tests wachen darüber.
 
 - Der Drucker weist sich mit einem Zertifikat aus. Der Anfang der Seriennummer darin nennt das Modell.
 - Beim ersten Verbinden merkt sich das Programm den Schlüssel. Meldet sich unter der Adresse später ein
@@ -154,7 +155,27 @@ Nachricht bittet um den Zustand, ein Test wacht darüber. Senden gibt es noch ni
 - `rusty_h264-decoder` entpackt es, reines Rust und ohne seine Beschleunigung, die am Speicherschutz
   vorbeigeht: gut 2 ms je Bild, Punkt für Punkt wie ffmpeg.
 
-Geprüft an einem nachgestellten Drucker und lesend an einem X1 Carbon.
+### Einen Druck senden
+
+`sending.rs` packt, lädt hoch, prüft noch einmal und startet. Bisher nur für X1, X1 Carbon und X1E: Die
+anderen suchen die Datei an anderer Stelle.
+
+- **Vor dem Hochladen und noch einmal direkt vor dem Start** müssen stimmen: Modell, Düse, Drucker frei,
+  Karte da, Entwicklermodus an, benötigte Fächer voll. Die Oberfläche vergleicht dazu das Material im Fach
+  und lässt sich bestätigen, dass die Platte leer ist.
+- Der Startbefehl geht höchstens einmal hinaus. Reißt die Verbindung vorher ab, verfällt er. Bleibt die
+  Antwort aus, sagt das Programm, dass es das Ergebnis nicht kennt.
+- Paket (`parcel.rs`): 3MF mit G-Code, Prüfsumme, Vorschaubild und Angaben für das Display. Das Bild zeichnet
+  die Grafikkarte, durchsichtig und ohne Platte.
+- Karte (`ftp.rs`): FTP auf Anschluss 990, von Anfang an verschlüsselt. Die zweite Verbindung für die Datei
+  muss die erste fortsetzen, sonst lehnt der Drucker ab. Danach wird die Größe verglichen, Halbes gelöscht.
+  Der Name endet auf `_stralar`, damit keine fremde Datei überschrieben wird.
+- Zuordnung: Platznummer in der Datei → Fach, −1 für unbenutzte. Die Außenspule druckt nur allein und mit
+  ausgeschalteter Materialeinheit.
+- Ohne Entwicklermodus nimmt neuere Firmware Aufträge nur vom Hersteller an. Der Drucker meldet das (`fun`).
+
+Zustand und Kamera sind an einem X1 Carbon geprüft, das Senden bisher nur an einem nachgestellten Drucker
+und einem OpenSSL-Server.
 
 ## 3MF-Dateien
 

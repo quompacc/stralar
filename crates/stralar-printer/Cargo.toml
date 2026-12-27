@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 # Verschlüsselte Verbindung. `ring` rechnet, `rustls` spricht das Protokoll
 ring = "0.17"
+# Packt den Auftrag samt Vorschaubild, dieselbe wie zum Lesen von 3MF
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 # Entpackt das Kamerabild, reines Rust. Ohne seine Beschleunigung, die am Speicherschutz vorbeigeht
 rusty_h264-decoder = { version = "1", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

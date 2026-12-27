@@ -19,3 +19,4 @@ pub use letters::{Rings, letters};
 pub use own::slice;
 pub use params::pattern_lines;
 pub use run::{Error, Progress, Sliced, Usage};
+pub use values::plate_name;

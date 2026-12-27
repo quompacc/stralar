@@ -30,3 +30,8 @@ pub fn misfits(view: &View, model: &str, nozzle: f32) -> Vec<Misfit> {
     }
     out
 }
+
+/// Ob der Weg zum Senden für dieses Modell bekannt ist. Andere suchen die Datei anderswo.
+pub fn can_send(model: &str) -> bool {
+    ["X1", "X1 Carbon", "X1E"].contains(&model)
+}

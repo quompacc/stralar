@@ -2,7 +2,7 @@
 
 mod fake;
 
-use fake::{CODE, Line, X1C, door, papers};
+use fake::{CODE, Line, X1C, config, door, papers};
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -91,7 +91,7 @@ fn serve(mut line: Line, log: &Mutex<String>, on: bool) -> std::io::Result<()> {
 fn setup(on: bool) -> (String, Pin, Arc<Mutex<String>>) {
     let log = Arc::new(Mutex::new(String::new()));
     let own = log.clone();
-    let address = door(papers(X1C), true, move |line| serve(line, &own, on));
+    let address = door(config(papers(X1C), true), move |line| serve(line, &own, on));
     let link = Link::open(
         Login {
             address: address.clone(),

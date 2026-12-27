@@ -1,8 +1,11 @@
 //! Die Verbindung zum eigenen Drucker: Zugang, Zustand und ob ein Druck zu ihm passt.
 
+use crate::order::Outgoing;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use stralar_printer::{Camera, Link, Login, Phase, Picture, Pin, Sight, View, host};
+use stralar_printer::{
+    Camera, Link, Login, Order, Phase, Picture, Pin, Sending, Sight, View, host,
+};
 
 #[derive(Default)]
 pub struct Device {
@@ -16,6 +19,8 @@ pub struct Device {
     /// Was die Kamera zeigt, `None` ohne Kamera.
     pub sight: Option<Sight>,
     pub picture: Option<Arc<Picture>>,
+    /// Ein Druck auf dem Weg dorthin.
+    pub out: Outgoing,
     /// Von Hand getrennt: Dann verbindet sich das Programm nicht von selbst wieder.
     rests: bool,
 }
@@ -46,6 +51,7 @@ impl Device {
 
     pub fn disconnect(&mut self) {
         self.link = None;
+        self.out.stop();
         self.close_camera();
         self.view = View::default();
         self.rests = true;
@@ -98,6 +104,16 @@ impl Device {
         *self = Self::default();
     }
 
+    /// Schickt einen Druck los und startet ihn.
+    pub fn send(&mut self, order: Order, wake: impl Fn() + Send + Sync + 'static) {
+        self.out.wanted = false;
+        if let (Some(link), Some(known)) = (&self.link, self.known) {
+            let to = host(&self.address);
+            let sending = Sending::open(link, to, &self.code, known, order, wake);
+            self.out.begin(sending);
+        }
+    }
+
     /// Holt den neuesten Stand.
     pub fn follow(&mut self) {
         let Some(link) = &self.link else { return };
@@ -116,6 +132,7 @@ impl Device {
         json!({
             "adresse": self.address.trim(), "code": self.code,
             "kennung": self.known.map(Pin::to_hex),
+            "vermessen": self.out.level, "fluss": self.out.flow,
         })
     }
 
@@ -124,6 +141,8 @@ impl Device {
         self.address = text("adresse");
         self.code = text("code");
         self.known = Pin::from_hex(&text("kennung"));
+        self.out.level = v["vermessen"].as_bool().unwrap_or(true);
+        self.out.flow = v["fluss"].as_bool().unwrap_or(true);
     }
 }
 
@@ -134,7 +153,8 @@ mod tests {
     #[test]
     fn a_known_printer_is_kept_until_the_address_changes() {
         let mut d = Device::default();
-        let saved = json!({ "adresse": "10.0.0.7", "code": "x", "kennung": "ab".repeat(32) });
+        let saved = json!({ "adresse": "10.0.0.7", "code": "x", "kennung": "ab".repeat(32),
+            "vermessen": false, "fluss": true });
         d.import(&saved);
         assert_eq!(d.export(), saved);
         assert!(d.wants_link());

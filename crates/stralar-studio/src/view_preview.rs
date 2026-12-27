@@ -3,13 +3,14 @@
 use crate::font::Weight::{Bold, Medium, Regular};
 use crate::gfx::Bead;
 use crate::icons::Icon;
-use crate::state::{Ask, State};
+use crate::state::{Ask, Page, State};
 use crate::theme::{Color, rgb};
 use crate::ui::{Rect, Ui, rect};
 use crate::view_side::{self, PAD, color, slot_name};
 use crate::widgets::ui_id;
 use stralar_engine::{Sliced, Slot};
 use stralar_gcode::Kind;
+use stralar_printer::can_send;
 
 pub fn kind_color(k: Kind) -> Color {
     rgb(match k {
@@ -79,7 +80,7 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
-fn grams(g: f64) -> String {
+pub fn grams(g: f64) -> String {
     if g >= 10.0 {
         format!("{g:.0} g")
     } else {
@@ -308,8 +309,21 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
     }
     ui.pop_clip();
     let b = view_side::main_button(r);
-    if ui.button(b, Some(Icon::Save), "Als G-Code sichern", true, good) {
+    // Wohin der Druck gehen kann, steht auf der Seite „Drucker“
+    let sends = can_send(&s.printer.model);
+    let left = if sends { 128.0 } else { b.w };
+    let name = if sends {
+        "Sichern"
+    } else {
+        "Als G-Code sichern"
+    };
+    let save = rect(b.x, b.y, left, b.h);
+    if ui.button(save, Some(Icon::Save), name, !sends, good) {
         s.ask = Some(Ask::Save);
+    }
+    let print = rect(b.x + left + 10.0, b.y, b.w - left - 10.0, b.h);
+    if sends && ui.button(print, Some(Icon::Printer), "Drucken", true, good) {
+        s.page = Page::Device;
     }
     ui.block(r);
 }

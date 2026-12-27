@@ -133,51 +133,78 @@ pub fn host(address: &str) -> &str {
     place(address).0
 }
 
-/// Verbindet und prüft den Ausweis. Bis hierhin ist nichts Geheimes hinausgegangen.
-pub fn connect(host: &str, port: u16, known: Option<Pin>) -> Result<(Stream, Identity), Refusal> {
-    let name = ServerName::try_from(host.to_owned()).map_err(|_| Refusal::Unreachable)?;
-    let places = (host, port)
-        .to_socket_addrs()
-        .map_err(|_| Refusal::Unreachable)?;
-    let mut socket = places
-        .take(4)
-        .find_map(|a| TcpStream::connect_timeout(&a, PATIENCE).ok())
-        .ok_or(Refusal::Unreachable)?;
-    let timeouts = |s: &TcpStream, read| {
-        s.set_read_timeout(Some(read))
-            .and_then(|()| s.set_write_timeout(Some(PATIENCE)))
-            .map_err(|_| Refusal::Unreachable)
-    };
-    timeouts(&socket, PATIENCE)?;
-    #[expect(
-        deprecated,
-        reason = "ohne Schutz vor Quantenrechnern, den aber auch kein Drucker kennt"
-    )]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|_| Refusal::Unreachable)?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(Doorman { known, provider }))
-        .with_no_client_auth();
-    let mut tls =
-        ClientConnection::new(Arc::new(config), name).map_err(|_| Refusal::Unreachable)?;
-    while tls.is_handshaking() {
-        tls.complete_io(&mut socket).map_err(|e| {
-            let inner = e.get_ref().and_then(|e| e.downcast_ref::<Error>());
-            match inner {
-                Some(Error::InvalidCertificate(CertificateError::UnknownIssuer)) => Refusal::Other,
-                Some(_) => Refusal::Stranger,
-                None => Refusal::Unreachable,
-            }
-        })?;
+/// Der Weg zu einem Drucker. Weitere Verbindungen darüber setzen die erste fort, das
+/// verlangt er beim Hochladen.
+pub struct Route {
+    host: String,
+    config: Arc<ClientConfig>,
+}
+
+impl Route {
+    pub fn new(host: &str, known: Option<Pin>) -> Result<Self, Refusal> {
+        #[expect(
+            deprecated,
+            reason = "ohne Schutz vor Quantenrechnern, den aber auch kein Drucker kennt"
+        )]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .map_err(|_| Refusal::Unreachable)?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Doorman { known, provider }))
+            .with_no_client_auth();
+        Ok(Self {
+            host: host.to_owned(),
+            config: Arc::new(config),
+        })
     }
-    let identity = tls
-        .peer_certificates()
-        .and_then(|c| Cert::read(c.first()?)?.identity())
-        .ok_or(Refusal::Stranger)?;
-    timeouts(&socket, TICK)?;
-    Ok((StreamOwned::new(tls, socket), identity))
+
+    /// Öffnet die Leitung, noch unverschlüsselt und ohne ein Wort.
+    pub fn reach(&self, port: u16) -> Result<TcpStream, Refusal> {
+        (self.host.as_str(), port)
+            .to_socket_addrs()
+            .map_err(|_| Refusal::Unreachable)?
+            .take(4)
+            .find_map(|a| TcpStream::connect_timeout(&a, PATIENCE).ok())
+            .ok_or(Refusal::Unreachable)
+    }
+
+    /// Verschlüsselt und prüft den Ausweis. Bis hierhin ist nichts Geheimes hinausgegangen.
+    pub fn greet(&self, mut socket: TcpStream) -> Result<(Stream, Identity), Refusal> {
+        let name = ServerName::try_from(self.host.clone()).map_err(|_| Refusal::Unreachable)?;
+        let timeouts = |s: &TcpStream, read| {
+            s.set_read_timeout(Some(read))
+                .and_then(|()| s.set_write_timeout(Some(PATIENCE)))
+                .map_err(|_| Refusal::Unreachable)
+        };
+        timeouts(&socket, PATIENCE)?;
+        let mut tls =
+            ClientConnection::new(self.config.clone(), name).map_err(|_| Refusal::Unreachable)?;
+        while tls.is_handshaking() {
+            tls.complete_io(&mut socket).map_err(|e| {
+                let inner = e.get_ref().and_then(|e| e.downcast_ref::<Error>());
+                match inner {
+                    Some(Error::InvalidCertificate(CertificateError::UnknownIssuer)) => {
+                        Refusal::Other
+                    }
+                    Some(_) => Refusal::Stranger,
+                    None => Refusal::Unreachable,
+                }
+            })?;
+        }
+        let identity = tls
+            .peer_certificates()
+            .and_then(|c| Cert::read(c.first()?)?.identity())
+            .ok_or(Refusal::Stranger)?;
+        timeouts(&socket, TICK)?;
+        Ok((StreamOwned::new(tls, socket), identity))
+    }
+}
+
+/// Eine einzelne Verbindung.
+pub fn connect(host: &str, port: u16, known: Option<Pin>) -> Result<(Stream, Identity), Refusal> {
+    let route = Route::new(host, known)?;
+    route.greet(route.reach(port)?)
 }
 
 #[cfg(test)]

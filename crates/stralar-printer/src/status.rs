@@ -18,6 +18,8 @@ pub enum Activity {
 /// Ein Filament, das eingelegt ist.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tray {
+    /// So nennt der Drucker das Fach in Druckaufträgen.
+    pub number: u16,
     /// „A1“ bis „D4“, „HT A“ oder „Außen“.
     pub place: String,
     /// Im Fach steckt nichts.
@@ -52,6 +54,20 @@ pub struct Status {
     pub trays: Vec<Tray>,
     /// Der Drucker meldet einen Fehler.
     pub trouble: bool,
+    /// Aufträge nimmt er nur von Programmen des Herstellers an, der Entwicklermodus ist aus.
+    pub locked: bool,
+    /// Ob eine Speicherkarte steckt, falls er es sagt.
+    pub card: Option<bool>,
+}
+
+impl Status {
+    /// Bereit für einen neuen Auftrag. Unklares zählt als nein.
+    pub fn is_free(&self) -> bool {
+        matches!(
+            self.activity,
+            Activity::Idle | Activity::Finished | Activity::Failed
+        )
+    }
 }
 
 /// Fügt eine Teilmeldung in das bisher Bekannte ein.
@@ -137,6 +153,8 @@ pub fn read(p: &Map<String, Value>) -> Status {
         nozzles: nozzles(p),
         trays: trays(get("ams"), get("vt_tray")),
         trouble: number(get("print_error")).is_some_and(|n| n != 0.0),
+        locked: bits(get("fun")).is_some_and(|f| f & SIGNED != 0),
+        card: get("sdcard").as_bool(),
     }
 }
 
@@ -170,6 +188,8 @@ fn nozzles(p: &Map<String, Value>) -> Vec<f32> {
     }
 }
 
+/// Dieses Bit sagt: Befehle müssen vom Hersteller unterschrieben sein.
+const SIGNED: u64 = 1 << 29;
 /// Nummer der Spule, die außen am Drucker hängt.
 const OUTSIDE: u32 = 254;
 
@@ -199,19 +219,24 @@ fn trays(ams: &Value, outside: &Value) -> Vec<Tray> {
             };
             let full = tray.as_object().is_some_and(|t| t.len() > 1) && there(filled, number);
             if full {
-                out.push(tray_of(tray, place, now == Some(number)));
+                out.push(tray_of(tray, number, place, now == Some(number)));
             } else {
                 // Von der letzten Spule steht oft noch etwas darin
                 out.push(Tray {
                     empty: true,
-                    ..tray_of(&Value::Null, place, false)
+                    ..tray_of(&Value::Null, number, place, false)
                 });
             }
         }
     }
     // Ohne Material ist außen nichts eingehängt
     if words(&outside["tray_type"]).is_some() {
-        out.push(tray_of(outside, "Außen".into(), now == Some(OUTSIDE)));
+        out.push(tray_of(
+            outside,
+            OUTSIDE,
+            "Außen".into(),
+            now == Some(OUTSIDE),
+        ));
     }
     out
 }
@@ -220,7 +245,7 @@ fn letter(n: u32) -> char {
     char::from(b'A' + n as u8)
 }
 
-fn tray_of(t: &Value, place: String, loaded: bool) -> Tray {
+fn tray_of(t: &Value, which: u32, place: String, loaded: bool) -> Tray {
     // Farbe und Deckkraft, je zwei Stellen. Ganz durchsichtig heißt: nicht angegeben
     let color = t["tray_color"].as_str().and_then(|c| {
         let n = u32::from_str_radix(c.get(..8)?, 16).ok()?;
@@ -229,6 +254,7 @@ fn tray_of(t: &Value, place: String, loaded: bool) -> Tray {
     });
     let name = words(&t["tray_sub_brands"]);
     Tray {
+        number: which as u16,
         place,
         empty: false,
         code: words(&t["tray_info_idx"]).unwrap_or_default(),
@@ -281,11 +307,14 @@ mod tests {
         let s = after(&[full()]);
         assert_eq!(s.activity, Activity::Preparing);
         assert_eq!((s.percent, s.minutes_left), (Some(41), Some(95)));
-        assert_eq!((s.layer, s.nozzles), (Some((0, 150)), vec![0.4]));
+        assert_eq!((s.layer, &s.nozzles), (Some((0, 150)), &vec![0.4]));
         assert_eq!((s.nozzle, s.trouble), (Some((219.8, 220.0)), false));
         let places: Vec<_> = s.trays.iter().map(|t| t.place.as_str()).collect();
         assert_eq!(places, ["A1", "A2", "A3", "A4"]);
         assert!(s.trays[2].empty && !s.trays[3].empty);
+        let numbers: Vec<_> = s.trays.iter().map(|t| t.number).collect();
+        assert_eq!(numbers, [0, 1, 2, 3]);
+        assert!(!s.is_free() && !s.locked && s.card.is_none());
         assert_eq!(s.trays[0].code, "GFA00");
         assert_eq!(s.trays[0].color, Some([255, 106, 19]));
         assert_eq!((s.trays[0].left, s.trays[1].left), (Some(80), None));
@@ -312,6 +341,24 @@ mod tests {
             ("PETG", Some([255; 3]))
         );
         assert_eq!(s.chamber, Some(28.0));
+    }
+
+    #[test]
+    fn a_locked_printer_is_noticed() {
+        // Der erste Wert stammt von einem X1 Carbon im Entwicklermodus
+        for (fun, locked) in [
+            ("20011830F9CFF", false),
+            ("20011A30F9CFF", true),
+            ("x", false),
+        ] {
+            let s = after(&[
+                full(),
+                json!({ "fun": fun, "sdcard": true, "gcode_state": "FINISH",
+                "vt_tray": { "id": "254", "tray_type": "PETG" } }),
+            ]);
+            assert_eq!((s.locked, s.card, s.is_free()), (locked, Some(true), true));
+            assert_eq!(s.trays[4].number, 254);
+        }
     }
 
     #[test]

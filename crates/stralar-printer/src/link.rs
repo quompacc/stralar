@@ -7,7 +7,7 @@ use crate::tls::{Refusal, Stream, TICK, connect, place};
 use serde_json::{Map, Value};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Was zum Verbinden nötig ist.
@@ -39,9 +39,21 @@ pub struct View {
     pub identity: Option<Identity>,
     /// Erst da, wenn er sich vollständig gemeldet hat.
     pub status: Option<Status>,
+    /// Nummer des letzten Auftrags und was aus ihm wurde.
+    pub answer: Option<(String, Answer)>,
 }
 
-/// Die einzige Nachricht, die an den Drucker geht: die Bitte um seinen ganzen Zustand.
+/// Was aus einem Auftrag wurde.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Taken,
+    /// Abgelehnt, mit dem Grund, den der Drucker nennt.
+    Denied(String),
+    /// Ging nie hinaus.
+    Unsent,
+}
+
+/// Die Bitte um den ganzen Zustand. Sonst geht nur noch ein Druckauftrag hinaus.
 const ASK: &str =
     r#"{"pushing":{"sequence_id":"0","command":"pushall","version":1,"push_target":1}}"#;
 /// So lange darf es still sein, bevor die Verbindung als tot gilt, in Sekunden.
@@ -50,8 +62,10 @@ const SILENCE: u16 = 30;
 const PORT: u16 = 8883;
 const PAUSE: Duration = Duration::from_secs(5);
 
-struct Shared {
+pub(crate) struct Shared {
     view: Mutex<View>,
+    /// Ein Auftrag, der noch nicht hinausgegangen ist, hinter seiner Nummer.
+    outbox: Mutex<Option<(String, String)>>,
     stop: AtomicBool,
     tell: Box<dyn Fn() + Send + Sync>,
 }
@@ -68,13 +82,22 @@ impl Shared {
         }
     }
 
+    pub fn view(&self) -> View {
+        let view = self.view.lock();
+        view.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn outbox(&self) -> MutexGuard<'_, Option<(String, String)>> {
+        self.outbox.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn stopped(&self) -> bool {
         self.stop.load(Relaxed)
     }
 }
 
 /// Eine offene Verbindung. Fallen lassen trennt sie.
-pub struct Link(Arc<Shared>);
+pub struct Link(pub(crate) Arc<Shared>);
 
 impl Link {
     /// Verbindet im Hintergrund. `tell` meldet jede Änderung.
@@ -84,6 +107,7 @@ impl Link {
                 phase: Phase::Connecting,
                 ..View::default()
             }),
+            outbox: Mutex::new(None),
             stop: AtomicBool::new(false),
             tell: Box::new(tell),
         });
@@ -93,8 +117,7 @@ impl Link {
     }
 
     pub fn view(&self) -> View {
-        let view = self.0.view.lock();
-        view.unwrap_or_else(PoisonError::into_inner).clone()
+        self.0.view()
     }
 }
 
@@ -113,9 +136,14 @@ enum End {
 fn keep(shared: &Shared, mut login: Login) {
     while !shared.stopped() {
         let end = talk(shared, &mut login);
+        // Nach einer Pause kann am Drucker alles anders sein, ein alter Auftrag gilt nicht mehr
+        let unsent = shared.outbox().take();
         // Alte Werte könnten für den falschen Zustand gehalten werden
         shared.change(|v| {
             v.status = None;
+            if let Some((number, _)) = unsent {
+                v.answer = Some((number, Answer::Unsent));
+            }
             v.phase = match end {
                 End::Refused(why) => Phase::Refused(why),
                 End::Lost => Phase::Waiting,
@@ -157,6 +185,7 @@ fn talk(shared: &Shared, login: &mut Login) -> End {
     let (mut buffer, mut piece) = (Vec::new(), vec![0; 16 << 10]);
     let (mut heard, mut called) = (Instant::now(), Instant::now());
     let mut known = Map::new();
+    let mut online = false;
     let quiet = Duration::from_secs(u64::from(SILENCE));
     loop {
         if shared.stopped() || heard.elapsed() > quiet {
@@ -165,6 +194,12 @@ fn talk(shared: &Shared, login: &mut Login) -> End {
         if called.elapsed() > quiet / 3 {
             called = Instant::now();
             if send(&mut stream, &mqtt::ALIVE).is_err() {
+                return End::Lost;
+            }
+        }
+        if online && let Some((_, order)) = shared.outbox().take() {
+            let topic = format!("device/{}/request", id.serial);
+            if send(&mut stream, &mqtt::publish_surely(&topic, &order)).is_err() {
                 return End::Lost;
             }
         }
@@ -185,6 +220,7 @@ fn talk(shared: &Shared, login: &mut Login) -> End {
                 Ok(Some(Packet::Other)) => {}
                 Ok(Some(Packet::Welcome(0))) => {
                     login.known = Some(id.pin);
+                    online = true;
                     let topic = |end: &str| format!("device/{}/{end}", id.serial);
                     let first = [
                         mqtt::listen(&topic("report")),
@@ -221,6 +257,22 @@ fn hear(shared: &Shared, known: &mut Map<String, Value>, message: &[u8]) {
     let Some(Value::Object(print)) = all.remove("print") else {
         return;
     };
+    // Der Drucker wiederholt Aufträge samt Ergebnis. Das ist kein Zustand
+    if print.get("command").and_then(Value::as_str) == Some("project_file") {
+        let text = |key: &str| {
+            print
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        };
+        let result = match text("result").to_lowercase().as_str() {
+            "" => return,
+            "success" => Answer::Taken,
+            _ => Answer::Denied(text("reason")),
+        };
+        return shared.change(|v| v.answer = Some((text("sequence_id"), result)));
+    }
     merge(known, print);
     // Vor der vollständigen Meldung wäre das Bild lückenhaft
     if known.contains_key("gcode_state") {

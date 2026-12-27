@@ -33,14 +33,9 @@ impl ResolvesServerCert for Fixed {
     }
 }
 
-/// Öffnet eine Tür, hinter der `serve` jeden Anrufer bedient. Gibt die Adresse zurück.
-pub fn door(
-    (cert, key): Papers,
-    new: bool,
-    serve: impl Fn(Line) -> std::io::Result<()> + Send + Sync + 'static,
-) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap().to_string();
+/// Der Ausweis, wie ihn jede Tür dieses Druckers zeigt. Türen mit derselben Angabe gelten
+/// als ein Drucker, bei dem sich eine Verbindung fortsetzen lässt.
+pub fn config((cert, key): Papers, new: bool) -> Arc<ServerConfig> {
     #[expect(deprecated, reason = "dieselbe Bibliothek wie im Programm")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let signer = provider.key_provider.load_private_key(key).unwrap();
@@ -55,7 +50,17 @@ pub fn door(
         .unwrap()
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(fixed));
-    let (config, serve) = (Arc::new(config), Arc::new(serve));
+    Arc::new(config)
+}
+
+/// Öffnet eine Tür, hinter der `serve` jeden Anrufer bedient. Gibt die Adresse zurück.
+pub fn door(
+    config: Arc<ServerConfig>,
+    serve: impl Fn(Line) -> std::io::Result<()> + Send + Sync + 'static,
+) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let serve = Arc::new(serve);
     std::thread::spawn(move || {
         for socket in listener.incoming() {
             let tls = ServerConnection::new(config.clone()).unwrap();

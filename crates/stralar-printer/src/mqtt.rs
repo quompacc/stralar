@@ -58,6 +58,16 @@ pub fn publish(topic: &str, message: &str) -> Vec<u8> {
     frame(0x30, &b)
 }
 
+/// Wie [`publish`], aber der Empfang wird bestätigt. Einen beschäftigten Drucker erreicht nur das.
+pub fn publish_surely(topic: &str, message: &str) -> Vec<u8> {
+    let mut b = Vec::new();
+    text(&mut b, topic);
+    // Nummer der Nachricht, je Verbindung gibt es nur eine solche. 1 trägt schon das Zuhören
+    b.extend([0, 2]);
+    b.extend(message.as_bytes());
+    frame(0x32, &b)
+}
+
 /// Hält die Verbindung wach.
 pub const ALIVE: [u8; 2] = [0xc0, 0];
 

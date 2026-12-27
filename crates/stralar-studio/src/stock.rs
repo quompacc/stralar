@@ -128,6 +128,8 @@ impl State {
         for t in all.filter(|t| t["ort"].is_string()) {
             let color = serde_json::from_value(t["farbe"].clone());
             let tray = Tray {
+                // Zum Senden zählt nur, was der Drucker selbst meldet
+                number: 0,
                 place: text(t, "ort"),
                 empty: t["leer"].as_bool().unwrap_or(false),
                 code: text(t, "kennung"),
@@ -153,6 +155,7 @@ mod tests {
 
     fn tray(place: &str, code: &str, material: &str, color: [u8; 3]) -> Tray {
         Tray {
+            number: 0,
             place: place.into(),
             empty: material.is_empty(),
             code: code.into(),

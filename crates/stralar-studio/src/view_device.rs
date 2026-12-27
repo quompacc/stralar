@@ -7,6 +7,7 @@ use crate::state::State;
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
 use crate::view_preview::duration;
+use crate::view_print;
 use crate::view_side::{self, PAD, color, label, with_nozzle};
 use crate::widgets::ui_id;
 use stralar_data::FilamentLibrary;
@@ -36,16 +37,42 @@ pub fn page(ui: &mut Ui, s: &mut State, body: Rect, connect: &dyn Fn(&mut Device
     }
     let r = view_side::frame(ui, side);
     let r = view_side::setup(ui, s, r);
-    let y = access(ui, &mut s.device, r);
-    fit(ui, s, rect(r.x + PAD, y, r.w - 2.0 * PAD, 0.0));
+    if view.phase == Phase::Online && view.status.is_some() {
+        let more = view_print::height(s);
+        let up = ui.scroll(ui_id("print"), r, 56.0 + FIT + more);
+        ui.push_clip(r);
+        let at = |y: f32| rect(r.x + PAD, y, r.w - 2.0 * PAD, 0.0);
+        let y = linked(ui, &mut s.device, at(r.y - up));
+        let y = fit(ui, s, at(y));
+        view_print::section(ui, s, at(y));
+        ui.pop_clip();
+        return view_print::button(ui, s, side);
+    }
+    access(ui, &mut s.device, r);
     let b = view_side::main_button(side);
     if s.device.is_linked() {
-        if ui.button(b, None, "Trennen", false, true) {
+        if ui.button(b, None, "Abbrechen", false, true) {
             s.device.disconnect();
         }
     } else if ui.button(b, None, "Verbinden", true, s.device.is_ready()) {
         connect(&mut s.device);
     }
+}
+
+/// Höchster Platz für den Vergleich mit dem Drucker.
+const FIT: f32 = 168.0;
+
+/// Kurz, zu wem die Verbindung steht. Gibt das untere Ende zurück.
+fn linked(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
+    let t = ui.theme;
+    ui.icon(Icon::Check, r.x, r.y + 14.0, 18.0, t.success);
+    let x = r.x + 28.0;
+    ui.text(x, r.y + 23.0, 15.0, Bold, t.text, "Verbunden");
+    let b = rect(r.right() - 92.0, r.y + 6.0, 92.0, 34.0);
+    if ui.button(b, None, "Trennen", false, true) {
+        d.disconnect();
+    }
+    r.y + 52.0
 }
 
 /// Statt der Übersicht, solange kein Drucker antwortet.
@@ -246,8 +273,8 @@ fn spool(ui: &mut Ui, c: Rect, tray: &Tray) {
     );
 }
 
-/// Adresse und Zugangscode. Gibt das untere Ende zurück.
-fn access(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
+/// Adresse und Zugangscode.
+fn access(ui: &mut Ui, d: &mut Device, r: Rect) {
     let t = ui.theme;
     let (x, w, y) = (r.x + PAD, r.w - 2.0 * PAD, r.y + 8.0);
     ui.text(x, y + 14.0, 15.0, Bold, t.text, "Verbindung");
@@ -277,16 +304,17 @@ fn access(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
     if let Some(e) = ui.edit.as_mut().filter(|e| e.id == id && was != Some(id)) {
         e.text.clone_from(&d.code);
     }
-    y + 204.0
 }
 
-/// Ob der Druck zum verbundenen Drucker passt, und wenn nicht, was zu tun ist.
-fn fit(ui: &mut Ui, s: &mut State, r: Rect) {
+/// Ob der Druck zum verbundenen Drucker passt, und wenn nicht, was zu tun ist. Gibt das
+/// untere Ende zurück.
+fn fit(ui: &mut Ui, s: &mut State, r: Rect) -> f32 {
     let t = ui.theme;
     let nozzle = s.printer.nozzle_diameter;
     let wrong = misfits(&s.device.view, &s.printer.model, nozzle);
-    if s.device.view.status.is_none() || wrong.contains(&Misfit::NotConnected) {
-        return;
+    // Eben getrennt
+    if wrong.contains(&Misfit::NotConnected) {
+        return r.y;
     }
     ui.fill(rect(r.x - PAD, r.y, r.w + 2.0 * PAD, 1.0), 0.0, t.border);
     let (title, ink) = if wrong.is_empty() {
@@ -325,7 +353,7 @@ fn fit(ui: &mut Ui, s: &mut State, r: Rect) {
         y += 28.0;
     }
     if wrong.is_empty() {
-        return;
+        return y + 8.0;
     }
     // Übernehmen geht nur, wenn es den Drucker mit genau dieser Düse gibt
     let view = &s.device.view;
@@ -344,6 +372,7 @@ fn fit(ui: &mut Ui, s: &mut State, r: Rect) {
     {
         s.set_printer(p);
     }
+    y + 64.0
 }
 
 fn mm(n: f32) -> String {

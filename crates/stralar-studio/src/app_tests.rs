@@ -10,7 +10,7 @@ const SIZE: [u32; 2] = [1360, 860];
 
 pub struct Bench {
     pub app: App,
-    gfx: Gfx,
+    pub gfx: Gfx,
     target: wgpu::Texture,
 }
 

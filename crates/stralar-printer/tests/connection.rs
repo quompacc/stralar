@@ -2,7 +2,7 @@
 
 mod fake;
 
-use fake::{CODE, Line, Papers, X1C, door, papers};
+use fake::{CODE, Line, Papers, X1C, config, door, papers};
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ struct Fake {
 fn fake(papers: Papers, new: bool, reports: Vec<String>) -> Fake {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let log = heard.clone();
-    let address = door(papers, new, move |line| serve(line, &log, &reports));
+    let address = door(config(papers, new), move |line| serve(line, &log, &reports));
     Fake { address, heard }
 }
 

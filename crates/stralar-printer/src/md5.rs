@@ -1,5 +1,5 @@
-//! MD5, nur weil die Anmeldung an der Kamera es vorschreibt. Schützt hier nichts: Die
-//! Verbindung ist schon verschlüsselt.
+//! MD5, nur weil die Anmeldung an der Kamera und das Druckpaket es vorschreiben. Schützt hier
+//! nichts: Die Verbindung ist schon verschlüsselt.
 
 const TURNS: [[u32; 4]; 4] = [
     [7, 12, 17, 22],

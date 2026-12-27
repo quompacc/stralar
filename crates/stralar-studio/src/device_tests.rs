@@ -9,6 +9,7 @@ use stralar_printer::{Activity, Identity, Phase, Picture, Pin, Sight, Status, Tr
 
 fn tray(place: &str, name: Option<&str>, material: &str, color: Option<[u8; 3]>) -> Tray {
     Tray {
+        number: 0,
         place: place.into(),
         empty: material.is_empty(),
         code: String::new(),
@@ -41,7 +42,10 @@ fn view(model: &'static str, nozzle: f32) -> View {
                 tray("A3", None, "", None),
             ],
             trouble: false,
+            locked: false,
+            card: Some(true),
         }),
+        answer: None,
     }
 }
 
@@ -80,7 +84,7 @@ fn the_printer_page_shows_and_compares() {
         b.app.state.device.view = view("A1 mini", 0.6);
         b.picture(&format!("{look}-drucker-falsch"));
         assert_eq!(b.app.state.printer.model, "X1 Carbon");
-        b.click(1150.0, 520.0);
+        b.click(1150.0, 368.0);
         let want = with_nozzle("A1 mini", 0.6).unwrap();
         assert_eq!(b.app.state.printer.id, want.id);
     }
@@ -105,4 +109,104 @@ fn address_and_code_can_be_typed() {
     b.click(1150.0, 350.0);
     b.write("neu");
     assert_eq!(b.app.state.device.code, "neu");
+}
+
+/// Fertig gerechnet, passend verbunden und bereit.
+fn ready(theme: crate::theme::Theme) -> Option<Bench> {
+    let mut b = Bench::new(theme)?;
+    let mut idle = view("X1 Carbon", 0.4);
+    let status = idle.status.as_mut().unwrap();
+    status.activity = Activity::Finished;
+    for (n, t) in status.trays.iter_mut().enumerate() {
+        t.number = n as u16;
+    }
+    b.app.state.device.view = idle;
+    b.app.state.add(super::tests::table());
+    b.frame();
+    b.app.state.start(|| ());
+    b.wait();
+    b.app.state.page = Page::Device;
+    Some(b)
+}
+
+const PRINT: [f32; 2] = [1150.0, 818.0];
+
+#[test]
+fn printing_needs_everything_in_place() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = ready(theme) else { return };
+        b.picture(&format!("{look}-senden"));
+        assert_eq!(b.app.state.hurdles(), [""; 0]);
+        // Ohne die Bestätigung, dass die Platte leer ist, geschieht nichts
+        b.click(PRINT[0], PRINT[1]);
+        assert!(!b.app.state.device.out.is_busy() && b.app.state.device.out.stage.is_none());
+        let place = |s: &mut crate::state::State| s.device.view.status.as_mut().unwrap().clone();
+        let good = place(&mut b.app.state);
+        for (change, want) in [
+            (
+                &(|p: &mut Status| p.locked = true) as &dyn Fn(&mut Status),
+                "Entwicklermodus",
+            ),
+            (&|p| p.card = Some(false), "Speicherkarte"),
+            (&|p| p.activity = Activity::Printing, "beschäftigt"),
+            (&|p| p.trays[0].empty = true, "Platz A1 ist leer"),
+            (
+                &|p| p.trays[0].material = "PETG".into(),
+                "Platz A1: PETG statt PLA",
+            ),
+            (
+                &|p| drop(p.trays.remove(0)),
+                "Platz A1 gibt es am Drucker nicht",
+            ),
+        ] {
+            let mut bad = good.clone();
+            change(&mut bad);
+            // Ohne neu zu zeichnen: Ein anderes Filament im Fach verwirft sonst schon den Druck
+            b.app.state.device.view.status = Some(bad);
+            let all = b.app.state.hurdles();
+            assert!(all.len() == 1 && all[0].contains(want), "{all:?}");
+            assert!(!b.app.state.may_print());
+        }
+        b.app.state.device.view.status = Some(Status {
+            locked: true,
+            ..good
+        });
+        b.picture(&format!("{look}-senden-gesperrt"));
+        b.app.state.device.out.stage = Some(stralar_printer::Stage::Uploading(41));
+        b.picture(&format!("{look}-senden-laeuft"));
+        let why = "Die Verbindung ist abgerissen, es wurde nichts gestartet";
+        b.app.state.device.out.stage = Some(stralar_printer::Stage::Failed(why.into()));
+        b.picture(&format!("{look}-senden-fehler"));
+    }
+}
+
+#[test]
+fn the_order_says_what_the_printer_needs() {
+    let Some(mut b) = ready(DARK) else { return };
+    let picture = b.app.portrait(&mut b.gfx).unwrap();
+    if let Some(folder) = std::env::var_os("STRALAR_BILDER") {
+        let mut out =
+            b"P7\nWIDTH 512\nHEIGHT 512\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
+                .to_vec();
+        out.extend(&picture.pixels);
+        std::fs::write(std::path::Path::new(&folder).join("vorschaubild.pam"), out).unwrap();
+    }
+    // Ecke durchsichtig, Mitte in der Farbe des Teils
+    assert_eq!(picture.pixels[3], 0);
+    let [r, _, b_, a] = picture.pixels[(256 * 512 + 256) * 4..][..4] else {
+        panic!()
+    };
+    assert!(a == 255 && r > b_, "orange: {r} {b_}");
+    let order = b.app.state.order(picture).unwrap();
+    assert_eq!(order.trays, [Some(0), None, None]);
+    let p = &order.parcel;
+    assert_eq!(
+        (p.name.as_str(), p.model.as_str(), p.nozzle),
+        ("Tisch", "X1 Carbon", 0.4)
+    );
+    assert!(p.gcode.contains("M620 S0A") && p.spools[0].grams > 1.0 && !p.supports);
+    assert!(p.area[2] - p.area[0] > 59.0 && p.first_layer > 0.1);
+    b.app.state.device.view.status.as_mut().unwrap().activity = Activity::Paused;
+    let again = b.app.portrait(&mut b.gfx).unwrap();
+    assert!(b.app.state.order(again).is_none());
 }

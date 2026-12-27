@@ -4,7 +4,8 @@ Ein Slicer für 3D-Drucker als eigenständiges Programm in Rust. Kein Browser, k
 Fenster mit `winit`, alles Sichtbare zeichnet das Programm selbst mit `wgpu`.
 
 Stand: am Anfang. Teile laden, anordnen, berechnen, ansehen, prüfen und als G-Code sichern geht.
-Von Druckern im eigenen Netz zeigt es Zustand und Kamerabild. Senden geht noch nicht.
+Von Druckern im eigenen Netz zeigt es Zustand und Kamerabild. Senden geht an X1-Modelle, am echten
+Drucker ist es noch nicht erprobt.
 
 ## Starten
 
@@ -17,7 +18,7 @@ Von Druckern im eigenen Netz zeigt es Zustand und Kamerabild. Senden geht noch n
 | `crates/stralar-data` | Drucker, Profile, Filamente und alle Einstellungen |
 | `crates/stralar-mesh` | Teile laden (3MF, STL), hinlegen, zerschneiden, bemalen, kombinieren, beschriften |
 | `crates/stralar-gcode` | G-Code lesen, prüfen, Fortschritt neu schreiben |
-| `crates/stralar-printer` | Drucker im Netz: Zustand und Kamerabild holen, Modell und Düse vergleichen |
+| `crates/stralar-printer` | Drucker im Netz: Zustand und Kamerabild holen, Modell und Düse vergleichen, Drucke senden |
 | `crates/stralar-core` | der Rechenkern: [docs/KERN.md](docs/KERN.md) |
 | `crates/stralar-engine` | Einstellungen für den Kern, daraus geprüfter G-Code |
 | `crates/stralar-studio` | Fenster und Oberfläche |

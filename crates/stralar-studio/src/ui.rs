@@ -228,6 +228,13 @@ impl Ui {
         self.push(r, color, [0.0; 4], [0.0, radius * self.scale, width, 0.0]);
     }
 
+    /// Das Kamerabild, an den Ecken rund.
+    pub fn video(&mut self, r: Rect, radius: f32) {
+        let r = self.snapped(r);
+        let whole = [0.0, 0.0, 1.0, 1.0];
+        self.push(r, [1.0; 4], whole, [4.0, radius * self.scale, 0.0, 0.0]);
+    }
+
     /// Weicher Schatten rund um eine Fläche.
     pub fn shadow(&mut self, r: Rect) {
         let soft = 22.0;

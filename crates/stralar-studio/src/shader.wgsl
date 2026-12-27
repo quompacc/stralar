@@ -10,6 +10,8 @@ struct Globals {
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var atlas_sampler: sampler;
+@group(0) @binding(3) var video: texture_2d<f32>;
+@group(0) @binding(4) var video_sampler: sampler;
 
 fn shade(color: vec3<f32>, normal: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let n = normalize(normal);
@@ -144,6 +146,7 @@ fn vs_ui(@builtin(vertex_index) i: u32, @location(0) rect: vec4<f32>, @location(
 fn fs_ui(q: Quad) -> @location(0) vec4<f32> {
     var a = 0.0;
     let uv = q.extra.xy + (q.p - q.rect.xy) / max(q.rect.zw, vec2<f32>(1e-5)) * (q.extra.zw - q.extra.xy);
+    var color = q.color.rgb;
     let glyph = textureSampleLevel(atlas, atlas_sampler, uv, 0.0).r;
     if (q.params.x == 1.0) {
         a = glyph;
@@ -166,8 +169,10 @@ fn fs_ui(q: Quad) -> @location(0) vec4<f32> {
         let d2 = abs(q.p - q.rect.xy - half) - half + r;
         let d = length(max(d2, vec2<f32>(0.0))) + min(max(d2.x, d2.y), 0.0) - r;
         a = clamp(0.5 - d, 0.0, 1.0);
+        // Statt einer Farbe das Kamerabild
+        if (q.params.x == 4.0) { color = textureSampleLevel(video, video_sampler, uv, 0.0).rgb; }
         if (q.params.z > 0.0) { a = a * clamp(0.5 + d + q.params.z, 0.0, 1.0); }
     }
     if (q.p.x < q.clip.x || q.p.y < q.clip.y || q.p.x > q.clip.x + q.clip.z || q.p.y > q.clip.y + q.clip.w) { a = 0.0; }
-    return vec4<f32>(q.color.rgb, q.color.a * a);
+    return vec4<f32>(color, q.color.a * a);
 }

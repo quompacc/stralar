@@ -15,7 +15,6 @@ use std::time::Duration;
 
 pub type Stream = StreamOwned<ClientConnection, TcpStream>;
 
-const PORT: u16 = 8883;
 const PATIENCE: Duration = Duration::from_secs(6);
 /// So lange wartet ein einzelnes Lesen, bevor nach dem Rechten gesehen wird.
 pub const TICK: Duration = Duration::from_millis(500);
@@ -119,18 +118,23 @@ impl ServerCertVerifier for Doorman {
 }
 
 /// Zerlegt eine Adresse. Ein Anschluss dahinter ist erlaubt, etwa für eine Weiterleitung.
-fn place(address: &str) -> (&str, u16) {
+pub fn place(address: &str) -> (&str, Option<u16>) {
+    let address = address.trim();
     let split = address.rsplit_once(':');
     // Mehrere Doppelpunkte gehören zu einer IPv6-Adresse
     match split.and_then(|(host, port)| Some((host, port.parse().ok()?))) {
-        Some((host, port)) if !host.contains(':') => (host, port),
-        _ => (address, PORT),
+        Some((host, port)) if !host.contains(':') => (host, Some(port)),
+        _ => (address, None),
     }
 }
 
+/// Die Adresse ohne Anschluss. Die Kamera hat ihren eigenen.
+pub fn host(address: &str) -> &str {
+    place(address).0
+}
+
 /// Verbindet und prüft den Ausweis. Bis hierhin ist nichts Geheimes hinausgegangen.
-pub fn connect(address: &str, known: Option<Pin>) -> Result<(Stream, Identity), Refusal> {
-    let (host, port) = place(address.trim());
+pub fn connect(host: &str, port: u16, known: Option<Pin>) -> Result<(Stream, Identity), Refusal> {
     let name = ServerName::try_from(host.to_owned()).map_err(|_| Refusal::Unreachable)?;
     let places = (host, port)
         .to_socket_addrs()
@@ -182,8 +186,8 @@ mod tests {
 
     #[test]
     fn addresses_may_name_a_port() {
-        assert_eq!(place("10.0.0.7"), ("10.0.0.7", PORT));
-        assert_eq!(place("drucker.lan:99"), ("drucker.lan", 99));
-        assert_eq!(place("fe80::1"), ("fe80::1", PORT));
+        assert_eq!(place("10.0.0.7"), ("10.0.0.7", None));
+        assert_eq!(place("drucker.lan:99"), ("drucker.lan", Some(99)));
+        assert_eq!(place("fe80::1"), ("fe80::1", None));
     }
 }

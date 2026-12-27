@@ -1,7 +1,8 @@
 //! Die Verbindung zum eigenen Drucker: Zugang, Zustand und ob ein Druck zu ihm passt.
 
 use serde_json::{Value, json};
-use stralar_printer::{Link, Login, Phase, Pin, View};
+use std::sync::Arc;
+use stralar_printer::{Camera, Link, Login, Phase, Picture, Pin, Sight, View, host};
 
 #[derive(Default)]
 pub struct Device {
@@ -10,7 +11,11 @@ pub struct Device {
     /// Der Drucker vom ersten Verbinden.
     known: Option<Pin>,
     link: Option<Link>,
+    camera: Option<Camera>,
     pub view: View,
+    /// Was die Kamera zeigt, `None` ohne Kamera.
+    pub sight: Option<Sight>,
+    pub picture: Option<Arc<Picture>>,
     /// Von Hand getrennt: Dann verbindet sich das Programm nicht von selbst wieder.
     rests: bool,
 }
@@ -41,8 +46,39 @@ impl Device {
 
     pub fn disconnect(&mut self) {
         self.link = None;
+        self.close_camera();
         self.view = View::default();
         self.rests = true;
+    }
+
+    /// Ruft das Kamerabild ab, solange die Seite zu sehen ist.
+    pub fn watch(&mut self, wake: impl Fn() + Send + 'static) {
+        let Some(known) = self.known.filter(|_| self.has_camera()) else {
+            return self.close_camera();
+        };
+        // War das Fenster verdeckt, hat der Abruf aufgehört
+        if self.camera.is_none() || self.sight == Some(Sight::Asleep) {
+            let host = host(&self.address);
+            self.camera = Some(Camera::open(host, &self.code, known, wake));
+        }
+        if let Some(c) = &self.camera {
+            let (sight, picture) = c.look();
+            self.sight = Some(sight);
+            self.picture = picture;
+        }
+    }
+
+    /// A1 und P1 schicken ihr Bild auf einem anderen Weg, den das Programm noch nicht kennt.
+    fn has_camera(&self) -> bool {
+        let model = self.view.identity.as_ref().and_then(|i| i.model);
+        self.view.phase == Phase::Online
+            && model.is_some_and(|m| !["A1", "A1 mini", "P1P", "P1S"].contains(&m))
+    }
+
+    pub fn close_camera(&mut self) {
+        self.camera = None;
+        self.sight = None;
+        self.picture = None;
     }
 
     /// Hinter einer neuen Adresse darf ein neuer Drucker stehen.

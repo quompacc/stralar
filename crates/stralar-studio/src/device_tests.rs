@@ -4,7 +4,8 @@ use super::tests::Bench;
 use crate::state::Page;
 use crate::theme::{DARK, LIGHT};
 use crate::view_side::with_nozzle;
-use stralar_printer::{Activity, Identity, Phase, Pin, Status, Tray, View};
+use std::sync::Arc;
+use stralar_printer::{Activity, Identity, Phase, Picture, Pin, Sight, Status, Tray, View};
 
 fn tray(place: &str, name: Option<&str>, material: &str, color: Option<[u8; 3]>) -> Tray {
     Tray {
@@ -65,6 +66,17 @@ fn the_printer_page_shows_and_compares() {
         status.activity = Activity::Finished;
         b.app.state.device.view = idle;
         b.picture(&format!("{look}-drucker-fertig"));
+        b.app.state.device.sight = Some(Sight::Starting);
+        b.picture(&format!("{look}-kamera-wartet"));
+        let shade = |i: u32| [(i % 176 + 40) as u8, (i / 176 * 2) as u8, 90, 255];
+        b.app.state.device.picture = Some(Arc::new(Picture {
+            width: 176,
+            height: 108,
+            pixels: (0..176 * 108).flat_map(shade).collect(),
+        }));
+        b.app.state.device.sight = Some(Sight::Live);
+        b.picture(&format!("{look}-kamera"));
+        b.app.state.device.sight = None;
         b.app.state.device.view = view("A1 mini", 0.6);
         b.picture(&format!("{look}-drucker-falsch"));
         assert_eq!(b.app.state.printer.model, "X1 Carbon");

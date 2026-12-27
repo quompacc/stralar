@@ -73,7 +73,10 @@ pub struct Gfx {
     format: wgpu::TextureFormat,
     globals: wgpu::Buffer,
     atlas: wgpu::Texture,
+    layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
+    /// Das Kamerabild und seine Größe.
+    video: wgpu::Texture,
     mesh: wgpu::RenderPipeline,
     bead: wgpu::RenderPipeline,
     bed: wgpu::RenderPipeline,
@@ -102,21 +105,8 @@ impl Gfx {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let atlas = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: ATLAS,
-                height: ATLAS,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let atlas = picture(&device, [ATLAS; 2], wgpu::TextureFormat::R8Unorm);
+        let video = picture(&device, [1; 2], wgpu::TextureFormat::Rgba8Unorm);
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -124,6 +114,12 @@ impl Gfx {
             ty,
             count: None,
         };
+        let texture = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
@@ -136,43 +132,13 @@ impl Gfx {
                         min_binding_size: None,
                     },
                 ),
-                entry(
-                    1,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    2,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
+                entry(1, wgpu::ShaderStages::FRAGMENT, texture),
+                entry(2, wgpu::ShaderStages::FRAGMENT, sampler),
+                entry(3, wgpu::ShaderStages::FRAGMENT, texture),
+                entry(4, wgpu::ShaderStages::FRAGMENT, sampler),
             ],
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &atlas.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let group = bind(&device, &layout, &globals, &atlas, &video);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
@@ -255,7 +221,9 @@ impl Gfx {
             format,
             globals,
             atlas,
+            layout,
             group,
+            video,
             mesh,
             bead,
             bed,
@@ -301,6 +269,30 @@ impl Gfx {
                 rows_per_image: None,
             },
             self.atlas.size(),
+        );
+    }
+
+    /// Neues Kamerabild, je Punkt vier Byte.
+    pub fn set_video(&mut self, [w, h]: [u32; 2], pixels: &[u8]) {
+        if [self.video.width(), self.video.height()] != [w, h] {
+            self.video = picture(&self.device, [w, h], wgpu::TextureFormat::Rgba8Unorm);
+            self.group = bind(
+                &self.device,
+                &self.layout,
+                &self.globals,
+                &self.atlas,
+                &self.video,
+            );
+        }
+        self.queue.write_texture(
+            self.video.as_image_copy(),
+            pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * w),
+                rows_per_image: None,
+            },
+            self.video.size(),
         );
     }
 
@@ -452,4 +444,57 @@ impl Gfx {
         }
         self.queue.submit([encoder.finish()]);
     }
+}
+
+/// Eine leere Fläche, in die Bilder geschrieben werden.
+fn picture(device: &wgpu::Device, [w, h]: [u32; 2], format: wgpu::TextureFormat) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+/// Verbindet Werte, Schrift und Kamerabild mit den Programmen der Grafikkarte.
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    atlas: &wgpu::Texture,
+    video: &wgpu::Texture,
+) -> wgpu::BindGroup {
+    let [atlas, video] = [atlas, video].map(|t| t.create_view(&Default::default()));
+    let sharp = device.create_sampler(&wgpu::SamplerDescriptor::default());
+    // Schrift liegt Punkt auf Punkt, das Kamerabild wird verkleinert
+    let soft = device.create_sampler(&wgpu::SamplerDescriptor {
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    let all = [
+        globals.as_entire_binding(),
+        wgpu::BindingResource::TextureView(&atlas),
+        wgpu::BindingResource::Sampler(&sharp),
+        wgpu::BindingResource::TextureView(&video),
+        wgpu::BindingResource::Sampler(&soft),
+    ];
+    let entries: Vec<_> = (0..)
+        .zip(all)
+        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+        .collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout,
+        entries: &entries,
+    })
 }

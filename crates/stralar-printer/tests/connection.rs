@@ -1,37 +1,12 @@
 //! Prüft die Verbindung an einem nachgestellten Drucker auf dem eigenen Rechner.
 
-use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::server::{ClientHello, ResolvesServerCert};
-use rustls::sign::CertifiedKey;
-use rustls::{ServerConfig, ServerConnection, StreamOwned};
+mod fake;
+
+use fake::{CODE, Line, Papers, X1C, door, papers};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use stralar_printer::*;
-
-const CODE: &str = "geheim12";
-const X1C: &str = "00M00TEST000001";
-
-/// Ausweis und Schlüssel. Zusammen passen sie nur, wenn beide von hier stammen.
-fn papers(serial: &str) -> (CertificateDer<'static>, PrivateKeyDer<'static>) {
-    let key = KeyPair::generate().unwrap();
-    let mut p = CertificateParams::default();
-    p.distinguished_name = DistinguishedName::new();
-    p.distinguished_name.push(DnType::CommonName, serial);
-    let cert = p.self_signed(&key).unwrap();
-    (cert.der().clone(), key.serialize_der().try_into().unwrap())
-}
-
-#[derive(Debug)]
-struct Fixed(Arc<CertifiedKey>);
-
-impl ResolvesServerCert for Fixed {
-    fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
-        Some(self.0.clone())
-    }
-}
 
 struct Fake {
     address: String,
@@ -39,46 +14,15 @@ struct Fake {
     heard: Arc<Mutex<Vec<u8>>>,
 }
 
-type Papers = (CertificateDer<'static>, PrivateKeyDer<'static>);
-
 /// Antwortet wie ein Drucker und schickt `reports`, sobald danach gefragt wird.
-fn fake((cert, key): Papers, new: bool, reports: Vec<String>) -> Fake {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap().to_string();
+fn fake(papers: Papers, new: bool, reports: Vec<String>) -> Fake {
     let heard = Arc::new(Mutex::new(Vec::new()));
-    #[expect(deprecated, reason = "dieselbe Bibliothek wie im Programm")]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let signer = provider.key_provider.load_private_key(key).unwrap();
-    let fixed = Fixed(Arc::new(CertifiedKey::new(vec![cert], signer)));
-    let version = if new {
-        &rustls::version::TLS13
-    } else {
-        &rustls::version::TLS12
-    };
-    let config = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[version])
-        .unwrap()
-        .with_no_client_auth()
-        .with_cert_resolver(Arc::new(fixed));
-    let (config, log) = (Arc::new(config), heard.clone());
-    std::thread::spawn(move || {
-        for socket in listener.incoming() {
-            let tls = ServerConnection::new(config.clone()).unwrap();
-            let (log, reports) = (log.clone(), reports.clone());
-            // Wie der echte: mehrere Teilnehmer zugleich
-            std::thread::spawn(move || {
-                let _ = serve(StreamOwned::new(tls, socket.unwrap()), &log, &reports);
-            });
-        }
-    });
+    let log = heard.clone();
+    let address = door(papers, new, move |line| serve(line, &log, &reports));
     Fake { address, heard }
 }
 
-fn serve(
-    mut s: StreamOwned<ServerConnection, TcpStream>,
-    log: &Mutex<Vec<u8>>,
-    reports: &[String],
-) -> std::io::Result<()> {
+fn serve(mut s: Line, log: &Mutex<Vec<u8>>, reports: &[String]) -> std::io::Result<()> {
     let has = |all: &[u8], what: &str| all.windows(what.len()).any(|w| w == what.as_bytes());
     let (mut mine, mut piece) = (Vec::new(), [0; 4096]);
     let (mut met, mut told) = (false, false);

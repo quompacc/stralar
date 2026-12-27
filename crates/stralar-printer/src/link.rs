@@ -3,7 +3,7 @@
 use crate::cert::{Identity, Pin};
 use crate::mqtt::{self, Packet};
 use crate::status::{Status, merge, read};
-use crate::tls::{Refusal, Stream, TICK, connect};
+use crate::tls::{Refusal, Stream, TICK, connect, place};
 use serde_json::{Map, Value};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -46,6 +46,8 @@ const ASK: &str =
     r#"{"pushing":{"sequence_id":"0","command":"pushall","version":1,"push_target":1}}"#;
 /// So lange darf es still sein, bevor die Verbindung als tot gilt, in Sekunden.
 const SILENCE: u16 = 30;
+/// Hier meldet der Drucker seinen Zustand.
+const PORT: u16 = 8883;
 const PAUSE: Duration = Duration::from_secs(5);
 
 struct Shared {
@@ -131,7 +133,8 @@ fn keep(shared: &Shared, mut login: Login) {
 
 /// Eine Verbindung von Anfang bis Ende.
 fn talk(shared: &Shared, login: &mut Login) -> End {
-    let (mut stream, id) = match connect(&login.address, login.known) {
+    let (host, port) = place(&login.address);
+    let (mut stream, id) = match connect(host, port.unwrap_or(PORT), login.known) {
         Ok(c) => c,
         Err(Refusal::Unreachable) => return End::Lost,
         Err(Refusal::Stranger) => {

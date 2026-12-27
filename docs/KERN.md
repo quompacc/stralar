@@ -146,6 +146,12 @@ Nachricht bittet um den Zustand, ein Test wacht darüber. Senden gibt es noch ni
   beim Kürzel, die Datenbank kennt dazu das Profil. Ein von Hand gewähltes Filament bleibt, bis im Fach
   etwas anderes steckt. Verschwindet ein Fach, bleibt sein Platz leer stehen: Bemalte Teile meinen die Nummer.
 - Ein bekannter Drucker wird gleich beim Start verbunden.
+- Das Kamerabild (`camera.rs`) kommt als H.264 über RTSP, verschlüsselt und nur nach derselben
+  Ausweisprüfung. Es läuft, solange die Seite „Drucker“ zu sehen ist, und endet fünf Sekunden nach dem
+  letzten Hinsehen. Am Drucker muss die Live-Ansicht im Netzwerk an sein. A1 und P1 schicken ihr Bild
+  anders, das fehlt noch.
+- `rusty_h264-decoder` entpackt es, reines Rust und ohne seine Beschleunigung, die am Speicherschutz
+  vorbeigeht: gut 2 ms je Bild, Punkt für Punkt wie ffmpeg.
 
 Geprüft an einem nachgestellten Drucker und lesend an einem X1 Carbon.
 

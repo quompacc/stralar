@@ -20,6 +20,7 @@ use std::sync::Arc;
 use stralar_engine::Sliced;
 use stralar_gcode::Kind;
 use stralar_mesh::{Coat, Mark, Part, Triangle};
+use stralar_printer::Picture;
 
 struct Shown {
     sliced: Arc<Sliced>,
@@ -58,6 +59,8 @@ pub struct App {
     seam: Option<(CutAt, Option<Beads>)>,
     /// Der Text, bevor er übernommen ist.
     text: Option<(Lettering, Option<Mesh>)>,
+    /// Das Kamerabild, das gerade auf der Grafikkarte liegt.
+    video: Option<Arc<Picture>>,
 }
 
 /// Ecken für die Grafikkarte, um `lift` nach außen versetzt.
@@ -102,6 +105,7 @@ impl App {
             shown: None,
             seam: None,
             text: None,
+            video: None,
         }
     }
 
@@ -214,6 +218,9 @@ impl App {
                 }
             }
             Page::Device => {
+                if s.device.is_linked() {
+                    s.device.watch(wake.clone());
+                }
                 let wake = wake.clone();
                 view_device::page(ui, s, body, &move |d| d.connect(wake.clone()));
                 view_top::message(ui, s, area);
@@ -239,6 +246,9 @@ impl App {
                 view_top::views(ui, s, area);
             }
         }
+        if s.page != Page::Device {
+            s.device.close_camera();
+        }
         view_top::top(ui, s);
         if !s.page.is_flat() {
             view_top::message(ui, s, self.area);
@@ -250,7 +260,13 @@ impl App {
     }
 
     /// Bringt neue Teile und Bahnen auf die Grafikkarte.
-    fn upload(&mut self, gfx: &Gfx) {
+    fn upload(&mut self, gfx: &mut Gfx) {
+        let next = &self.state.device.picture;
+        let shown = |p: &Arc<Picture>| self.video.as_ref().is_some_and(|v| Arc::ptr_eq(v, p));
+        if let Some(p) = next.as_ref().filter(|p| !shown(p)) {
+            gfx.set_video([p.width, p.height], &p.pixels);
+            self.video = Some(p.clone());
+        }
         if self.meshes_version != Some(self.state.parts_version) {
             self.meshes = self
                 .state

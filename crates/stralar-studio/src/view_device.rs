@@ -10,7 +10,7 @@ use crate::view_preview::duration;
 use crate::view_side::{self, PAD, color, label, with_nozzle};
 use crate::widgets::ui_id;
 use stralar_data::FilamentLibrary;
-use stralar_printer::{Activity, Misfit, Phase, Status, Tray, misfits};
+use stralar_printer::{Activity, Misfit, Phase, Picture, Sight, Status, Tray, misfits};
 
 pub fn page(ui: &mut Ui, s: &mut State, body: Rect, connect: &dyn Fn(&mut Device)) {
     let t = ui.theme;
@@ -20,7 +20,17 @@ pub fn page(ui: &mut Ui, s: &mut State, body: Rect, connect: &dyn Fn(&mut Device
     match &view.status {
         Some(status) if view.phase == Phase::Online => {
             let model = view.identity.as_ref().and_then(|i| i.model);
-            overview(ui, area, model.unwrap_or("Unbekanntes Modell"), status);
+            let sight = s
+                .device
+                .sight
+                .map(|e| (e, ratio(s.device.picture.as_deref())));
+            overview(
+                ui,
+                area,
+                model.unwrap_or("Unbekanntes Modell"),
+                status,
+                sight,
+            );
         }
         _ => nothing(ui, area, &view.phase),
     }
@@ -61,13 +71,29 @@ fn nothing(ui: &mut Ui, area: Rect, phase: &Phase) {
     ui.centered(line(94.0), 14.0, Regular, t.dim, text);
 }
 
-fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status) {
+/// Breite zu Höhe des Kamerabilds. Bevor eines da ist, gilt das der X1.
+fn ratio(p: Option<&Picture>) -> f32 {
+    p.map_or(1760.0 / 1080.0, |p| p.width as f32 / p.height as f32)
+}
+
+fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status, camera: Option<(Sight, f32)>) {
     let t = ui.theme;
-    let (x, w) = (area.x + 24.0, area.w - 48.0);
+    let most = area.w - 48.0;
+    // Mit Kamera ist alles so breit wie das Bild, und darunter bleibt Platz für den Rest
+    let high = camera.map(|(_, k)| (most / k).min(area.h * 0.58));
+    let w = camera
+        .zip(high)
+        .map_or(most, |((_, k), h)| (h * k).max(560.0).min(most));
+    let x = area.x + (area.w - w) / 2.0;
+    let over = high.map_or(0.0, |h| h + 14.0);
     let rows = p.trays.len().div_ceil(2).max(1) as f32;
-    let up = ui.scroll(ui_id("device"), area, 366.0 + rows * 74.0);
+    let up = ui.scroll(ui_id("device"), area, over + 366.0 + rows * 74.0);
     ui.push_clip(area);
-    let y = area.y + 20.0 - up;
+    let mut y = area.y + 20.0 - up;
+    if let (Some((sight, _)), Some(h)) = (camera, high) {
+        eye(ui, rect(x, y, w, h), sight);
+        y += over;
+    }
     let busy = matches!(
         p.activity,
         Activity::Preparing | Activity::Printing | Activity::Paused
@@ -123,6 +149,21 @@ fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status) {
         spool(ui, c, tray);
     }
     ui.pop_clip();
+}
+
+/// Das Kamerabild oder, warum keines da ist.
+fn eye(ui: &mut Ui, r: Rect, sight: Sight) {
+    let t = ui.theme;
+    if sight == Sight::Live {
+        ui.video(r, 16.0);
+        return ui.outline(r, 16.0, t.border);
+    }
+    ui.panel(r, 16.0, t.surface, t.border);
+    let text = match sight {
+        Sight::Off => "Kein Kamerabild. Am Drucker die Live-Ansicht im Netzwerk einschalten.",
+        _ => "Kamera verbindet …",
+    };
+    ui.centered(r, 14.0, Regular, t.dim, text);
 }
 
 fn activity(p: &Status, t: &crate::theme::Theme) -> (&'static str, Color) {

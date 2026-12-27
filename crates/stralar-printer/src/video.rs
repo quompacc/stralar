@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 /// Hier wartet die Kamera.
 pub const PORT: u16 = 322;
-/// Ohne Lebenszeichen beendet sie den Strom nach gut einer Minute.
-const ALIVE: Duration = Duration::from_secs(25);
+/// So viele Sekunden ohne Lebenszeichen gelten, wenn die Kamera keine Frist nennt (RFC 2326).
+/// Eine X1 nennt zehn.
+const PATIENCE: f32 = 60.0;
 const SILENCE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -42,6 +43,8 @@ pub fn watch(
         buffer: Vec::new(),
         ask: Asker::new(host, code),
         stopped,
+        pace: None,
+        called: Instant::now(),
     };
     match talk.run(each) {
         Ok(()) => {
@@ -61,6 +64,9 @@ struct Talk<'a> {
     buffer: Vec<u8>,
     ask: Asker,
     stopped: &'a dyn Fn() -> bool,
+    /// Abstand der Lebenszeichen, sobald der Strom läuft.
+    pace: Option<Duration>,
+    called: Instant,
 }
 
 impl Talk<'_> {
@@ -74,14 +80,10 @@ impl Talk<'_> {
         let session = ready.field("Session").ok_or(End::Lost)?;
         self.ask.session = session.split(';').next().map(str::to_owned);
         self.request("PLAY", &url, "Range: npt=0.000-\r\n")?;
+        self.pace = Some(pace(session));
+        self.called = Instant::now();
         let mut joiner = Joiner::default();
-        let mut called = Instant::now();
         loop {
-            if called.elapsed() > ALIVE {
-                called = Instant::now();
-                let bytes = self.ask.ask("GET_PARAMETER", &url, "");
-                self.send(&bytes)?;
-            }
             let Some(next) = self.next()? else {
                 return Ok(());
             };
@@ -130,6 +132,12 @@ impl Talk<'_> {
             if (self.stopped)() {
                 return Ok(None);
             }
+            if self.pace.is_some_and(|p| self.called.elapsed() > p) {
+                self.called = Instant::now();
+                let url = self.ask.url.clone();
+                let bytes = self.ask.ask("GET_PARAMETER", &url, "");
+                self.send(&bytes)?;
+            }
             if let Some(i) = take(&mut self.buffer).map_err(|()| End::Lost)? {
                 return Ok(Some(i));
             }
@@ -144,6 +152,15 @@ impl Talk<'_> {
             }
         }
     }
+}
+
+/// Ein Drittel der Frist, die hinter der Sitzung steht: Ein verspätetes Zeichen schadet so nicht.
+fn pace(session: &str) -> Duration {
+    let limit = session.split(';').find_map(|p| {
+        let seconds = p.trim().strip_prefix("timeout=")?;
+        seconds.parse::<u16>().ok()
+    });
+    Duration::from_secs_f32(limit.map_or(PATIENCE, f32::from).max(1.0) / 3.0)
 }
 
 /// Name der Videospur in der Beschreibung.

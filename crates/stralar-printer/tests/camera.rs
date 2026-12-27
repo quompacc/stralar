@@ -74,7 +74,7 @@ fn serve(mut line: Line, log: &Mutex<String>, on: bool) -> std::io::Result<()> {
                 "DESCRIBE" => {
                     "RTSP/1.0 200 OK\r\nContent-Length: 38\r\n\r\nm=video 0 RTP/AVP 96\r\na=control:track1"
                 }
-                "SETUP" => "RTSP/1.0 200 OK\r\nSession: 77;timeout=65\r\n\r\n",
+                "SETUP" => "RTSP/1.0 200 OK\r\nSession: 77;timeout=1\r\n\r\n",
                 _ => "RTSP/1.0 200 OK\r\n\r\n",
             };
             line.write_all(answer.as_bytes())?;
@@ -126,6 +126,10 @@ fn the_picture_arrives_and_stops_when_nobody_looks() {
         assert!(is.abs_diff(want) < 6, "{middle:?}");
     }
     assert_eq!(camera.look().0, Sight::Live);
+    // Die Kamera gibt eine Sekunde Frist. Also kommen Lebenszeichen, auch ohne neue Bilder
+    let since = Instant::now();
+    wait(|| (log.lock().unwrap().matches("GET_PARAMETER").count() > 1).then_some(()));
+    assert!(since.elapsed() < Duration::from_secs(3));
     drop(camera);
     // Es verabschiedet sich, der Code steht nirgends im Klartext
     wait(|| log.lock().unwrap().contains("TEARDOWN").then_some(()));

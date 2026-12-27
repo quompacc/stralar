@@ -148,7 +148,8 @@ Nachricht bittet um den Zustand, ein Test wacht darüber. Senden gibt es noch ni
 - Ein bekannter Drucker wird gleich beim Start verbunden.
 - Das Kamerabild (`camera.rs`) kommt als H.264 über RTSP, verschlüsselt und nur nach derselben
   Ausweisprüfung. Es läuft, solange die Seite „Drucker“ zu sehen ist, und endet fünf Sekunden nach dem
-  letzten Hinsehen. Am Drucker muss die Live-Ansicht im Netzwerk an sein. A1 und P1 schicken ihr Bild
+  letzten Hinsehen. Die Kamera verlangt Lebenszeichen und nennt die Frist beim Verbinden, eine X1 nur
+  zehn Sekunden. Am Drucker muss die Live-Ansicht im Netzwerk an sein. A1 und P1 schicken ihr Bild
   anders, das fehlt noch.
 - `rusty_h264-decoder` entpackt es, reines Rust und ohne seine Beschleunigung, die am Speicherschutz
   vorbeigeht: gut 2 ms je Bild, Punkt für Punkt wie ffmpeg.

@@ -59,6 +59,30 @@ fn talk(mut s: Line, world: &Shared, first: &str) -> std::io::Result<()> {
         } else if text.contains("pushall") {
             s.write_all(&report(first))?;
             mine.clear();
+        } else if let Some(state) = [
+            ("pause", "PAUSE"),
+            ("resume", "RUNNING"),
+            ("stop", "FAILED"),
+        ]
+        .iter()
+        .find(|c| text.contains(&format!("\"command\":\"{}\"", c.0)))
+        .map(|c| c.1)
+        {
+            let from = text.find("{\"print\"").unwrap();
+            let mut answer: serde_json::Value = serde_json::from_str(&text[from..]).unwrap();
+            let mut w = world.lock().unwrap();
+            w.orders.push(answer["print"].clone());
+            answer["print"]["result"] = if w.refuses { "fail" } else { "success" }.into();
+            answer["print"]["reason"] = format!("{:120}", "").into();
+            s.write_all(&report(&answer.to_string()))?;
+            if !w.refuses {
+                let news = format!(
+                    r#"{{"print":{{"gcode_state":"{state}","pad":"{:200}"}}}}"#,
+                    ""
+                );
+                s.write_all(&report(&news))?;
+            }
+            mine.clear();
         } else if text.contains("project_file") {
             // Bestätigter Empfang: 0x32
             assert_eq!(mine[0], 0x32);
@@ -418,4 +442,37 @@ fn a_foreign_card_gets_nothing() {
     let end = wait(|| Some(s.stage()).filter(|s| matches!(s, Stage::Failed(_))));
     assert_eq!(failed(end), "Der Drucker hat die Anmeldung abgelehnt");
     assert!(other.world.lock().unwrap().card.is_empty());
+}
+
+#[test]
+fn a_running_print_can_be_paused_resumed_and_stopped() {
+    let p = printer(true, &IDLE.replace("FINISH", "RUNNING"));
+    let now = |a: Activity| {
+        wait(|| {
+            let v = p.link.view();
+            v.status.filter(|s| s.activity == a).map(|_| ())
+        });
+    };
+    assert_eq!(p.link.control(Control::Resume), None, "nothing to resume");
+    for (what, then) in [
+        (Control::Pause, Activity::Paused),
+        (Control::Resume, Activity::Printing),
+        (Control::Stop, Activity::Failed),
+    ] {
+        let number = p.link.control(what).unwrap();
+        now(then);
+        assert_eq!(p.link.view().answer, Some((number, Answer::Taken)));
+        assert_eq!(p.link.control(what), None, "once is enough");
+    }
+    assert_eq!(p.world.lock().unwrap().orders.len(), 3);
+    let p = printer(
+        true,
+        &IDLE.replace("1830F", "1A30F").replace("FINISH", "RUNNING"),
+    );
+    assert_eq!(p.link.control(Control::Stop), None, "locked");
+    let p = printer(true, &IDLE.replace("FINISH", "RUNNING"));
+    p.world.lock().unwrap().refuses = true;
+    let number = p.link.control(Control::Pause).unwrap();
+    let answer = wait(|| p.link.view().answer);
+    assert!(answer.0 == number && matches!(answer.1, Answer::Denied(_)));
 }

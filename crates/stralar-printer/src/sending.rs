@@ -6,7 +6,7 @@
 use crate::cert::Pin;
 use crate::fit::{can_send, misfits};
 use crate::ftp::{PORT, Trouble, upload};
-use crate::link::{Answer, Link, Shared, View};
+use crate::link::{Answer, Link, Shared, View, number};
 use crate::parcel::Parcel;
 use crate::status::Activity;
 use crate::tls::place;
@@ -158,8 +158,7 @@ fn ready(view: &View, order: &Order) -> Result<(), String> {
 }
 
 fn start(job: &Job, shared: &Shared, order: &Order, file: &str) -> Result<(), String> {
-    let number = std::time::SystemTime::UNIX_EPOCH.elapsed();
-    let number = number.map_or(1, |d| d.as_millis()).to_string();
+    let number = number();
     let text = command(order, file, &number);
     // Zwischen Prüfung und Befehl liegt nichts mehr, was dauert
     if job.stop.load(Relaxed) {

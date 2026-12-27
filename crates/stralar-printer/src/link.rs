@@ -53,7 +53,13 @@ pub enum Answer {
     Unsent,
 }
 
-/// Die Bitte um den ganzen Zustand. Sonst geht nur noch ein Druckauftrag hinaus.
+/// Eine Nummer für einen Auftrag. Fremde Programme zählen anders, sie kommt also nur einmal vor.
+pub(crate) fn number() -> String {
+    let since = std::time::SystemTime::UNIX_EPOCH.elapsed();
+    since.map_or(1, |d| d.as_micros()).to_string()
+}
+
+/// Die Bitte um den ganzen Zustand. Sonst gehen nur Aufträge aus der Ablage hinaus.
 const ASK: &str =
     r#"{"pushing":{"sequence_id":"0","command":"pushall","version":1,"push_target":1}}"#;
 /// So lange darf es still sein, bevor die Verbindung als tot gilt, in Sekunden.
@@ -258,7 +264,8 @@ fn hear(shared: &Shared, known: &mut Map<String, Value>, message: &[u8]) {
         return;
     };
     // Der Drucker wiederholt Aufträge samt Ergebnis. Das ist kein Zustand
-    if print.get("command").and_then(Value::as_str) == Some("project_file") {
+    let command = print.get("command").and_then(Value::as_str);
+    if command.is_some_and(crate::control::is_order) {
         let text = |key: &str| {
             print
                 .get(key)

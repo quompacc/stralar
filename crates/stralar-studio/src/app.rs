@@ -215,6 +215,9 @@ impl App {
         }
         s.device.follow();
         s.follow_stock();
+        if let Some(note) = s.device.note.take() {
+            s.message = Some(note);
+        }
         if s.device.out.follow() {
             s.message = Some("Der Druck beginnt".into());
         }

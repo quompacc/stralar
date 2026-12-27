@@ -6,6 +6,7 @@ use crate::icons::Icon;
 use crate::state::State;
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
+use crate::view_control::controls;
 use crate::view_preview::duration;
 use crate::view_print;
 use crate::view_side::{self, PAD, color, label, with_nozzle};
@@ -31,6 +32,7 @@ pub fn page(ui: &mut Ui, s: &mut State, body: Rect, connect: &dyn Fn(&mut Device
                 model.unwrap_or("Unbekanntes Modell"),
                 status,
                 sight,
+                &mut s.device,
             );
         }
         _ => nothing(ui, area, &view.phase),
@@ -103,7 +105,14 @@ fn ratio(p: Option<&Picture>) -> f32 {
     p.map_or(1760.0 / 1080.0, |p| p.width as f32 / p.height as f32)
 }
 
-fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status, camera: Option<(Sight, f32)>) {
+fn overview(
+    ui: &mut Ui,
+    area: Rect,
+    model: &str,
+    p: &Status,
+    camera: Option<(Sight, f32)>,
+    d: &mut Device,
+) {
     let t = ui.theme;
     let most = area.w - 48.0;
     // Mit Kamera ist alles so breit wie das Bild, und darunter bleibt Platz für den Rest
@@ -114,7 +123,7 @@ fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status, camera: Option<(Si
     let x = area.x + (area.w - w) / 2.0;
     let over = high.map_or(0.0, |h| h + 14.0);
     let rows = p.trays.len().div_ceil(2).max(1) as f32;
-    let up = ui.scroll(ui_id("device"), area, over + 366.0 + rows * 74.0);
+    let up = ui.scroll(ui_id("device"), area, over + 416.0 + rows * 74.0);
     ui.push_clip(area);
     let mut y = area.y + 20.0 - up;
     if let (Some((sight, _)), Some(h)) = (camera, high) {
@@ -126,7 +135,7 @@ fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status, camera: Option<(Si
         Activity::Preparing | Activity::Printing | Activity::Paused
     );
     let job = p.job.as_ref().filter(|_| busy);
-    let now = rect(x, y, w, if job.is_some() { 148.0 } else { 92.0 });
+    let now = rect(x, y, w, if job.is_some() { 198.0 } else { 92.0 });
     ui.panel(now, 16.0, t.surface, t.border);
     ui.text_in(x + 20.0, y + 30.0, w - 200.0, 20.0, Bold, t.text, model);
     let (text, ink) = activity(p, &t);
@@ -155,7 +164,8 @@ fn overview(ui: &mut Ui, area: Rect, model: &str, p: &Status, camera: Option<(Si
             if let Some((now, all)) = p.layer {
                 facts += &format!(", Schicht {now} von {all}");
             }
-            ui.text(x + 20.0, y + 118.0, 13.0, Regular, t.dim, &facts);
+            ui.text(x + 20.0, y + 112.0, 13.0, Regular, t.dim, &facts);
+            controls(ui, d, p, rect(x + 20.0, y + 142.0, w - 40.0, 0.0));
         }
         None => ui.text(x + 20.0, y + 64.0, 14.0, Regular, t.dim, "Kein Druck läuft"),
     }

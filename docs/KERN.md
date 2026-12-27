@@ -138,8 +138,8 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 ## Verbindung zum Drucker
 
 `stralar-printer` spricht im eigenen Netz mit Druckern von Bambu Lab. Es liest
-Zustand und Kamerabild und schickt Drucke. Zwei Nachrichten gehen hinaus: die Bitte um den Zustand und
-der Druckauftrag. Tests wachen darüber.
+Zustand und Kamerabild, schickt Drucke und greift in laufende ein. Hinaus gehen nur die Bitte um den
+Zustand, der Druckauftrag, Anhalten, Weiterdrucken und Abbrechen. Tests wachen darüber.
 
 - Der Drucker weist sich mit einem Zertifikat aus. Der Anfang der Seriennummer darin nennt das Modell.
 - Beim ersten Verbinden merkt sich das Programm den Schlüssel. Meldet sich unter der Adresse später ein
@@ -177,6 +177,8 @@ anderen suchen die Datei an anderer Stelle.
   Der Name endet auf `_stralar`, damit keine fremde Datei überschrieben wird.
 - Zuordnung: Platznummer in der Datei → Fach, −1 für unbenutzte. Die Außenspule druckt nur allein und mit
   ausgeschalteter Materialeinheit.
+- Anhalten, weiterdrucken, abbrechen (`control.rs`): nur wenn es zum gemeldeten Zustand passt. Reißt die
+  Verbindung vorher ab, verfällt der Befehl. Vor dem Abbrechen fragt die Oberfläche einmal nach.
 - Ohne Entwicklermodus nimmt neuere Firmware Aufträge nur vom Hersteller an. Der Drucker meldet das (`fun`).
 
 Erster echter Druck am 27.12.2026 auf einem X1 Carbon, ein Material aus der Materialeinheit: Vorschaubild auf

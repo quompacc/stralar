@@ -3,9 +3,20 @@
 use crate::order::Outgoing;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use stralar_printer::{
-    Camera, Link, Login, Order, Phase, Picture, Pin, Sending, Sight, View, host,
+    Answer, Camera, Control, Link, Login, Order, Phase, Picture, Pin, Sending, Sight, View, host,
 };
+
+/// Antwortet der Drucker so lange nicht, darf man es noch einmal versuchen.
+const PATIENCE: Duration = Duration::from_secs(15);
+
+/// Ein Befehl, auf dessen Wirkung gewartet wird.
+struct Asked {
+    what: Control,
+    number: String,
+    since: Instant,
+}
 
 #[derive(Default)]
 pub struct Device {
@@ -21,6 +32,11 @@ pub struct Device {
     pub picture: Option<Arc<Picture>>,
     /// Ein Druck auf dem Weg dorthin.
     pub out: Outgoing,
+    /// Ob gerade gefragt wird, ob der Druck wirklich abgebrochen werden soll.
+    pub sure: bool,
+    asked: Option<Asked>,
+    /// Eine Meldung für den Nutzer, die noch niemand gezeigt hat.
+    pub note: Option<String>,
     /// Von Hand getrennt: Dann verbindet sich das Programm nicht von selbst wieder.
     rests: bool,
 }
@@ -51,6 +67,8 @@ impl Device {
 
     pub fn disconnect(&mut self) {
         self.link = None;
+        self.asked = None;
+        self.sure = false;
         self.out.stop();
         self.close_camera();
         self.view = View::default();
@@ -114,10 +132,46 @@ impl Device {
         }
     }
 
+    /// Greift in den laufenden Druck ein.
+    pub fn control(&mut self, what: Control) {
+        self.asked = self.link.as_ref().and_then(|l| {
+            Some(Asked {
+                what,
+                number: l.control(what)?,
+                since: Instant::now(),
+            })
+        });
+    }
+
+    /// Ob der Drucker auf einen Befehl noch nicht reagiert hat.
+    pub fn is_asked(&self) -> bool {
+        self.asked
+            .as_ref()
+            .is_some_and(|a| a.since.elapsed() < PATIENCE)
+    }
+
+    /// Sieht nach, was aus dem letzten Befehl wurde.
+    fn settle(&mut self) {
+        let status = self.view.status.as_ref();
+        let suits = |c: Control| status.is_some_and(|s| c.suits(s.activity));
+        self.sure &= suits(Control::Stop);
+        let Some(asked) = &self.asked else { return };
+        let answer = self.view.answer.as_ref();
+        let answer = answer.filter(|(n, _)| *n == asked.number).map(|a| &a.1);
+        self.note = match answer {
+            Some(Answer::Denied(_)) => Some("Der Drucker hat das abgelehnt".into()),
+            Some(Answer::Unsent) => Some("Verbindung abgerissen, nichts geschehen".into()),
+            _ if suits(asked.what) => return,
+            _ => None,
+        };
+        self.asked = None;
+    }
+
     /// Holt den neuesten Stand.
     pub fn follow(&mut self) {
         let Some(link) = &self.link else { return };
         self.view = link.view();
+        self.settle();
         if let (Phase::Online, Some(id)) = (&self.view.phase, &self.view.identity) {
             self.known = Some(id.pin);
         }

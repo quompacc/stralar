@@ -210,3 +210,26 @@ fn the_order_says_what_the_printer_needs() {
     let again = b.app.portrait(&mut b.gfx).unwrap();
     assert!(b.app.state.order(again).is_none());
 }
+
+#[test]
+fn stopping_asks_first() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = Bench::new(theme) else {
+            return;
+        };
+        b.app.state.page = Page::Device;
+        b.app.state.device.view = view("X1 Carbon", 0.4);
+        let set = |b: &mut Bench, a| b.app.state.device.view.status.as_mut().unwrap().activity = a;
+        set(&mut b, Activity::Printing);
+        b.picture(&format!("{look}-druckt"));
+        // Der Knopf ganz rechts in der Karte des Drucks
+        b.click(860.0, 245.0);
+        assert!(b.app.state.device.sure);
+        b.picture(&format!("{look}-abbrechen"));
+        // Derselbe Platz heißt jetzt „Nein“: Ein Doppelklick bricht nichts ab
+        b.click(860.0, 245.0);
+        assert!(!b.app.state.device.sure && !b.app.state.device.is_asked());
+        set(&mut b, Activity::Paused);
+        b.picture(&format!("{look}-angehalten"));
+    }
+}

@@ -1,0 +1,59 @@
+//! Greift in einen laufenden Druck ein: anhalten, weiterdrucken, abbrechen.
+
+use crate::link::{Link, Phase};
+use crate::status::Activity;
+use serde_json::json;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Pause,
+    Resume,
+    Stop,
+}
+
+impl Control {
+    /// Ob es bei diesem Zustand etwas zu tun gibt.
+    pub fn suits(self, now: Activity) -> bool {
+        match self {
+            Self::Pause => now == Activity::Printing,
+            Self::Resume => now == Activity::Paused,
+            Self::Stop => matches!(
+                now,
+                Activity::Preparing | Activity::Printing | Activity::Paused
+            ),
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Pause => "pause",
+            Self::Resume => "resume",
+            Self::Stop => "stop",
+        }
+    }
+}
+
+/// Ob der Drucker mit so einer Meldung einen Auftrag bestätigt.
+pub(crate) fn is_order(command: &str) -> bool {
+    let all = [Control::Pause, Control::Resume, Control::Stop];
+    command == "project_file" || all.iter().any(|c| c.word() == command)
+}
+
+impl Link {
+    /// Schickt den Befehl, wenn er zum Zustand passt, und gibt seine Nummer zurück. Unter ihr
+    /// steht später die Antwort in [`View::answer`](crate::View::answer).
+    pub fn control(&self, what: Control) -> Option<String> {
+        let view = self.0.view();
+        let status = view.status.filter(|_| view.phase == Phase::Online)?;
+        let mut outbox = self.0.outbox();
+        if status.locked || !what.suits(status.activity) || outbox.is_some() {
+            return None;
+        }
+        let number = crate::link::number();
+        let order = json!({ "print": {
+            "sequence_id": number, "command": what.word(), "param": "",
+        } });
+        *outbox = Some((number.clone(), order.to_string()));
+        Some(number)
+    }
+}

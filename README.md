@@ -18,7 +18,7 @@ einem X1 Carbon.
 | `crates/stralar-data` | Drucker, Profile, Filamente und alle Einstellungen |
 | `crates/stralar-mesh` | Teile laden (3MF, STL), hinlegen, zerschneiden, bemalen, kombinieren, beschriften |
 | `crates/stralar-gcode` | G-Code lesen, prüfen, Fortschritt neu schreiben |
-| `crates/stralar-printer` | Drucker im Netz: Zustand und Kamerabild holen, Modell und Düse vergleichen, Drucke senden |
+| `crates/stralar-printer` | Drucker im Netz: Zustand und Kamerabild holen, Modell und Düse vergleichen, Drucke senden, anhalten und abbrechen |
 | `crates/stralar-core` | der Rechenkern: [docs/KERN.md](docs/KERN.md) |
 | `crates/stralar-engine` | Einstellungen für den Kern, daraus geprüfter G-Code |
 | `crates/stralar-studio` | Fenster und Oberfläche |

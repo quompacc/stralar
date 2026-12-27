@@ -1,10 +1,12 @@
 //! Spricht mit Druckern von Bambu Lab im eigenen Netz.
 //!
-//! Es liest den Zustand und das Kamerabild und kann einen Druck senden (`sending.rs`). Vor dem
-//! Start wird geprüft, ob er zum Drucker passt. Andere Befehle gibt es nicht.
+//! Es liest den Zustand und das Kamerabild und kann einen Druck senden (`sending.rs`),
+//! anhalten und abbrechen (`control.rs`). Vor dem Start wird geprüft, ob er zum Drucker passt.
+//! Andere Befehle gibt es nicht.
 
 mod camera;
 mod cert;
+mod control;
 mod fit;
 mod ftp;
 mod link;
@@ -21,6 +23,7 @@ mod zip;
 
 pub use camera::{Camera, Picture, Sight};
 pub use cert::{Identity, Pin};
+pub use control::Control;
 pub use fit::{Misfit, can_send, misfits};
 pub use link::{Answer, Link, Login, Phase, View};
 pub use parcel::{Parcel, Spool};

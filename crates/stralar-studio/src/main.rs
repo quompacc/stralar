@@ -22,6 +22,7 @@ mod system;
 mod theme;
 mod ui;
 mod view_compose;
+mod view_control;
 mod view_device;
 mod view_expert;
 mod view_filament;

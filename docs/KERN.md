@@ -71,6 +71,8 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
 
 - **Was Halt braucht** (`need.rs`): alles flacher als der eingestellte Winkel. Eine einzelne kleine
   Stufe zählt nicht, eine Schräge aus vielen kleinen Stufen schon.
+- **Fester Stand** (`tree.rs`, `standing` in `mod.rs`): Endet ein Stamm auf dem Teil, sucht er dort eine Stelle für
+  den ganzen Fuß. Keine Schicht steht weiter über, als ein Ast sich neigen darf. Vorher ragten Füße an Kanten in die Luft.
 - **Luft** (`room.rs`): über und unter jeder Stütze bleiben 0,2 mm frei, mindestens eine Schicht.
   Im alten Kern galt das nur für Säulen, Bäume klebten am Teil.
 - **Bäume** (`tree.rs`): die Methode der Einflussbereiche. Sie stammt aus Cura, auch Orca und Bambu

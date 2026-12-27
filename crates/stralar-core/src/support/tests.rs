@@ -2,7 +2,7 @@ use super::*;
 use crate::cut::cut;
 use crate::cut::tests::cuboid;
 use crate::heights;
-use crate::region::square;
+use crate::region::{Spot, square};
 
 /// Tisch mit einem Bein: Platte 40 × 40 ab 20 mm Höhe.
 fn table() -> Vec<Cut> {
@@ -241,5 +241,53 @@ fn paint_decides_where_supports_go() {
         );
         let all = run(&cuts, &auto)[98].dense.area();
         assert!((all - rest[98].dense.area() - 100.0).abs() < 12.0);
+    }
+}
+
+/// Ein Dach über einer Bodenplatte, beide enden an derselben Kante: Dort endeten Stämme mit der
+/// Hälfte ihres Fußes in der Luft.
+#[test]
+fn nothing_sticks_out_over_the_edge_it_stands_on() {
+    let block = |low: Spot, high: Spot| {
+        Region::new([vec![low, [high[0], low[1]], high, [low[0], high[1]]]])
+    };
+    let wall = block([0.0, 0.0], [36.0, 4.0]);
+    let foot = block([0.0, 0.0], [36.0, 18.0]);
+    let cuts: Vec<Cut> = (0..90)
+        .map(|i| Cut {
+            z: 0.2 * f64::from(i) + 0.1,
+            height: 0.2,
+            region: match i {
+                0..15 | 75.. => foot.clone(),
+                _ => wall.clone(),
+            },
+        })
+        .collect();
+    for gap in [0.0, 0.2] {
+        let s = Support {
+            gap,
+            ..Support::default()
+        };
+        let layers = run(&cuts, &s);
+        let first = if gap > 0.0 { 16 } else { 15 };
+        let step = 0.2 * s.branch_angle.to_radians().tan() + 0.1;
+        assert!(!layers[40].area.is_empty(), "nothing to check");
+        // Der Spalt zwischen Teil und Nachbarstamm wird überspannt, er hat auf beiden Seiten Halt
+        let held = layers[first - 1].area.plus(&foot).without_slits(1.1);
+        let out = layers[first].area.minus(&held.grown(step));
+        assert!(
+            out.area() < 0.05,
+            "gap {gap}: {} mm² of the feet hang in the air, {:?}",
+            out.area(),
+            out.bounds()
+        );
+        for i in first + 1..75 - s.roof - 1 {
+            let held = layers[i - 1].area.grown(step);
+            let out = layers[i].area.minus(&held).area();
+            assert!(out < 0.05, "gap {gap}, layer {i}: {out} mm² too far out");
+        }
+        let roof = foot.minus(&wall.grown(1.0));
+        let top = &layers[if gap > 0.0 { 73 } else { 74 }].area;
+        assert!(roof.minus(top).area() < 1.0, "the roof is not held");
     }
 }

@@ -9,7 +9,7 @@
 //! 3. Der ganze Baum wird geglättet (`smooth`).
 
 use super::room::Room;
-use super::{Shape, Support};
+use super::{Ground, Shape, Support};
 use crate::Watch;
 use crate::cut::Cut;
 use crate::region::{Region, Spot, disk};
@@ -59,13 +59,14 @@ struct Node {
 pub fn shapes(
     contacts: &[Region],
     mut room: Room,
+    ground: &Ground,
     cuts: &[Cut],
     s: &Support,
     width: f64,
     watch: Watch,
 ) -> Option<Vec<Shape>> {
     let mut tree = spread(contacts, &mut room, cuts, s, width, watch.part(0.0, 0.6))?;
-    settle(&mut tree, s.plate_only);
+    settle(&mut tree, ground, s.plate_only);
     smooth(&mut tree, &mut room, watch.part(0.6, 0.8))?;
     crate::parallel(contacts.len(), watch.part(0.8, 1.0), |i| {
         let mut out = Shape::default();
@@ -82,7 +83,11 @@ pub fn shapes(
                 .filter_map(|n| Some(disk(n.at?, n.radius + 0.5)))
                 .collect();
             if !disks.is_empty() {
-                out.add_dense(&Region::all(&disks).minus(&room.closed[i]), k);
+                let mut disks = Region::all(&disks).minus(&room.closed[i]);
+                if let Some(g) = ground.at(i - k) {
+                    disks = disks.within(&g.grown(room.steps[i] * k as f64));
+                }
+                out.add_dense(&disks, k);
             }
         }
         let height = cuts[i].z - cuts[0].z;
@@ -279,12 +284,14 @@ fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
 }
 
 /// Legt von unten nach oben fest, wo jeder Ast wirklich steht.
-fn settle(tree: &mut [Vec<Node>], plate_only: bool) {
+fn settle(tree: &mut [Vec<Node>], ground: &Ground, plate_only: bool) {
     for i in 0..tree.len() {
         let (low, high) = tree.split_at_mut(i + 1);
         for (k, node) in low[i].iter_mut().enumerate() {
             if node.below.is_none() && !(plate_only && i > 0) {
-                node.at = node.area.nearest(node.hint);
+                let good = ground.at(i).filter(|_| i > 0);
+                let firm = good.and_then(|g| firm(node, g));
+                node.at = firm.unwrap_or_else(|| node.area.clone()).nearest(node.hint);
             }
             for above in &node.above {
                 let up = &mut high[0][*above];
@@ -293,6 +300,14 @@ fn settle(tree: &mut [Vec<Node>], plate_only: bool) {
             }
         }
     }
+}
+
+/// Wo ein Ast, der auf dem Teil endet, möglichst mit dem ganzen Fuß auf `ground` steht.
+fn firm(node: &Node, ground: &Region) -> Option<Region> {
+    [1.0, 0.5, 0.0, -0.5]
+        .iter()
+        .map(|inside| node.area.within(&ground.grown(-inside * node.radius)))
+        .find(|r| !r.is_empty())
 }
 
 /// Zieht jeden Ast zwischen seine Nachbarn darüber und darunter, bis er in Bögen

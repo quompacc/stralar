@@ -134,7 +134,14 @@ pub fn support(
     }
     let room = Room::new(outlines, cuts, s, watch.part(0.1, 0.2))?;
     let shapes = match s.kind {
-        Kind::Tree => tree::shapes(&contacts, room, cuts, s, width, watch.part(0.2, 0.9))?,
+        Kind::Tree => {
+            let ground = Ground {
+                outlines,
+                under: grounds(s, cuts),
+            };
+            let watch = watch.part(0.2, 0.9);
+            tree::shapes(&contacts, room, &ground, cuts, s, width, watch)?
+        }
         Kind::Column => column::shapes(&contacts, &room, s, width, watch.part(0.2, 0.9))?,
     };
     let shapes = standing(shapes, outlines, s, cuts);
@@ -177,24 +184,52 @@ fn over(s: &Support, cuts: &[Cut], b: usize) -> usize {
     k
 }
 
+/// Je Schicht das höchste Stück Teil, auf dem eine Stütze dort beginnen kann.
+fn grounds(s: &Support, cuts: &[Cut]) -> Vec<Option<usize>> {
+    let mut foot = vec![None; cuts.len() + 1];
+    for b in 0..cuts.len() {
+        foot[over(s, cuts, b).min(cuts.len())] = Some(b);
+    }
+    foot
+}
+
+/// Das Teil als Boden für Stützen.
+struct Ground<'a> {
+    outlines: &'a [Region],
+    under: Vec<Option<usize>>,
+}
+
+impl Ground<'_> {
+    /// Worauf eine Stütze steht, die in Schicht `i` beginnt.
+    fn at(&self, i: usize) -> Option<&Region> {
+        self.under[i].map(|b| &self.outlines[b])
+    }
+}
+
 /// So weit darf eine Säule je Schicht überstehen, in Millimetern.
 const LEAN: f64 = 0.02;
 
 /// Lässt weg, was selbst in der Luft hinge: Jedes Stück braucht etwas unter sich.
 fn standing(mut shapes: Vec<Shape>, outlines: &[Region], s: &Support, cuts: &[Cut]) -> Vec<Shape> {
-    // Das höchste Stück Teil, auf dem eine Stütze in dieser Schicht stehen kann
-    let mut foot = vec![None; cuts.len() + 1];
-    for b in 0..cuts.len() {
-        foot[over(s, cuts, b).min(cuts.len())] = Some(b);
-    }
+    let foot = grounds(s, cuts);
+    let slope = s.branch_angle.clamp(1.0, 80.0).to_radians().tan();
     let mut below = Region::default();
     for (i, shape) in shapes.iter_mut().enumerate() {
-        let all = shape.base.plus(&shape.dense);
         if i > 0 {
             let mut ground = vec![&below];
             if let Some(k) = foot[i].filter(|_| !s.plate_only) {
                 ground.push(&outlines[k]);
             }
+            if s.kind == Kind::Tree {
+                // Weiter als ein Ast sich neigt, trägt die Schicht darunter nicht. Der Spalt
+                // zwischen Stütze und Teil zählt mit, sonst bliebe er darüber offen.
+                let held = Region::all(ground.iter().copied());
+                let held = held.without_slits(2.0 * s.side_gap);
+                shape.base = shape
+                    .base
+                    .within(&held.grown(cuts[i].height * slope + LEAN));
+            }
+            let all = shape.base.plus(&shape.dense);
             below = if s.plate_only && s.kind == Kind::Column {
                 // Ein Zipfel, der durch ein Loch zum Bett reicht, trägt nicht die ganze Fläche
                 all.within(&below.grown(LEAN))
@@ -204,7 +239,7 @@ fn standing(mut shapes: Vec<Shape>, outlines: &[Region], s: &Support, cuts: &[Cu
             shape.base = shape.base.within(&below);
             shape.dense = shape.dense.within(&below);
         } else {
-            below = all;
+            below = shape.base.plus(&shape.dense);
         }
     }
     shapes

@@ -1,6 +1,8 @@
 use crate::adaptive::adaptive;
+use crate::adhesion::{on_raft, surround};
 use crate::cut::Cut;
-use crate::infill::{Line, fill};
+use crate::infill::{Fill, Line, fill};
+use crate::order::Kind;
 use crate::params::{Params, Pattern};
 use crate::region::Region;
 use crate::support::{SupportLayer, support};
@@ -15,10 +17,17 @@ pub struct LayerPlan {
     pub outline: Region,
     pub walls: Vec<Wall>,
     pub sparse: Vec<Line>,
-    pub solid: Vec<Line>,
+    /// Boden und volle Schichten innen. Je Fläche eine Liste, deren Reihenfolge zählt.
+    pub solid: Vec<Vec<Line>>,
+    /// Oberseite, ebenso.
+    pub top: Vec<Vec<Line>>,
+    /// Was oben sichtbar bleibt.
+    pub visible: Region,
     pub bridge: Vec<Line>,
     pub gaps: Vec<Line>,
     pub support: SupportLayer,
+    pub brim: Vec<Wall>,
+    pub skirt: Vec<Wall>,
 }
 
 /// `None`, wenn `stop` abbricht.
@@ -38,26 +47,28 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             fixed(outline, shell)
         }
     };
-    let shells = crate::parallel(cuts.len(), stop, |i| make(&outlines[i], &p.shell(false)))?;
+    let shells = crate::parallel(cuts.len(), stop, |i| make(&outlines[i], &p.shell(1)))?;
     let (rings, inside): (Vec<_>, Vec<_>) = shells.into_iter().map(|w| (w.walls, w.inside)).unzip();
     let kinds = surfaces(&outlines, &inside, p, stop)?;
     let below = match &p.support {
         Some(s) => {
-            let first = p.first_layer_width.unwrap_or(p.line_width);
-            support(&outlines, cuts, s, [p.line_width, first], stop)?
+            let widths = [1, p.adhesion.raft].map(|l| p.width(Kind::Support, l));
+            support(&outlines, cuts, s, widths, stop)?
         }
         None => vec![SupportLayer::default(); cuts.len()],
     };
-    crate::parallel(cuts.len(), stop, |i| {
-        let first = i == 0;
-        let width = |w: f64| p.first_layer_width.filter(|_| first).unwrap_or(w);
+    let plans = crate::parallel(cuts.len(), stop, |i| {
+        // Auf einem Floß ist nichts am Teil mehr die erste Schicht
+        let layer = i + p.adhesion.raft;
+        let first = layer == 0;
+        let width = |kind: Kind| p.width(kind, layer);
         let (mut outline, mut walls) = (outlines[i].clone(), rings[i].clone());
         let mut s = kinds[i].clone();
         if first && (p.elephant_foot > 0.0 || p.first_layer_width.is_some()) {
             // Erst jetzt, nach der Aufteilung: Mit dem Einzug und den breiteren Wänden
             // der ersten Schicht sähe die zweite rundum wie ein Überhang aus
             outline = outline.grown(-p.elephant_foot);
-            let real = make(&outline, &p.shell(true));
+            let real = make(&outline, &p.shell(0));
             walls = real.walls;
             for r in s.parts_mut() {
                 *r = r.within(&real.inside);
@@ -68,39 +79,40 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
         } else {
             p.angle_in(p.angle, i)
         };
-        let sparse = fill(
-            &s.sparse,
-            p.pattern,
-            width(p.sparse_width),
-            p.density,
+        let sparse = Fill {
+            pattern: p.pattern,
+            width: width(Kind::Sparse),
+            density: p.density,
             angle,
-            i as f64 * p.shift * p.sparse_width,
-            cuts[i].z,
-        );
-        // Gleich gefüllte Flächen zusammen, dann gibt es an ihren Grenzen keine Naht
-        let mut inner = vec![&s.solid];
-        let mut solid = Vec::new();
+            shift: i as f64 * p.shift * p.sparse_width,
+            z: cuts[i].z,
+            link: p.link,
+        };
         let straight = p.angle_in(p.solid_angle, i);
-        for (r, pattern, w) in [
-            (&s.top, p.top_pattern, p.top_width),
-            (&s.bottom, p.bottom_pattern, p.solid_width),
-        ] {
-            if pattern == Pattern::Lines && w == p.solid_width {
-                inner.push(r);
-            } else {
-                solid.extend(fill(r, pattern, width(w), 1.0, straight, 0.0, 0.0));
+        let full = |r: &Region, pattern: Pattern, kind: Kind| -> Vec<Vec<Line>> {
+            let link = p.link;
+            let f = Fill::full(pattern, width(kind), straight);
+            if pattern == Pattern::Lines {
+                let lines = fill(r, &Fill { link, ..f });
+                return lines.into_iter().map(|l| vec![l]).collect();
             }
-        }
-        let inner = Region::all(inner);
-        solid.extend(fill(
-            &inner,
-            Pattern::Lines,
-            width(p.solid_width),
-            1.0,
-            straight,
-            0.0,
-            0.0,
-        ));
+            let sheets = r.islands().into_iter();
+            sheets
+                .map(|r| fill(&r, &Fill { link, ..f }))
+                .filter(|l| !l.is_empty())
+                .collect()
+        };
+        let solid = if s.bottom.is_empty() {
+            // Sieht niemand, also zählt nur der kürzeste Weg
+            full(&s.solid, Pattern::Lines, Kind::Solid)
+        } else if p.bottom_pattern == Pattern::Monotonic {
+            // Gleich gefüllte Flächen zusammen, dann gibt es an ihren Grenzen keine Naht
+            full(&s.solid.plus(&s.bottom), Pattern::Monotonic, Kind::Solid)
+        } else {
+            let mut solid = full(&s.bottom, p.bottom_pattern, Kind::Solid);
+            solid.extend(full(&s.solid, Pattern::Lines, Kind::Solid));
+            solid
+        };
         let gaps = if p.adaptive_walls {
             Region::default()
         } else {
@@ -110,22 +122,31 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             z: cuts[i].z,
             height: cuts[i].height,
             walls,
-            sparse,
+            sparse: fill(&s.sparse, &sparse),
             solid,
-            bridge: lengthwise(&s.bridge, p.line_width),
-            gaps: lengthwise(&gaps, p.line_width),
+            top: full(&s.top, p.top_pattern, Kind::Top),
+            visible: s.top,
+            bridge: lengthwise(&s.bridge, p.line_width, p.link),
+            gaps: lengthwise(&gaps, p.line_width, p.link),
             support: below[i].clone(),
             outline,
+            ..LayerPlan::default()
         }
-    })
+    })?;
+    let mut plans = on_raft(plans, p);
+    surround(&mut plans, p);
+    Some(plans)
 }
 
 /// Füllt jedes Stück entlang seiner längsten Ausdehnung.
-fn lengthwise(region: &Region, width: f64) -> Vec<Line> {
+fn lengthwise(region: &Region, width: f64, link: f64) -> Vec<Line> {
     region
         .islands()
         .iter()
-        .flat_map(|r| fill(r, Pattern::Lines, width, 1.0, main_axis(r), 0.0, 0.0))
+        .flat_map(|r| {
+            let f = Fill::full(Pattern::Lines, width, main_axis(r));
+            fill(r, &Fill { link, ..f })
+        })
         .collect()
 }
 
@@ -182,9 +203,10 @@ mod tests {
     #[test]
     fn a_ring_is_filled_without_its_hole() {
         let ring = square(0.0, 0.0, 20.0).minus(&square(5.0, 5.0, 10.0));
-        let length: f64 = lengthwise(&ring, 0.4)
+        let length: f64 = lengthwise(&ring, 0.4, 0.0)
             .iter()
-            .map(|[a, b]| (a[0] - b[0]).hypot(a[1] - b[1]))
+            .flat_map(|l| l.windows(2))
+            .map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]))
             .sum();
         assert!((length * 0.4 - ring.area()).abs() < 10.0, "{length}");
     }

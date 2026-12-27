@@ -10,12 +10,13 @@
 
 mod support;
 mod walls;
+mod ways;
 
 use crate::{Job, Slot, find_engine};
 use serde_json::{Value, json};
 use std::process::Command;
 use std::time::Instant;
-use stralar_core::{LayerPlan, Line, Region, Sample, cut, heights, plan};
+use stralar_core::{LayerPlan, Line, Params, Region, Sample, cut, heights, plan};
 use stralar_data::{FilamentLibrary, Place::Process, Plate, Settings, printers, processes};
 use stralar_mesh::{Part, Triangle, load_stl, write_stl};
 
@@ -107,6 +108,11 @@ fn job(mut part: Part, generator: &str) -> Job {
 
 /// Was der alte Kern geplant hat, und wie lange er dafür brauchte.
 fn old(job: &Job, triangles: &[Triangle]) -> Option<(Vec<Value>, f64)> {
+    old_with_code(job, triangles).map(|(layers, ms, _)| (layers, ms))
+}
+
+/// Wie [`old`], dazu der fertige G-Code.
+fn old_with_code(job: &Job, triangles: &[Triangle]) -> Option<(Vec<Value>, f64, String)> {
     let engine = find_engine()?;
     let dir = std::env::temp_dir().join(format!(
         "stralar-vergleich-{}-{:?}",
@@ -135,11 +141,12 @@ fn old(job: &Job, triangles: &[Triangle]) -> Option<(Vec<Value>, f64)> {
         .iter()
         .filter_map(|k| times["phases"][k].as_f64())
         .sum();
+    let code = std::fs::read_to_string(dir.join("druck.gcode")).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     let Value::Array(layers) = preview["layers"].take() else {
         panic!("no layers")
     };
-    Some((layers, ms))
+    Some((layers, ms, code))
 }
 
 fn spot(v: &Value) -> [f64; 2] {
@@ -173,12 +180,16 @@ fn old_loops(layer: &Value, key: &str) -> Vec<Vec<[f64; 2]>> {
         .collect()
 }
 
-fn new_lines(lists: &[&Vec<Line>]) -> f64 {
-    lists.iter().flat_map(|l| l.iter()).map(|l| length(l)).sum()
+fn new_lines<'a>(lists: impl IntoIterator<Item = &'a Vec<Line>>) -> f64 {
+    lists.into_iter().flatten().map(|l| length(l)).sum()
 }
 
 fn run(job: &Job, triangles: &[Triangle], sample: Sample) -> (Vec<LayerPlan>, f64) {
-    let p = job.params();
+    let p = Params {
+        // Der alte Kern verbindet Linien erst später, beim Schreiben des G-Codes
+        link: 0.0,
+        ..job.params()
+    };
     let start = Instant::now();
     let top = triangles.iter().flatten().map(|p| p[2]).fold(0.0, f32::max);
     let layers = heights(f64::from(top), p.first_layer_height, p.layer_height);
@@ -229,12 +240,12 @@ fn the_new_core_matches_the_old_one() {
                     old_loops(o, "perimeters").iter().map(|l| ring(l)).sum(),
                     w.walls.iter().map(|w| w.length()).sum(),
                 ],
-                [old_lines(o, &["sparseInfill"]), new_lines(&[&w.sparse])],
+                [old_lines(o, &["sparseInfill"]), new_lines([&w.sparse])],
                 [
                     old_lines(o, &["solidInfill", "bridge"]),
-                    new_lines(&[&w.solid, &w.bridge]),
+                    new_lines(w.solid.iter().chain(&w.top).chain([&w.bridge])),
                 ],
-                [old_lines(o, &["gapFill"]), new_lines(&[&w.gaps])],
+                [old_lines(o, &["gapFill"]), new_lines([&w.gaps])],
             ];
             for (s, p) in sums.iter_mut().zip(pairs) {
                 s[0] += p[0];

@@ -28,7 +28,11 @@ fn volume(layers: &[SupportLayer]) -> f64 {
     let lines = layers
         .iter()
         .flat_map(|l| l.lines.iter().chain(&l.dense_lines));
-    let far = |[a, b]: &Line| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let far = |l: &Line| {
+        l.windows(2)
+            .map(|w| crate::thin::far(w[0], w[1]))
+            .sum::<f64>()
+    };
     0.2 * (walls.map(Wall::area).sum::<f64>() + 0.4 * lines.map(far).sum::<f64>())
 }
 

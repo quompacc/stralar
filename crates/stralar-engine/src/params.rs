@@ -1,5 +1,5 @@
 use crate::job::Job;
-use stralar_core::{Params, Pattern, Support, SupportKind};
+use stralar_core::{Adhesion, Brim, Params, Pattern, Scarf, Seam, SeamAt, Support, SupportKind};
 use stralar_data::Place::{self, Process};
 
 impl Job {
@@ -24,7 +24,9 @@ impl Job {
         let text = |key: &str| s.get(Process, key).as_str().unwrap_or("");
         let surface = |key: &str| match text(key) {
             "concentric" => Pattern::Concentric,
-            _ => Pattern::Lines,
+            "rectilinear" => Pattern::Lines,
+            "monotonicline" => Pattern::Strokes,
+            _ => Pattern::Monotonic,
         };
         let vase = s.is_on(Process, "spiralMode");
         let mirror = s.is_on(Process, "symmetricInfillYAxis");
@@ -40,6 +42,7 @@ impl Job {
                 w if w > 0.0 => w,
                 _ => solid_width,
             },
+            support_width: width("supportLineWidth"),
             first_layer_width: Some(number("initialLayerLineWidth")).filter(|w| *w > 0.0),
             walls: if vase {
                 1
@@ -91,6 +94,63 @@ impl Job {
             elephant_foot: number("elefantFootCompensation"),
             resolution: number("resolution"),
             support: self.support(),
+            adhesion: self.adhesion(),
+            seam: self.seam(),
+            infill_first: text("wallInfillOrder").starts_with("infill"),
+            avoid_walls: s.is_on(Process, "reduceCrossingWall"),
+            longest_detour: number("maxTravelDetourDistance"),
+            ..Params::default()
+        }
+    }
+
+    fn adhesion(&self) -> Adhesion {
+        let s = &self.settings;
+        let number = |key: &str| s.number(Process, key);
+        let count = |key: &str| number(key) as usize;
+        let shield = s.get(Process, "draftShield").as_str().unwrap_or("");
+        Adhesion {
+            brim: match s.get(Process, "brimType").as_str() {
+                Some("ears") => Brim::Ears,
+                Some("outer_only") => Brim::Outside,
+                _ => Brim::Both,
+            },
+            brim_width: number("brimWidth"),
+            brim_gap: number("brimObjectGap"),
+            ear_angle: number("brimEarsMaxAngle"),
+            ear_reach: number("brimEarsDetectionLength").max(0.1),
+            // Ein Windschutz ist eine Umrandung, die mindestens eine Linie hat
+            skirt_loops: match shield {
+                "limited" | "enabled" => count("skirtLoops").max(1),
+                _ => count("skirtLoops"),
+            },
+            skirt_layers: match shield {
+                "enabled" => usize::MAX,
+                _ => count("skirtHeight"),
+            },
+            skirt_gap: number("skirtDistance"),
+            raft: count("raftLayers"),
+        }
+    }
+
+    fn seam(&self) -> Seam {
+        let s = &self.settings;
+        let number = |key: &str| s.number(Process, key);
+        let slope = s.get(Process, "seamSlopeType").as_str().unwrap_or("none");
+        Seam {
+            at: match s.get(Process, "seamPosition").as_str() {
+                Some("nearest") => SeamAt::Nearest,
+                Some("sharpest") => SeamAt::Sharpest,
+                Some("back") => SeamAt::Back,
+                Some("random") => SeamAt::Random,
+                _ => SeamAt::Aligned,
+            },
+            off_overhangs: s.is_on(Process, "seamPlacementAwayFromOverhangs"),
+            scarf: (slope != "none").then(|| Scarf {
+                outer_only: slope == "external",
+                from: number("seamSlopeStartHeight").clamp(0.0, 1.0),
+                length: number("seamSlopeMinLength"),
+                angle: number("scarfAngleThreshold"),
+            }),
         }
     }
 

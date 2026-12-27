@@ -117,6 +117,10 @@ impl Region {
         self.grown(width / 2.0).grown(-width / 2.0)
     }
 
+    pub fn without_holes(&self) -> Region {
+        Self(self.0.iter().filter(|p| area(p) > 0.0).cloned().collect()).merged()
+    }
+
     /// Lässt Ecken weg, die weniger als `detail` ausmachen.
     pub fn simple(&self, detail: f64) -> Region {
         Self(simplify_paths(&self.0, detail, true))

@@ -3,7 +3,7 @@
 
 use super::{job, lathe, models, old, old_lines, ring, run};
 use serde_json::{Value, json};
-use stralar_core::{Line, Region, Sample, Wall};
+use stralar_core::{Line, Region, Sample, Spot, Wall};
 use stralar_data::Place::Support;
 use stralar_mesh::{Part, Triangle};
 
@@ -24,7 +24,7 @@ fn old_length(l: &Value) -> f64 {
 }
 
 /// Aus Linien die bedruckte Fläche.
-fn printed(lines: impl Iterator<Item = Line>, width: f64) -> Region {
+fn printed(lines: impl Iterator<Item = [Spot; 2]>, width: f64) -> Region {
     let boxes: Vec<_> = lines
         .filter_map(|[a, b]| {
             let far = (a[0] - b[0]).hypot(a[1] - b[1]);
@@ -74,7 +74,7 @@ fn supports_need_less_and_keep_their_distance() {
                     let s = &l.support;
                     let walls = s.walls.iter().chain(&s.dense_walls).map(Wall::area);
                     let lines = s.lines.iter().chain(&s.dense_lines);
-                    let far = |[a, b]: &Line| (a[0] - b[0]).hypot(a[1] - b[1]);
+                    let far = |l: &Line| super::length(l);
                     walls.sum::<f64>() / width + lines.map(far).sum::<f64>()
                 })
                 .sum();

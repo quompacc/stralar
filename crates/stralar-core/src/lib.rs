@@ -5,23 +5,31 @@
 //! Eingabe gibt immer das gleiche Ergebnis, egal wie viele Prozessorkerne rechnen.
 
 mod adaptive;
+mod adhesion;
 mod cut;
 mod infill;
+mod order;
 mod params;
 mod plan;
 mod region;
+mod rows;
+mod seam;
 mod support;
 mod surfaces;
 mod thin;
+mod travel;
 mod walls;
 mod waves;
 
 pub use adaptive::adaptive;
+pub use adhesion::{Adhesion, Brim};
 pub use cut::{Cut, Sample, cut, heights};
-pub use infill::{Line, fill};
+pub use infill::{Fill, Line, fill};
+pub use order::{Bead, Kind, Path, Step, order};
 pub use params::{Params, Pattern};
 pub use plan::{LayerPlan, plan};
 pub use region::{Region, Spot};
+pub use seam::{Scarf, Seam, SeamAt};
 pub use support::{Kind as SupportKind, Support, SupportLayer, support};
 pub use surfaces::{Surfaces, surfaces};
 pub use walls::{Shell, Wall, Walls, fixed, thin_gaps};

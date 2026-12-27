@@ -1,9 +1,17 @@
+use crate::adhesion::Adhesion;
+use crate::order::Kind;
+use crate::seam::Seam;
 use crate::support::Support;
 use crate::walls::Shell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pattern {
+    /// Linien in beliebiger Reihenfolge.
     Lines,
+    /// Linien, jede erst nach allen davor, am Rand verbunden.
+    Monotonic,
+    /// Wie `Monotonic`, aber jede Linie für sich.
+    Strokes,
     Grid,
     Triangles,
     Honeycomb,
@@ -23,6 +31,8 @@ pub struct Params {
     pub sparse_width: f64,
     pub solid_width: f64,
     pub top_width: f64,
+    /// Breite der Stützen, auch für das Floß.
+    pub support_width: f64,
     /// Ersetzt in der ersten Schicht alle Breiten.
     pub first_layer_width: Option<f64>,
 
@@ -64,7 +74,18 @@ pub struct Params {
     pub elephant_foot: f64,
     /// Kleinstes Detail der Umrisse.
     pub resolution: f64,
+    /// Nachbarn in der Füllung werden an der Wand verbunden, wenn der Weg höchstens so
+    /// viele Linienabstände lang ist.
+    pub link: f64,
     pub support: Option<Support>,
+    pub adhesion: Adhesion,
+    pub seam: Seam,
+    /// Füllung vor den Wänden.
+    pub infill_first: bool,
+    /// Leerfahrten bleiben im Teil, wenn das geht.
+    pub avoid_walls: bool,
+    /// Längster Umweg dafür, 0 ohne Grenze.
+    pub longest_detour: f64,
 }
 
 impl Default for Params {
@@ -78,14 +99,15 @@ impl Default for Params {
             sparse_width: 0.4,
             solid_width: 0.4,
             top_width: 0.4,
+            support_width: 0.4,
             first_layer_width: None,
             walls: 2,
             adaptive_walls: true,
             thin_walls: false,
             bottom_layers: 4,
             top_layers: 4,
-            top_pattern: Pattern::Lines,
-            bottom_pattern: Pattern::Lines,
+            top_pattern: Pattern::Monotonic,
+            bottom_pattern: Pattern::Monotonic,
             density: 0.2,
             pattern: Pattern::Grid,
             angle: 45.0,
@@ -102,7 +124,13 @@ impl Default for Params {
             holes: 0.0,
             elephant_foot: 0.0,
             resolution: 0.0,
+            link: 2.5,
             support: None,
+            adhesion: Adhesion::default(),
+            seam: Seam::default(),
+            infill_first: false,
+            avoid_walls: false,
+            longest_detour: 0.0,
         }
     }
 }
@@ -119,13 +147,28 @@ impl Params {
         (a + self.turn * layer as f64).rem_euclid(180.0)
     }
 
+    /// Breite einer Bahn. `layer` zählt vom Druckbett, mit Floß.
+    pub fn width(&self, kind: Kind, layer: usize) -> f64 {
+        if let Some(w) = self.first_layer_width.filter(|_| layer == 0) {
+            return w;
+        }
+        match kind {
+            Kind::OuterWall => self.outer_wall_width,
+            Kind::InnerWall => self.inner_wall_width,
+            Kind::Sparse => self.sparse_width,
+            Kind::Solid => self.solid_width,
+            Kind::Top => self.top_width,
+            Kind::Support | Kind::Interface => self.support_width,
+            Kind::Bridge | Kind::Gap | Kind::Skirt | Kind::Brim => self.line_width,
+        }
+    }
+
     /// Maße der Wände. In der ersten Schicht können sie breiter sein.
-    pub fn shell(&self, first: bool) -> Shell {
-        let width = |w: f64| self.first_layer_width.filter(|_| first).unwrap_or(w);
+    pub fn shell(&self, layer: usize) -> Shell {
         Shell {
             count: self.walls,
-            outer: width(self.outer_wall_width),
-            inner: width(self.inner_wall_width),
+            outer: self.width(Kind::OuterWall, layer),
+            inner: self.width(Kind::InnerWall, layer),
             overlap: self.line_width * self.overlap,
         }
     }

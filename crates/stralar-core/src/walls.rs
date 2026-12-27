@@ -13,7 +13,7 @@ pub struct Wall {
 }
 
 impl Wall {
-    fn ring(points: Vec<Spot>, index: usize, width: f64) -> Self {
+    pub(crate) fn ring(points: Vec<Spot>, index: usize, width: f64) -> Self {
         Self {
             widths: vec![width; points.len()],
             points,

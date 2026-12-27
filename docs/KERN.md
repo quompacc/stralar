@@ -14,16 +14,19 @@ kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung bes
 | Flächen verbinden, abziehen, versetzen | `region.rs` | fertig |
 | Decke, Boden, voll, Füllung, Brücke | `surfaces.rs` | fertig |
 | Wände mit fester Breite, Lücken | `walls.rs` | fertig |
-| Füllmuster | `infill.rs`, `waves.rs` | Linien, Gitter, Dreieck, Wabe, Gyroid, Ringe |
+| Füllmuster | `infill.rs`, `rows.rs`, `waves.rs` | Linien, Gitter, Dreieck, Wabe, Gyroid, Ringe |
 | Bahnen je Schicht | `plan.rs` | fertig für das oben |
 | Wände mit wechselnder Breite (in den Profilen „Arachne“) | `adaptive.rs`, `thin.rs` | fertig |
 | Stützen, Trennschicht | `support/` | fertig, ohne aufgemalte Stützen und ohne Materialwahl |
-| Skirt, Rand, Floß | | offen |
-| Reihenfolge, Naht, Fahrwege | | offen |
+| Umrandung, Rand, Ohren, Windschutz, Floß | `adhesion.rs` | fertig |
+| Naht, auch schräg | `seam.rs`, `order.rs` | fertig, ohne aufgemalte Naht |
+| Reihenfolge und Fahrwege | `order.rs`, `travel.rs` | fertig für „Schicht für Schicht“ |
 | Tempo, Kühlung, G-Code, Reinigungsturm | | offen |
 
 Auch offen: Bügeln, raue Oberfläche, Kreisausgleich, Überhang-Erkennung, eine Wand oben,
-Locked-zag, Vase, mehrere Materialien.
+Locked-zag, Vase, mehrere Materialien, Teil für Teil drucken. Letzteres braucht die Maße des
+Druckkopfs je Drucker, sonst fährt er in fertige Teile. Der alte Kern bot die Einstellung an, druckte aber
+nie so. Deshalb zeigt die Oberfläche sie nicht mehr.
 
 ## Bewusst anders als der alte Kern
 
@@ -69,8 +72,32 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
 - **Säulen** (`column.rs`): gerade nach unten, ein Ring hält die Linien zusammen.
 - Am Ende fällt weg, was selbst nichts unter sich hätte.
 
+## Haftung
+
+- Der Rand geht auch um Stützen und liegt nirgends auf ihnen. „Außen und innen“ füllt auch Löcher,
+  im alten Kern war das wie „nur außen“.
+- Die Umrandung läuft um alles gemeinsam und steht außerhalb von allem, was so hoch ist wie sie.
+- Zwischen Floß und Teil bleiben 0,1 mm Luft. Im alten Kern klebte es fest.
+
+## Naht
+
+Ausgerichtet heißt: Die beste Ecke im ganzen Teil fängt an, eine Innenecke zählt mehr als eine
+Außenecke. Von dort läuft die Naht Schicht für Schicht nach oben und unten zum nächsten Ort weiter.
+Die Wand hört 0,15 Bahnbreiten vor der Naht auf, damit dort kein Buckel entsteht. Bei der schrägen
+Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
+
+## Reihenfolge und Fahrwege
+
+- Umrandung, Rand, Stützen, dann ein Stück des Teils nach dem anderen, in einer kurzen Runde.
+- Je Stück: jede Außenwand nach ihren Innenwänden, dann Verdecktes, zuletzt die Oberseite.
+- Nachbarlinien sind am Rand verbunden, das Gitter ist oft ein einziger Zug.
+- Sichtbare Flächen (`rows.rs`): Jede Linie kommt erst, wenn alle vor ihr liegen, die sie berührt.
+  So glänzt die Fläche überall gleich.
+- Jede Leerfahrt weiß, ob sie über Luft, eine Wand oder etwas Sichtbares führt. Nur dort muss das
+  Filament immer zurück.
+
 ## Vergleich mit dem alten Kern
 
 `cargo test -p stralar-engine compare -- --nocapture` misst Umriss, Wände, Füllung und volle Flächen
 in jeder Schicht. Bei Wänden mit wechselnder Breite misst es, wie viel leer bleibt und wie viel doppelt
-gedruckt wird, bei Stützen Material und Abstand. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.
+gedruckt wird, bei Stützen Material und Abstand, bei Fahrten Weg und Rückzüge. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.

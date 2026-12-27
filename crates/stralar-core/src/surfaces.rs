@@ -163,7 +163,7 @@ mod tests {
     use crate::walls::fixed;
 
     fn inside(outlines: &[Region], p: &Params) -> Vec<Region> {
-        let shell = p.shell(false);
+        let shell = p.shell(1);
         outlines.iter().map(|o| fixed(o, &shell).inside).collect()
     }
 

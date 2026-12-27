@@ -98,7 +98,7 @@ fn walls_leave_less_empty_and_print_less_twice_than_before() {
         let n = old.len().min(new.len());
         let some: Vec<usize> = (1..n).step_by((n / 12).max(1)).collect();
         let p = job.params();
-        let depth = p.shell(false).band() - 0.05;
+        let depth = p.shell(1).band() - 0.05;
         let sums: Vec<[f64; 5]> = std::thread::scope(|scope| {
             let hands: Vec<_> = some
                 .iter()

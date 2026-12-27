@@ -48,8 +48,10 @@ def defs(name):
 STANDARD = {"process": defs("defaultProcessSettings"), "support": defs("defaultSupportSettings")}
 JOBNAME = {"treeBranchAngle": "treeSupportBranchAngle", "treeBranchDiameter": "treeSupportBranchDiameter",
            "treeWallCount": "treeSupportWallCount"}
-# Im alten Programm nur gespeichert, ohne Wirkung. Werden nicht gezeigt.
-OHNE_WIRKUNG = {"interfaceShells", "overrideFilamentScarfSeamSetting", "seamSlopeGap", "standbyTemperatureDelta"}
+# Im alten Programm ohne Wirkung. Werden nicht gezeigt. „printSequence“ (Teil für Teil) braucht
+# erst eine Prüfung, dass der Druckkopf an fertigen Teilen vorbeikommt.
+OHNE_WIRKUNG = {"interfaceShells", "overrideFilamentScarfSeamSetting", "seamSlopeGap", "standbyTemperatureDelta",
+                "printSequence"}
 
 felder, bloecke = {}, {}
 stapel = []

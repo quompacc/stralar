@@ -2,14 +2,43 @@
 
 use crate::infill::{Line, turned};
 use crate::region::{Region, Spot};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{PI, TAU};
 
-fn pieces(paths: Vec<Vec<Spot>>) -> Vec<Line> {
-    paths
-        .iter()
-        .flat_map(|p| p.windows(2).map(|w| [w[0], w[1]]))
-        .collect()
+/// Setzt Stücke zusammen, die sich an den Enden berühren.
+fn trails(pieces: Vec<Line>) -> Vec<Line> {
+    let key = |p: Spot| p.map(|v| (v * 1000.0).round() as i64);
+    let mut ends: BTreeMap<[i64; 2], Vec<usize>> = BTreeMap::new();
+    for (i, p) in pieces.iter().enumerate() {
+        for e in [p[0], p[p.len() - 1]] {
+            ends.entry(key(e)).or_default().push(i);
+        }
+    }
+    let mut used = vec![false; pieces.len()];
+    let mut out = Vec::new();
+    for first in 0..pieces.len() {
+        if std::mem::replace(&mut used[first], true) {
+            continue;
+        }
+        let mut trail = pieces[first].clone();
+        // Erst am Ende weiter, dann umgedreht am Anfang
+        for _ in 0..2 {
+            while let Some(next) = trail
+                .last()
+                .and_then(|p| ends[&key(*p)].iter().find(|i| !used[**i]))
+            {
+                used[*next] = true;
+                let mut p = pieces[*next].clone();
+                if key(p[0]) != key(trail[trail.len() - 1]) {
+                    p.reverse();
+                }
+                trail.extend(p.into_iter().skip(1));
+            }
+            trail.reverse();
+        }
+        out.push(trail);
+    }
+    out
 }
 
 /// Größter Fehler, mit dem eine Welle durch gerade Stücke ersetzt wird.
@@ -74,7 +103,7 @@ pub fn gyroid(region: &Region, width: f64, density: f64, z: f64) -> Vec<Line> {
             );
         }
     }
-    pieces(region.clip_lines(&paths))
+    region.clip_lines(&paths)
 }
 
 /// Sechseckige Waben auf einem festen Raster über der Platte, in jeder Schicht gleich.
@@ -110,5 +139,5 @@ pub fn honeycomb(region: &Region, width: f64, density: f64, angle: f64) -> Vec<L
         .into_iter()
         .map(|(a, b)| vec![spot(a), spot(b)])
         .collect();
-    pieces(region.clip_lines(&paths))
+    trails(region.clip_lines(&paths))
 }

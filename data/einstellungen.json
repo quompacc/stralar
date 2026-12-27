@@ -1905,23 +1905,6 @@
      },
      {
       "ort": "process",
-      "key": "printSequence",
-      "name": "Druckreihenfolge",
-      "art": "auswahl",
-      "optionen": [
-       [
-        "by layer",
-        "Nach Schicht"
-       ],
-       [
-        "by object",
-        "Nach Objekt"
-       ]
-      ],
-      "standard": "by layer"
-     },
-     {
-      "ort": "process",
       "key": "toolBatching",
       "name": "Wechsel sparen",
       "art": "auswahl",

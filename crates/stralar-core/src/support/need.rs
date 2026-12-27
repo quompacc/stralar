@@ -2,7 +2,7 @@
 
 use super::{Support, gap_layers};
 use crate::cut::Cut;
-use crate::infill::{fill, turned};
+use crate::infill::{Fill, fill, turned};
 use crate::params::Pattern;
 use crate::region::{Region, Spot};
 use crate::thin::far;
@@ -73,13 +73,19 @@ fn bridged(region: &Region, below: &Region, reach: f64, longest: f64) -> bool {
     let hold = below.grown(reach + 0.1);
     (0..12).any(|k| {
         let angle = f64::from(k) * 15.0;
-        let lines = fill(region, Pattern::Lines, 0.4, 0.4, angle, 0.0, 0.0);
+        let lines = fill(
+            region,
+            &Fill {
+                density: 0.4,
+                ..Fill::full(Pattern::Strokes, 0.4, angle)
+            },
+        );
         let (mut all, mut good) = (0.0, 0.0);
-        for [a, b] in &lines {
-            let length = far(*a, *b);
+        for [a, b] in lines.iter().map(|l| [l[0], l[1]]) {
+            let length = far(a, b);
             all += length;
             let fits = longest <= 0.0 || length <= longest;
-            if fits && hold.contains(beyond(*b, *a, 0.3)) && hold.contains(beyond(*a, *b, 0.3)) {
+            if fits && hold.contains(beyond(b, a, 0.3)) && hold.contains(beyond(a, b, 0.3)) {
                 good += length;
             }
         }

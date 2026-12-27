@@ -3,6 +3,7 @@
 use super::{Support, under};
 use crate::cut::Cut;
 use crate::infill::{Fill, fill, turned};
+use crate::marks::Marks;
 use crate::params::Pattern;
 use crate::region::{Region, Spot};
 use crate::thin::far;
@@ -18,6 +19,7 @@ pub fn contacts(
     outlines: &[Region],
     cuts: &[Cut],
     s: &Support,
+    marks: &[Marks],
     width: f64,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<Region>> {
@@ -25,7 +27,13 @@ pub fn contacts(
         if under(s, cuts, t).is_none() {
             return Region::default(); // darunter ist kein Platz
         }
-        let r = overhang(outlines, cuts, t, s, width);
+        let mut r = Region::default();
+        if s.everywhere {
+            r = overhang(outlines, cuts, t, s, marks.get(t).map(|m| &m.bare), width);
+        }
+        if let Some(m) = marks.get(t).filter(|m| !m.held.is_empty()) {
+            r = r.plus(&wanted(outlines, t, &m.held, width));
+        }
         r.grown(s.grow)
     })?;
     let mut out = vec![Region::default(); cuts.len()];
@@ -41,10 +49,27 @@ pub fn contacts(
     Some(out)
 }
 
-fn overhang(outlines: &[Region], cuts: &[Cut], t: usize, s: &Support, width: f64) -> Region {
+/// Aufgemalte Stützen gelten ohne Rücksicht auf Winkel und Brücken.
+fn wanted(outlines: &[Region], t: usize, held: &Region, width: f64) -> Region {
+    let over = outlines[t].minus(&outlines[t - 1]).within(held);
+    let wide = over.without_narrow(width);
+    wide.plus(&over.minus(&wide).grown(1.2 * width))
+}
+
+fn overhang(
+    outlines: &[Region],
+    cuts: &[Cut],
+    t: usize,
+    s: &Support,
+    bare: Option<&Region>,
+    width: f64,
+) -> Region {
     let slope = s.from_angle.clamp(1.0, 89.0).to_radians().tan();
     let step = cuts[t].height * slope;
-    let over = outlines[t].minus(&outlines[t - 1].grown(step));
+    let mut over = outlines[t].minus(&outlines[t - 1].grown(step));
+    if let Some(b) = bare {
+        over = over.minus(b);
+    }
     if over.is_empty() {
         return over;
     }

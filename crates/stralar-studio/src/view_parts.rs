@@ -6,6 +6,8 @@ use crate::state::State;
 use crate::ui::{Rect, Ui, rect};
 use crate::widgets::ui_id;
 
+pub const WIDTH: f32 = 260.0;
+
 pub fn card(ui: &mut Ui, s: &mut State, area: Rect) {
     if s.parts.is_empty() {
         return;
@@ -13,9 +15,9 @@ pub fn card(ui: &mut Ui, s: &mut State, area: Rect) {
     let t = ui.theme;
     let shown = s.parts.len().min(8);
     let r = rect(
-        area.right() - 276.0,
+        area.right() - WIDTH - 16.0,
         area.y + 16.0,
-        260.0,
+        WIDTH,
         48.0 + shown as f32 * 54.0,
     );
     ui.panel(r, 14.0, t.surface, t.border);

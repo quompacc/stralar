@@ -1,6 +1,7 @@
 use crate::adhesion::Adhesion;
 use crate::fuzzy::Fuzzy;
 use crate::iron::Iron;
+use crate::marks::Marks;
 use crate::order::Kind;
 use crate::seam::Seam;
 use crate::sparse::Zones;
@@ -101,6 +102,8 @@ pub struct Params {
     /// viele Linienabstände lang ist.
     pub link: f64,
     pub support: Option<Support>,
+    /// Bemalung je Schicht, leer ohne.
+    pub marks: Vec<Marks>,
     pub adhesion: Adhesion,
     pub seam: Seam,
     pub tools: Tools,
@@ -160,6 +163,7 @@ impl Default for Params {
             resolution: 0.0,
             link: 2.5,
             support: None,
+            marks: Vec::new(),
             adhesion: Adhesion::default(),
             seam: Seam::default(),
             tools: Tools::default(),

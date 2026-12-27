@@ -4,14 +4,13 @@ use crate::Job;
 use crate::change::{Change, change};
 use crate::cool::Cooling;
 use crate::head::{Head, Section};
-use crate::job::tool_order;
 use crate::params::packed;
 use crate::run::{Cancel, Error, Sliced, finish, machine};
 use crate::values::{Extent, values, variant};
-use stralar_core::{Halt, cut, fine_heights, heights, order, plan, vase_fits};
+use stralar_core::{Halt, Painted, cut, fine_heights, heights, marks, order, plan, vase_fits};
 use stralar_data::Place::Process;
 use stralar_gcode::{Kind, Values, Writer, arcs, fill_in, seconds};
-use stralar_mesh::Triangle;
+use stralar_mesh::{Coat, Mark, Triangle};
 
 /// Tempo der Fahrt zum ersten Punkt in mm/s.
 const ARRIVAL: f64 = 300.0;
@@ -21,7 +20,7 @@ pub fn slice(job: &Job, cancel: &Cancel) -> Result<Sliced, Error> {
     if let Some(reason) = job.obstacle() {
         return Err(Error::Obstacle(reason));
     }
-    let several = tool_order(job.model_slot, &job.settings, job.slots.len()).len() > 1;
+    let several = job.tool_order().len() > 1;
     if several && job.printer.nozzles > 1 {
         return Err(Error::Obstacle(
             "Mehrere Materialien gehen auf diesem Drucker noch nicht".into(),
@@ -39,11 +38,25 @@ struct Layer {
     sections: Vec<Section>,
 }
 
+/// Die Bemalung aller Teile.
+fn painted(job: &Job) -> Painted {
+    let all = |coat, mark| -> Vec<Triangle> {
+        let parts = job.parts.iter();
+        parts.flat_map(|p| p.painted(coat, mark)).collect()
+    };
+    Painted {
+        held: all(Coat::Support, Mark::Here),
+        bare: all(Coat::Support, Mark::Never),
+        seam: all(Coat::Seam, Mark::Here),
+        no_seam: all(Coat::Seam, Mark::Never),
+    }
+}
+
 /// Bewegungen jeder Schicht, gekühlt.
 fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
     let stop = || cancel.is_cancelled();
     let triangles: Vec<Triangle> = job.parts.iter().flat_map(|p| p.placed()).collect();
-    let p = packed(job.params(), f64::from(job.printer.nozzle_diameter));
+    let mut p = packed(job.params(), f64::from(job.printer.nozzle_diameter));
     let top = triangles.iter().flatten().map(|p| p[2]).fold(0.0, f32::max);
     let (top, first, height) = (f64::from(top), p.first_layer_height, p.layer_height);
     let heights = if job.settings.is_on(Process, "adaptiveLayerHeight") {
@@ -51,6 +64,7 @@ fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
     } else {
         heights(top, first, height)
     };
+    p.marks = marks(&painted(job), &heights);
     let cuts = cut(&triangles, &heights, &stop).ok_or(Error::Cancelled)?;
     if p.vase && !vase_fits(cuts.iter().map(|c| &c.region)) {
         return Err(Error::Obstacle(

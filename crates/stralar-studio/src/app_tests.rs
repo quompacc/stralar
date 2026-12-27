@@ -273,7 +273,7 @@ fn the_tools_work_from_the_window() {
         assert!((b.app.state.cut_place(0) - 27.0).abs() < 0.5);
         b.app.state.cut_at = Some(12.0);
         b.picture(&format!("{look}-schneiden"));
-        b.click(300.0, 578.0);
+        b.click(490.0, 150.0);
         assert_eq!(b.app.state.parts.len(), 2);
         assert_eq!(b.app.state.parts[0].size()[2].round(), 12.0);
         b.picture(&format!("{look}-geschnitten"));
@@ -340,4 +340,74 @@ fn everything_stays_in_its_place() {
     b.app.state.page = Page::Filament(0);
     b.frame();
     assert_eq!(b.app.area, area);
+}
+
+/// Stützen und Naht malen, in der Berechnung ankommen und wieder zurück.
+#[test]
+fn supports_and_seams_can_be_painted() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = Bench::new(theme) else {
+            return;
+        };
+        b.app.state.add(table());
+        b.app.state.look_at_parts();
+        b.frame();
+        let at = |b: &Bench, p: [f32; 3]| {
+            let c = b.app.state.parts[0].at;
+            let p = [c[0] + p[0], c[1] + p[1], p[2]];
+            crate::mouse::on_screen(&b.app.state, b.app.area, p).unwrap()
+        };
+        let is_painted = |b: &Bench, c| b.app.state.parts[0].is_painted(c);
+        b.tool("Stützen malen");
+        let [x, y] = at(&b, [0.0, 0.0, 30.0]);
+        b.click(x, y);
+        assert!(
+            !is_painted(&b, Coat::Support),
+            "nothing holds up a top side"
+        );
+        assert!(b.app.state.message.take().is_some());
+        // Von unten geschaut und mit der Maus über die Unterseite gezogen
+        b.app.state.camera.pitch = -0.5;
+        b.app.state.brush_size = 12.0;
+        b.app.ui.input.mouse = at(&b, [-18.0, 0.0, 24.0]);
+        (b.app.ui.input.pressed, b.app.ui.input.down) = (true, true);
+        b.frame();
+        b.app.ui.input.mouse = at(&b, [18.0, 0.0, 24.0]);
+        b.frame();
+        b.app.ui.input.mouse = at(&b, [18.0, 4.0, 24.0]);
+        b.frame();
+        b.app.ui.input.down = false;
+        b.frame();
+        let held: f32 = b.app.state.parts[0]
+            .painted(Coat::Support, Mark::Here)
+            .map(|[a, b, c]| {
+                ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.0
+            })
+            .sum();
+        assert!(held > 400.0, "one stroke without gaps: {held}");
+        b.picture(&format!("{look}-stuetzen-malen"));
+
+        b.app.state.look_at_parts();
+        b.tool("Naht malen");
+        b.app.state.brush_faces = true;
+        let [x, y] = at(&b, [0.0, -20.0, 27.0]);
+        b.click(x, y);
+        assert!(is_painted(&b, Coat::Seam));
+        b.app.state.brush_faces = false;
+        b.app.state.brush = Some(Mark::Never);
+        let [x, y] = at(&b, [10.0, -20.0, 27.0]);
+        b.click(x, y);
+        b.picture(&format!("{look}-naht-malen"));
+
+        b.app.state.start(|| ());
+        b.wait();
+        let s = b.app.state.sliced.clone().expect("sliced");
+        assert!(s.problems.is_empty(), "{:?}", s.problems);
+        b.picture(&format!("{look}-bemalt-vorschau"));
+        b.app.state.page = Page::Prepare;
+        for _ in 0..3 {
+            b.app.state.undo();
+        }
+        assert!(!is_painted(&b, Coat::Seam) && !is_painted(&b, Coat::Support));
+    }
 }

@@ -3,6 +3,7 @@ use crate::adhesion::{on_raft, surround};
 use crate::cut::Cut;
 use crate::infill::{Fill, Line, fill};
 use crate::iron::iron;
+use crate::marks::SeamMarks;
 use crate::order::Kind;
 use crate::params::{Params, Pattern};
 use crate::region::Region;
@@ -41,6 +42,8 @@ pub struct LayerPlan {
     pub inner: Vec<Line>,
     pub gaps: Vec<Line>,
     pub support: SupportLayer,
+    /// Wo die Naht hin soll und wo nicht.
+    pub seam: SeamMarks,
     pub brim: Vec<Wall>,
     pub skirt: Vec<Wall>,
 }
@@ -93,7 +96,7 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
     let below = match &p.support {
         Some(s) => {
             let widths = [1, p.adhesion.raft].map(|l| p.width(Kind::Support, l));
-            support(&outlines, cuts, s, widths, stop)?
+            support(&outlines, cuts, s, &p.marks, widths, stop)?
         }
         None => vec![SupportLayer::default(); cuts.len()],
     };
@@ -191,6 +194,10 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             inner: fill(&s.inner, &inner),
             gaps: lengthwise(&gaps, p.line_width, p.link),
             support: below[i].clone(),
+            seam: p
+                .marks
+                .get(i)
+                .map_or(SeamMarks::default(), |m| m.seam.clone()),
             outline,
             ..LayerPlan::default()
         }

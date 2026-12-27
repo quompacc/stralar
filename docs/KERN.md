@@ -21,9 +21,9 @@ dass sich der Druck ändert.
 | Vase | `vase.rs` | fertig |
 | Bahnen je Schicht | `plan.rs` | fertig für das oben |
 | Wände mit wechselnder Breite (in den Profilen „Arachne“) | `adaptive.rs`, `thin.rs` | fertig |
-| Stützen, Trennschicht | `support/` | fertig, ohne aufgemalte Stützen |
+| Stützen, Trennschicht | `support/` | fertig |
 | Umrandung, Rand, Ohren, Windschutz, Floß | `adhesion.rs` | fertig |
-| Naht, auch schräg | `seam.rs`, `order.rs` | fertig, ohne aufgemalte Naht |
+| Naht, auch schräg | `seam.rs`, `order.rs` | fertig |
 | Reihenfolge und Fahrwege | `order.rs`, `travel.rs` | fertig für „Schicht für Schicht“ |
 | Überhang jeder Wandstelle messen | `overhang.rs` | fertig |
 | Tempo, Kühlung, Filament, Rückzug | `stralar-engine`: `pace.rs`, `cool.rs`, `head.rs` | fertig |
@@ -32,7 +32,7 @@ dass sich der Druck ändert.
 | Materialwechsel | `stralar-engine/src/change.rs` | fertig für Drucker mit einer Düse |
 | Alles zusammen | `stralar-engine/src/own.rs` | fertig |
 
-Offen: Bemalen (Stützen, Naht, Farben), mehrere Materialien auf H2C, H2D und X2D (zwei Düsen) und Teil
+Offen: Farben aufmalen, mehrere Materialien auf H2C, H2D und X2D (zwei Düsen) und Teil
 für Teil drucken. Letzteres braucht die Maße des Druckkopfs je Drucker, sonst fährt er in fertige Teile.
 
 ## Bewusst anders als der alte Kern
@@ -129,6 +129,18 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 - **Aus den Bambu-Profilen übernommen**: „Oben nur eine Wand“ und „Bögen fahren“ sind jetzt an.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).
+
+## Bemalung
+
+`marks.rs` verteilt bemalte Dreiecke auf die Schichten.
+
+- **Stützen**: Eine bemalte Unterseite gehört zu der Schicht, die dort über die vorige hinaussteht. „Stützen“
+  gilt ohne Rücksicht auf Winkel und Brücken, auch wenn Stützen sonst ausgeschaltet sind. „Keine“ nimmt
+  nur den Halt an dieser Stelle weg, Äste dürfen darunter durch.
+- **Naht**: Sie liegt in der bemalten Stelle, in einer Ecke darin oder in ihrer Mitte. Das geht vor der
+  gewählten Nahtposition. Bei „Ausgerichtet“ richtet sich der Rest der Wand danach. Ist eine ganze Wand
+  verboten, zählt das Verbot dort nicht: Irgendwo muss sie anfangen.
+- Beim Schneiden eines Teils geht seine Bemalung verloren.
 
 ## Früherer Vergleich mit dem alten Kern
 

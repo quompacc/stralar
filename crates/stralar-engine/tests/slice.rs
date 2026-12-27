@@ -11,7 +11,7 @@ use stralar_data::{
 };
 use stralar_engine::{Cancel, Error, Job, slice};
 use stralar_gcode::Kind;
-use stralar_mesh::Part;
+use stralar_mesh::{Brush, Coat, Mark, Part};
 
 fn pla() -> usize {
     let library = FilamentLibrary::get();
@@ -194,4 +194,55 @@ fn a_part_off_the_plate_is_never_calculated() {
     j.parts[0].at = [5.0, 90.0];
     let refused = slice(&j, &Cancel::default());
     assert!(matches!(refused, Err(Error::Obstacle(t)) if t.contains("ragt")));
+}
+
+/// Bemalung kommt im Druck an: Stützen nur dort, und die Naht auf der bemalten Seite.
+#[test]
+fn paint_reaches_the_print() {
+    let run = |job: &Job| {
+        let s = slice(job, &Cancel::default()).unwrap();
+        assert_eq!(s.problems, []);
+        s
+    };
+    let spots = |s: &stralar_engine::Sliced, kind: Kind| -> Vec<[f32; 3]> {
+        let body = &s.program.moves[s.program.body.clone()];
+        let used = body.iter().filter(|m| m.kind == kind);
+        used.map(|m| m.to).collect()
+    };
+    let mut job = job(printer("bbl-x1-carbon-0.4"));
+    assert!(spots(&run(&job), Kind::Support).is_empty());
+    let at = job.parts[0].at;
+    let brush = Brush {
+        radius: 4.0,
+        mark: Some(Mark::Here),
+    };
+    // Von unten an die Tischplatte, rechts vom Bein
+    let below = [at[0] + 13.0, at[1], 12.0];
+    assert!(job.parts[0].dab(Coat::Support, below, [0.0, 0.0, 1.0], brush));
+    let held = spots(&run(&job), Kind::Support);
+    assert!(!held.is_empty());
+    assert!(held.iter().all(|p| p[0] > at[0] + 5.0), "only on the right");
+    job.parts[0].wipe(Coat::Support);
+    // Die Naht hinten, mitten auf der Kante der Platte
+    for z in [12.5, 13.5, 14.5] {
+        let edge = [at[0] + 4.0, at[1] - 10.0, z];
+        let brush = Brush {
+            radius: 1.5,
+            ..brush
+        };
+        assert!(job.parts[0].dab(Coat::Seam, edge, [0.0, 1.0, 0.0], brush));
+    }
+    let s = run(&job);
+    let body = &s.program.moves[s.program.body.clone()];
+    let starts: Vec<[f32; 3]> = body
+        .windows(2)
+        .filter(|w| w[0].kind != Kind::OuterWall && w[1].kind == Kind::OuterWall)
+        .map(|w| w[0].to)
+        .filter(|p| p[2] > 12.5)
+        .collect();
+    assert!(starts.len() >= 10);
+    for p in starts {
+        let far = (p[0] - at[0] - 4.0).hypot(p[1] - at[1] + 9.8);
+        assert!(far < 1.8, "{p:?}");
+    }
 }

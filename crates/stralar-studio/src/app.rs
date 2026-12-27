@@ -1,6 +1,6 @@
 //! Fügt Zustand, Oberfläche und Grafik zu einem Bild zusammen.
 
-use crate::camera::sub;
+use crate::camera::{add, dot, sub};
 use crate::font::Weight::{Bold, Regular};
 use crate::gfx::{Bead, Beads, Gfx, Mesh, Scene, Vertex};
 use crate::icons::Icon;
@@ -17,7 +17,7 @@ use crate::{
 use std::sync::Arc;
 use stralar_engine::Sliced;
 use stralar_gcode::Kind;
-use stralar_mesh::Part;
+use stralar_mesh::{Coat, Mark, Part, Triangle};
 
 struct Shown {
     sliced: Arc<Sliced>,
@@ -40,24 +40,37 @@ pub struct App {
     pub(crate) last: [f32; 2],
     meshes: Vec<Mesh>,
     meshes_version: Option<u64>,
+    /// Bemalte Stellen: Teil, Netz und Farbe.
+    painted: Vec<(usize, Mesh, Color)>,
+    painted_version: Option<(u64, u64, Tool)>,
     shown: Option<Shown>,
     seam: Option<(CutAt, Option<Beads>)>,
 }
 
-pub fn vertices(part: &Part) -> Vec<Vertex> {
-    let mut at_origin = part.clone();
-    at_origin.at = [0.0; 2];
-    let mut out = Vec::with_capacity(part.triangles() * 3);
-    for t in at_origin.placed() {
+/// Ecken für die Grafikkarte, um `lift` nach außen versetzt.
+fn vertices(triangles: impl Iterator<Item = Triangle>, lift: f32) -> Vec<Vertex> {
+    let mut out = Vec::with_capacity(triangles.size_hint().0 * 3);
+    for t in triangles {
         let (a, b) = (sub(t[1], t[0]), sub(t[2], t[0]));
         let normal = [
             a[1] * b[2] - a[2] * b[1],
             a[2] * b[0] - a[0] * b[2],
             a[0] * b[1] - a[1] * b[0],
         ];
-        out.extend(t.map(|at| Vertex { at, normal }));
+        let k = lift / dot(normal, normal).sqrt().max(1e-9);
+        out.extend(t.map(|at| Vertex {
+            at: add(at, normal, k),
+            normal,
+        }));
     }
     out
+}
+
+/// Teile liegen auf der Grafikkarte in der Mitte, verschoben wird beim Zeichnen.
+fn at_origin(part: &Part) -> Part {
+    let mut p = part.clone();
+    p.at = [0.0; 2];
+    p
 }
 
 impl App {
@@ -71,6 +84,8 @@ impl App {
             last: [0.0; 2],
             meshes: Vec::new(),
             meshes_version: None,
+            painted: Vec::new(),
+            painted_version: None,
             shown: None,
             seam: None,
         }
@@ -122,6 +137,10 @@ impl App {
                         own
                     };
                     scene.parts.push((mesh, [p.at[0], p.at[1], 0.0], c));
+                }
+                for (i, mesh, c) in &self.painted {
+                    let at = s.parts[*i].at;
+                    scene.parts.push((mesh, [at[0], at[1], 0.0], *c));
                 }
                 if let Some((_, Some(b))) = &self.seam {
                     scene.beads = Some((b, 0..b.count));
@@ -179,6 +198,7 @@ impl App {
             self.state.aspect = self.area.w / self.area.h.max(1.0);
             self.mouse();
             self.keys();
+            self.show_brush();
         }
     }
 
@@ -189,11 +209,16 @@ impl App {
                 .state
                 .parts
                 .iter()
-                .map(|p| gfx.load_mesh(&vertices(p)))
+                .map(|p| gfx.load_mesh(&vertices(at_origin(p).placed(), 0.0)))
                 .collect();
             self.meshes_version = Some(self.state.parts_version);
         }
         let s = &self.state;
+        let version = Some((s.parts_version, s.paint_version, s.tool));
+        if self.painted_version != version {
+            self.painted = painted(s, gfx);
+            self.painted_version = version;
+        }
         let cut = s
             .selected
             .filter(|_| s.tool == Tool::Cut && s.page == Page::Prepare)
@@ -230,6 +255,34 @@ impl App {
         }
     }
 }
+
+/// Beim Malen ist nur die eigene Bemalung zu sehen, sonst alles.
+fn painted(s: &State, gfx: &Gfx) -> Vec<(usize, Mesh, Color)> {
+    let mut out = Vec::new();
+    for (i, p) in s.parts.iter().map(at_origin).enumerate() {
+        for coat in [Coat::Support, Coat::Seam] {
+            if matches!(s.tool, Tool::Paint(c) if c != coat) {
+                continue;
+            }
+            for mark in [Mark::Here, Mark::Never] {
+                let v = vertices(p.painted(coat, mark), PAINT);
+                if !v.is_empty() {
+                    let color = match (coat, mark) {
+                        (_, Mark::Never) => rgb(0xd2453c),
+                        (Coat::Support, _) => view_preview::kind_color(Kind::Support),
+                        (Coat::Seam, _) => rgb(0xf2a33c),
+                    };
+                    let [r, g, b, _] = color;
+                    out.push((i, gfx.load_mesh(&v), [r, g, b, 0.35]));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// So hoch liegt die Farbe über der Fläche, in mm. Sonst flimmern beide ineinander.
+const PAINT: f32 = 0.04;
 
 /// Die Schnittlinie auf dem Teil und ein Rahmen darum, `at` ab der unteren Kante.
 fn seam(part: &Part, axis: usize, at: f32, color: Color) -> Vec<Bead> {

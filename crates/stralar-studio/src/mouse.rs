@@ -3,8 +3,8 @@
 use crate::app::App;
 use crate::camera::add;
 use crate::state::{Page, State, Tool};
-use crate::ui::{Key, Rect};
-use stralar_mesh::{Hit, Point};
+use crate::ui::{Key, Rect, rect};
+use stralar_mesh::{Coat, Hit, Point};
 
 /// Was die Maus in der 3D-Ansicht gerade tut.
 #[derive(Clone, Copy)]
@@ -16,6 +16,7 @@ pub enum Drag {
     },
     /// Zieht den Schnitt über das ausgewählte Teil.
     Cut,
+    Paint(Coat),
     Orbit {
         /// Bis hierher bewegt. Fast nichts war ein Klick.
         way: f32,
@@ -38,9 +39,9 @@ pub fn on_screen(s: &State, area: Rect, p: Point) -> Option<[f32; 2]> {
 }
 
 impl App {
-    /// Punkt der Maus in der Ansicht, −1 bis 1.
-    fn spot(&self) -> [f32; 2] {
-        let (m, a) = (self.ui.input.mouse, self.area);
+    /// Ein Punkt des Fensters in der Ansicht, −1 bis 1.
+    fn spot(&self, m: [f32; 2]) -> [f32; 2] {
+        let a = self.area;
         [
             (m[0] - a.x) / a.w * 2.0 - 1.0,
             1.0 - (m[1] - a.y) / a.h * 2.0,
@@ -49,10 +50,14 @@ impl App {
 
     /// Das Teil unter der Maus, der getroffene Punkt und das Dreieck.
     fn under_mouse(&self) -> Option<(usize, Point, Hit)> {
+        self.under(self.ui.input.mouse)
+    }
+
+    fn under(&self, mouse: [f32; 2]) -> Option<(usize, Point, Hit)> {
         if self.state.page != Page::Prepare {
             return None;
         }
-        let [x, y] = self.spot();
+        let [x, y] = self.spot(mouse);
         let (from, dir) = self.state.camera.ray(x, y, self.state.aspect);
         let parts = self.state.parts.iter().enumerate();
         parts
@@ -100,6 +105,18 @@ impl App {
         if self.state.tool == Tool::Measure && self.state.page == Page::Prepare {
             return free;
         }
+        if let Tool::Paint(coat) = self.state.tool
+            && self.state.page == Page::Prepare
+        {
+            let Some((i, _, hit)) = self.under_mouse() else {
+                return free;
+            };
+            self.stroke(coat, [0.0; 2]);
+            if !self.state.parts[i].can_paint(coat, hit.index) {
+                self.state.message = Some("Stützen gehen nur an Unterseiten".into());
+            }
+            return Drag::Paint(coat);
+        }
         let Some((index, at, _)) = self.under_mouse() else {
             if self.state.page == Page::Prepare {
                 self.state.selected = None;
@@ -130,6 +147,10 @@ impl App {
                 self.state.camera.orbit(moved[0], moved[1]);
             }
             Some(Drag::Pan) => self.state.camera.pan(moved[0], moved[1], self.area.h),
+            Some(Drag::Paint(coat)) => {
+                let coat = *coat;
+                self.stroke(coat, moved);
+            }
             Some(Drag::Cut) => {
                 if let Some((i, at, _)) = self.under_mouse()
                     && self.state.selected == Some(i)
@@ -143,7 +164,7 @@ impl App {
                 height,
             }) if self.state.tool == Tool::Move => {
                 let (index, grab, height) = (*index, *grab, *height);
-                let [x, y] = self.spot();
+                let [x, y] = self.spot(self.ui.input.mouse);
                 let s = &mut self.state;
                 if let Some(p) = s.camera.on_plane(x, y, s.aspect, height) {
                     let bed = &s.printer.bed_size;
@@ -157,6 +178,52 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Malt entlang des Wegs, den die Maus seit dem letzten Bild gemacht hat.
+    fn stroke(&mut self, coat: Coat, moved: [f32; 2]) {
+        let m = self.ui.input.mouse;
+        let wide = self.brush_width(m).unwrap_or(f32::MAX);
+        // Bei schnellen Zügen dazwischen auch, sonst bleiben Lücken
+        let steps = (moved[0].hypot(moved[1]) / (wide / 4.0).max(2.0)).ceil();
+        let steps = if self.state.brush_faces {
+            1.0
+        } else {
+            steps.clamp(1.0, 12.0)
+        };
+        for k in (0..steps as u32).rev() {
+            let t = k as f32 / steps;
+            let at = [m[0] - moved[0] * t, m[1] - moved[1] * t];
+            if let Some((i, p, hit)) = self.under(at) {
+                let [x, y] = self.spot(at);
+                let look = self.state.camera.ray(x, y, self.state.aspect).1;
+                self.state.paint(coat, i, p, look, &hit);
+            }
+        }
+    }
+
+    /// Breite des Pinsels auf dem Bildschirm, wenn er dort auf einem Teil liegt.
+    fn brush_width(&self, mouse: [f32; 2]) -> Option<f32> {
+        let (_, p, _) = self.under(mouse)?;
+        let side = add(p, self.state.camera.axes().1, self.state.brush_size);
+        let [a, b] = [p, side].map(|p| on_screen(&self.state, self.area, p));
+        Some(b?[0] - a?[0])
+    }
+
+    /// Zeigt den Pinsel unter der Maus.
+    pub(crate) fn show_brush(&mut self) {
+        let m = self.ui.input.mouse;
+        let painting = matches!(self.state.tool, Tool::Paint(_)) && !self.state.brush_faces;
+        if !painting || !self.area.has(m) || self.ui.popup.is_some() {
+            return;
+        }
+        if let Some(w) = self.brush_width(m) {
+            let r = rect(m[0] - w / 2.0, m[1] - w / 2.0, w, w);
+            let (dark, light) = (self.ui.theme.surface, self.ui.theme.text);
+            self.ui.outline(r, w / 2.0, light);
+            let r = rect(r.x - 1.0, r.y - 1.0, w + 2.0, w + 2.0);
+            self.ui.outline(r, w / 2.0 + 1.0, dark);
         }
     }
 

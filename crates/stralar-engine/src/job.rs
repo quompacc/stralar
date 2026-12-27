@@ -1,5 +1,5 @@
 use stralar_data::{Filament, FilamentLibrary, Place, Plate, Printer, Process, Settings};
-use stralar_mesh::Part;
+use stralar_mesh::{Coat, Mark, Part};
 
 /// Ein Materialplatz.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,22 +28,29 @@ pub struct Job {
     pub parts: Vec<Part>,
 }
 
-/// Welche Plätze gebraucht werden, in der Reihenfolge der Werkzeuge. Das
-/// erste Werkzeug druckt immer die Teile.
-pub fn tool_order(model: usize, settings: &Settings, slots: usize) -> Vec<usize> {
-    let mut order = vec![model];
-    if settings.is_on(Place::Support, "enabled") {
-        for key in ["supportFilament", "supportInterfaceFilament"] {
-            let slot = settings.number(Place::Process, key) as usize;
-            if slot > 0 && slot <= slots && !order.contains(&(slot - 1)) {
-                order.push(slot - 1);
-            }
-        }
-    }
-    order
+/// Ob irgendwo Stützen aufgemalt sind. Sie gelten auch bei ausgeschalteten Stützen.
+pub fn paints_support(parts: &[Part]) -> bool {
+    let here = |p: &Part| p.painted(Coat::Support, Mark::Here).next().is_some();
+    parts.iter().any(here)
 }
 
 impl Job {
+    /// Welche Plätze gebraucht werden, in der Reihenfolge der Werkzeuge. Das erste Werkzeug
+    /// druckt immer die Teile.
+    pub fn tool_order(&self) -> Vec<usize> {
+        let s = &self.settings;
+        let mut order = vec![self.model_slot];
+        if s.is_on(Place::Support, "enabled") || paints_support(&self.parts) {
+            for key in ["supportFilament", "supportInterfaceFilament"] {
+                let slot = s.number(Place::Process, key) as usize;
+                if slot > 0 && slot <= self.slots.len() && !order.contains(&(slot - 1)) {
+                    order.push(slot - 1);
+                }
+            }
+        }
+        order
+    }
+
     /// Gründe, aus denen dieser Druck gar nicht erst gerechnet wird.
     pub fn obstacle(&self) -> Option<String> {
         if self.parts.is_empty() {
@@ -59,7 +66,7 @@ impl Job {
                 return Some(format!("{} ist zu hoch für den Drucker", p.name));
             }
         }
-        for slot in tool_order(self.model_slot, &self.settings, self.slots.len()) {
+        for slot in self.tool_order() {
             let f = self.slots[slot].filament();
             let Some(v) = f.for_printer(&self.printer.id) else {
                 return Some(format!(

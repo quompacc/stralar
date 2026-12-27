@@ -15,7 +15,8 @@ fn shade(color: vec3<f32>, normal: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let n = normalize(normal);
     let to_eye = normalize(g.eye.xyz - world);
     let sun = normalize(vec3<f32>(-0.35, -0.65, 1.0));
-    let light = max(dot(n, sun), 0.0) * 0.62 + (0.5 + 0.5 * n.z) * 0.26 + max(dot(n, to_eye), 0.0) * 0.14 + 0.10;
+    // Das Licht am Auge hält auch Unterseiten hell genug, um darauf zu malen
+    let light = max(dot(n, sun), 0.0) * 0.50 + (0.5 + 0.5 * n.z) * 0.20 + max(dot(n, to_eye), 0.0) * 0.34 + 0.12;
     let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 4.0) * 0.10;
     return color * light + vec3<f32>(rim);
 }
@@ -76,7 +77,9 @@ fn vs_bead(@builtin(vertex_index) i: u32, @location(0) a: vec3<f32>, @location(1
 
 @fragment
 fn fs_lit(i: Lit) -> @location(0) vec4<f32> {
-    return vec4<f32>(shade(i.color.rgb, i.normal, i.world), 1.0);
+    // Unter 1 leuchtet die Farbe von selbst, so bleibt Bemalung auch im Schatten deutlich
+    let lit = shade(i.color.rgb, i.normal, i.world);
+    return vec4<f32>(mix(i.color.rgb, lit, i.color.a), 1.0);
 }
 
 @vertex

@@ -1,6 +1,6 @@
 //! Die einfache Ansicht: die wichtigsten Fragen, in der Reihenfolge der Profi-Reiter.
 
-use crate::font::Weight::Bold;
+use crate::font::Weight::{Bold, Regular};
 use crate::state::State;
 use crate::ui::{Rect, Ui, rect};
 use crate::view_side::{self, PAD, calculate, color, slot_name};
@@ -40,6 +40,11 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     y += 62.0;
     let on = s.settings.is_on(Place::Support, "enabled");
     ui.text(x, y + 20.0, 14.0, Bold, t.text, "Stützen");
+    let painted = !on && stralar_engine::paints_support(&s.parts);
+    if painted {
+        let tx = x + ui.width("Stützen", 14.0, Bold) + 10.0;
+        ui.text(tx, y + 20.0, 13.0, Regular, t.dim, "nur wo aufgemalt");
+    }
     if ui.switch(rect(x, y, w, 40.0), on) {
         s.set(Place::Support, "enabled", json!(!on));
         if !on {
@@ -47,7 +52,7 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
         }
     }
     y += 44.0;
-    if on {
+    if on || painted {
         interface_pick(ui, s, rect(x, y, w, 56.0));
         y += 62.0;
     }

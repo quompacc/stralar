@@ -1,5 +1,6 @@
 //! Ein Teil und seine Lage auf der Druckplatte.
 
+use crate::paint::Paint;
 use crate::{Point, Triangle};
 use std::sync::Arc;
 
@@ -35,6 +36,8 @@ impl Bounds {
 #[derive(Debug, Clone, Copy)]
 pub struct Hit {
     pub far: f32,
+    /// Nummer des Dreiecks im Netz.
+    pub index: usize,
     pub face: Triangle,
 }
 
@@ -42,14 +45,15 @@ pub struct Hit {
 #[derive(Debug, Clone)]
 pub struct Part {
     pub name: String,
-    mesh: Arc<Vec<Triangle>>,
-    turn: Matrix,
+    pub(crate) mesh: Arc<Vec<Triangle>>,
+    pub(crate) turn: Matrix,
     /// Gespiegelt laufen die Ecken jedes Dreiecks andersherum.
     mirrored: bool,
     pub scale: f32,
     /// Mitte auf der Druckplatte.
     pub at: [f32; 2],
     bounds: Bounds,
+    pub(crate) paint: [Paint; 2],
 }
 
 const UPRIGHT: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -72,6 +76,7 @@ impl Part {
             scale: 1.0,
             at: [0.0; 2],
             bounds: b,
+            paint: Default::default(),
         };
         part.measure();
         part
@@ -174,16 +179,33 @@ impl Part {
         ]
     }
 
-    /// Die Dreiecke an ihrem Platz auf der Druckplatte.
-    pub fn placed(&self) -> impl Iterator<Item = Triangle> + '_ {
+    /// Rechnet Dreiecke des Netzes an ihren Platz auf der Druckplatte um.
+    pub(crate) fn placing(&self) -> impl Fn(&Triangle) -> Triangle + '_ {
         let o = self.offset();
-        self.mesh.iter().map(move |t| {
+        move |t| {
             let [a, b, c] = t.map(|p| {
                 let q = scaled(apply(&self.turn, p), self.scale);
                 [q[0] + o[0], q[1] + o[1], q[2] + o[2]]
             });
             if self.mirrored { [a, c, b] } else { [a, b, c] }
-        })
+        }
+    }
+
+    /// Die Dreiecke an ihrem Platz auf der Druckplatte.
+    pub fn placed(&self) -> impl Iterator<Item = Triangle> + '_ {
+        self.mesh.iter().map(self.placing())
+    }
+
+    /// Ein Punkt der Druckplatte in den Maßen des Netzes.
+    pub(crate) fn to_mesh(&self, p: Point) -> Point {
+        let o = self.offset();
+        let q: Point = std::array::from_fn(|i| p[i] - o[i]);
+        scaled(self.unturn(q), 1.0 / self.scale)
+    }
+
+    /// Nimmt Drehung und Spiegelung zurück.
+    fn unturn(&self, p: Point) -> Point {
+        std::array::from_fn(|i| (0..3).map(|k| self.turn[k][i] * p[k]).sum())
     }
 
     pub fn triangles(&self) -> usize {
@@ -202,14 +224,17 @@ impl Part {
         if near > far {
             return None;
         }
-        self.placed()
-            .filter_map(|face| {
-                Some(Hit {
-                    far: ray(from, dir, &face)?,
-                    face,
-                })
-            })
-            .min_by(|a, b| a.far.total_cmp(&b.far))
+        // Den Strahl umrechnen statt aller Dreiecke: Das hält auch große Netze flüssig
+        let (from, dir) = (self.to_mesh(from), self.unturn(dir));
+        let faces = self.mesh.iter().enumerate();
+        let (index, far) = faces
+            .filter_map(|(i, t)| Some((i, ray(from, dir, t)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        Some(Hit {
+            far: far * self.scale,
+            index,
+            face: self.placing()(&self.mesh[index]),
+        })
     }
 }
 
@@ -229,11 +254,11 @@ fn ray(o: Point, d: Point, t: &Triangle) -> Option<f32> {
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0).then_some(far)
 }
 
-fn dot(a: Point, b: Point) -> f32 {
+pub(crate) fn dot(a: Point, b: Point) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross3(a: Point, b: Point) -> Point {
+pub(crate) fn cross3(a: Point, b: Point) -> Point {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -241,12 +266,12 @@ fn cross3(a: Point, b: Point) -> Point {
     ]
 }
 
-fn cross(t: &Triangle) -> Point {
+pub(crate) fn cross(t: &Triangle) -> Point {
     let sub = |a: Point, b: Point| -> Point { std::array::from_fn(|i| a[i] - b[i]) };
     cross3(sub(t[1], t[0]), sub(t[2], t[0]))
 }
 
-fn apply(m: &Matrix, p: Point) -> Point {
+pub(crate) fn apply(m: &Matrix, p: Point) -> Point {
     std::array::from_fn(|i| dot(m[i], p))
 }
 

@@ -1,5 +1,4 @@
 use crate::job::Job;
-use crate::job::tool_order;
 use crate::values::variant;
 use stralar_core::{
     Adhesion, Brim, Fuzzy, Iron, IronAt, Params, Pattern, Scarf, Seam, SeamAt, Support,
@@ -274,7 +273,7 @@ impl Job {
 
     fn tower(&self) -> Option<Tower> {
         let s = &self.settings;
-        let more = tool_order(self.model_slot, s, self.slots.len()).len() > 1;
+        let more = self.tool_order().len() > 1;
         if !more || !s.is_on(Process, "enablePrimeTower") {
             return None;
         }
@@ -339,7 +338,9 @@ impl Job {
     fn support(&self) -> Option<Support> {
         let s = &self.settings;
         let number = |key: &str| s.number(Place::Support, key);
-        s.is_on(Place::Support, "enabled").then(|| Support {
+        let everywhere = s.is_on(Place::Support, "enabled");
+        (everywhere || crate::paints_support(&self.parts)).then(|| Support {
+            everywhere,
             kind: match s.get(Place::Support, "type").as_str() {
                 Some("tree") => SupportKind::Tree,
                 _ => SupportKind::Column,

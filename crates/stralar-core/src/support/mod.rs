@@ -11,6 +11,7 @@ mod paths;
 mod room;
 mod tree;
 
+use crate::marks::Marks;
 use crate::region::Region;
 use crate::walls::Wall;
 use crate::{Cut, Line};
@@ -28,6 +29,8 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Support {
     pub kind: Kind,
+    /// Alles stützen, was überhängt. Sonst nur, wo es aufgemalt ist.
+    pub everywhere: bool,
     /// Flächen, die weiter als das von der Senkrechten abweichen, brauchen Halt.
     pub from_angle: f64,
     /// Nur Stützen, die auf dem Druckbett stehen.
@@ -63,6 +66,7 @@ impl Default for Support {
     fn default() -> Self {
         Self {
             kind: Kind::Tree,
+            everywhere: true,
             from_angle: 50.0,
             plate_only: false,
             skip_bridges: false,
@@ -113,16 +117,17 @@ impl Shape {
     }
 }
 
-/// `outlines` sind die Umrisse zu `cuts`, `width` ist die Bahnbreite und `first_width`
+/// `outlines` sind die Umrisse zu `cuts`, `marks` ist die Bemalung oder leer, `width` ist die Bahnbreite und `first_width`
 /// die der ersten Schicht. `None`, wenn `stop` abbricht.
 pub fn support(
     outlines: &[Region],
     cuts: &[Cut],
     s: &Support,
+    marks: &[Marks],
     [width, first_width]: [f64; 2],
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<SupportLayer>> {
-    let contacts = need::contacts(outlines, cuts, s, width, stop)?;
+    let contacts = need::contacts(outlines, cuts, s, marks, width, stop)?;
     if contacts.iter().all(Region::is_empty) {
         return Some(vec![SupportLayer::default(); cuts.len()]);
     }

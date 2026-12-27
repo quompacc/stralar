@@ -18,8 +18,12 @@ fn slices(t: &[stralar_mesh::Triangle], top: f64) -> Vec<Cut> {
 }
 
 fn run(cuts: &[Cut], s: &Support) -> Vec<SupportLayer> {
+    run_painted(cuts, s, &[])
+}
+
+fn run_painted(cuts: &[Cut], s: &Support, marks: &[Marks]) -> Vec<SupportLayer> {
     let outlines: Vec<Region> = cuts.iter().map(|c| c.region.clone()).collect();
-    support(&outlines, cuts, s, [0.4, 0.4], STAY).unwrap()
+    support(&outlines, cuts, s, marks, [0.4, 0.4], STAY).unwrap()
 }
 
 fn volume(layers: &[SupportLayer]) -> f64 {
@@ -203,4 +207,41 @@ fn bridges_and_small_steps_can_stay_free() {
 fn the_same_part_gives_the_same_tree() {
     let s = Support::default();
     assert_eq!(run(&table(), &s), run(&table(), &s));
+}
+
+/// Aufgemalt: nur dort stützen, und frei lassen, was frei bleiben soll.
+#[test]
+fn paint_decides_where_supports_go() {
+    let cuts = table();
+    let under = |r: Region| {
+        let mut m = vec![Marks::default(); cuts.len()];
+        m[100].held = r;
+        m
+    };
+    for kind in [Kind::Tree, Kind::Column] {
+        let auto = Support {
+            kind,
+            ..Support::default()
+        };
+        let manual = Support {
+            everywhere: false,
+            ..auto.clone()
+        };
+        assert!(run(&cuts, &manual).iter().all(|l| l.area.is_empty()));
+        let spot = square(25.0, 10.0, 10.0);
+        let only = run_painted(&cuts, &manual, &under(spot.clone()));
+        sound(&cuts, &only, &manual);
+        assert!((only[98].area.area() - 100.0).abs() < 8.0, "{kind:?}");
+        // Dieselbe Stelle freigelassen: alles andere bleibt gestützt
+        let mut m = vec![Marks::default(); cuts.len()];
+        m[100].bare = spot.clone();
+        let rest = run_painted(&cuts, &auto, &m);
+        sound(&cuts, &rest, &auto);
+        assert!(
+            rest[98].dense.within(&spot.grown(-1.0)).area() < 0.5,
+            "{kind:?}"
+        );
+        let all = run(&cuts, &auto)[98].dense.area();
+        assert!((all - rest[98].dense.area() - 100.0).abs() < 12.0);
+    }
 }

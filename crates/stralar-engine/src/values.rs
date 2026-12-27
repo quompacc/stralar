@@ -2,7 +2,6 @@
 
 use crate::Job;
 use crate::change::far_back;
-use crate::job::tool_order;
 use stralar_data::{Place::Process, Plate, Variant};
 use stralar_gcode::{Value, Values};
 
@@ -30,7 +29,7 @@ pub fn values(job: &Job, tool: usize, bed: (f64, f64), extent: &Extent) -> Value
     let f = variant(job, tool);
     let material = job.slots[tool].filament().material.as_str();
     let slots = 0..job.slots.len();
-    let used = tool_order(job.model_slot, &job.settings, job.slots.len());
+    let used = job.tool_order();
     let s = &job.settings;
     let p = job.printer;
     let number = |key: &str| s.number(Process, key);

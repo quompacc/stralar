@@ -10,7 +10,7 @@ use stralar_data::{
 };
 use stralar_engine::{Cancel, Error, Job, Sliced, Slot, slice};
 use stralar_gcode::Kind;
-use stralar_mesh::{Bounds, Part, Point};
+use stralar_mesh::{Bounds, Coat, Mark, Part, Point};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -28,6 +28,7 @@ pub enum Tool {
     Mirror,
     Cut,
     Measure,
+    Paint(Coat),
 }
 
 pub enum Work {
@@ -67,6 +68,12 @@ pub struct State {
     pub cut_axis: usize,
     pub cut_at: Option<f32>,
     pub cut_keep: Keep,
+    /// Was der Pinsel aufträgt, `None` wischt weg.
+    pub brush: Option<Mark>,
+    /// Durchmesser in mm.
+    pub brush_size: f32,
+    /// Ganze Flächen bemalen statt mit dem Pinsel.
+    pub brush_faces: bool,
     /// Angeklickte Punkte beim Messen, höchstens zwei.
     pub measured: Vec<Point>,
     pub camera: Camera,
@@ -88,6 +95,8 @@ pub struct State {
     pub aspect: f32,
     /// Wird bei jeder Änderung an den Teilen erhöht.
     pub parts_version: u64,
+    /// Ebenso bei jeder Änderung an der Bemalung.
+    pub paint_version: u64,
 }
 
 const COLORS: [[u8; 3]; 4] = [
@@ -131,6 +140,9 @@ impl State {
             cut_axis: 2,
             cut_at: None,
             cut_keep: Keep::Both,
+            brush: Some(Mark::Here),
+            brush_size: 6.0,
+            brush_faces: false,
             measured: Vec::new(),
             camera: Camera {
                 yaw: 0.0,
@@ -152,6 +164,7 @@ impl State {
             ask: None,
             aspect: 1.3,
             parts_version: 0,
+            paint_version: 0,
         };
         s.look(Side::Free);
         s

@@ -3,6 +3,7 @@
 //! Dort bleibt immer eine kleine Spur. Sie fällt am wenigsten auf, wenn sie in einer
 //! Ecke liegt und über alle Schichten eine gerade Linie bildet.
 
+use crate::marks::SeamMarks;
 use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
 use crate::thin::{dot, far, minus};
@@ -60,9 +61,18 @@ const SNAP: f64 = 0.8;
 /// Vorteil einer Innenecke, in Grad. Darin ist die Naht kaum zu sehen.
 const INNER: f64 = 30.0;
 
+/// Auf einer bemalten Wand kommt mindestens so oft ein Punkt für die Naht in Frage, in mm.
+const FINE: f64 = 0.5;
+/// Zugabe zur halben Wandbreite beim Suchen der Bemalung neben der Wand.
+const BESIDE: f64 = 0.15;
+
 /// Eine Außenwand mit allem, was für die Wahl der Naht zählt.
 struct Loop {
     points: Vec<Spot>,
+    /// Nur diese Punkte sind erlaubt. `None` ohne Bemalung.
+    allowed: Option<Vec<Spot>>,
+    /// Mitte der Stelle, an der die Naht liegen soll.
+    wanted: Option<Spot>,
     low: Spot,
     high: Spot,
     /// Ecken und wie gut sich eine Naht dort versteckt.
@@ -92,9 +102,31 @@ pub fn turn(points: &[Spot], i: usize) -> f64 {
 
 impl Loop {
     /// `below` ist die Schicht darunter, wenn die Naht nicht überhängen soll.
-    fn new(w: &Wall, below: Option<&Region>) -> Self {
-        let points = w.points.clone();
-        let held = |p: Spot| below.is_none_or(|b| b.contains(p));
+    fn new(w: &Wall, below: Option<&Region>, marks: &SeamMarks) -> Self {
+        let near = w.widths.iter().copied().fold(0.0, f64::max) / 2.0 + BESIDE;
+        let [here, never] = [&marks.here, &marks.never].map(|l| beside(&w.points, l, near));
+        let painted = !here.is_empty() || !never.is_empty();
+        let points = if painted {
+            dense(&w.points)
+        } else {
+            w.points.clone()
+        };
+        let mut allowed = None;
+        let mut wanted = None;
+        if painted {
+            let meets = |p: Spot, l: &[[Spot; 2]]| l.iter().any(|s| gap(p, *s) <= near);
+            let free = |p: &Spot| !meets(*p, &never);
+            let mut list: Vec<Spot> = points.iter().copied().filter(free).collect();
+            let good: Vec<Spot> = list.iter().copied().filter(|p| meets(*p, &here)).collect();
+            if !good.is_empty() {
+                wanted = centre(&good);
+                list = good;
+            }
+            // Ist alles verboten, muss die Naht trotzdem irgendwohin
+            allowed = Some(list).filter(|l| !l.is_empty());
+        }
+        let may = |p: Spot| allowed.as_ref().is_none_or(|a: &Vec<Spot>| a.contains(&p));
+        let held = |p: Spot| may(p) && below.is_none_or(|b| b.contains(p));
         let corners = (0..points.len())
             .filter_map(|i| {
                 let t = turn(&points, i);
@@ -108,6 +140,8 @@ impl Loop {
             low: [bound(0, f64::min), bound(1, f64::min)],
             high: [bound(0, f64::max), bound(1, f64::max)],
             points,
+            allowed,
+            wanted,
             corners,
         }
     }
@@ -123,16 +157,34 @@ impl Loop {
 
     fn back(&self, below: Option<&Region>) -> Spot {
         let held = |p: &&Spot| below.is_none_or(|b| b.contains(**p));
-        rearmost(self.points.iter().filter(held).copied())
-            .or_else(|| rearmost(self.points.iter().copied()))
+        let points = self.allowed.as_ref().unwrap_or(&self.points);
+        self.wanted
+            .or_else(|| rearmost(points.iter().filter(held).copied()))
+            .or_else(|| rearmost(points.iter().copied()))
             .unwrap_or_default()
+    }
+
+    /// Die Stelle für eine Naht, die sich an keiner anderen ausrichtet.
+    fn own(&self, below: Option<&Region>) -> Spot {
+        self.sharpest().map_or_else(|| self.back(below), |c| c.1)
     }
 
     fn near(&self, p: Spot) -> Option<(f64, Spot)> {
         let close = (0..2).all(|k| p[k] >= self.low[k] - JUMP && p[k] <= self.high[k] + JUMP);
-        close
-            .then(|| nearest(&self.points, p))
-            .map(|(_, _, d, at)| (d, at))
+        if !close {
+            return None;
+        }
+        let (_, _, d, at) = nearest(&self.points, p);
+        if let Some(a) = &self.allowed {
+            let best = a
+                .iter()
+                .min_by(|a, b| far(**a, at).total_cmp(&far(**b, at)))?;
+            // Zwischen zwei erlaubten Punkten bleibt die Linie gerade
+            if far(*best, at) > FINE / 2.0 {
+                return Some((far(*best, p), *best));
+            }
+        }
+        Some((d, at))
     }
 
     /// Wo die Naht weiterläuft, wenn sie in der Nachbarschicht bei `at` war.
@@ -143,6 +195,48 @@ impl Loop {
             .min_by(|a, b| far(a.1, at).total_cmp(&far(b.1, at)))
             .map_or(at, |c| c.1)
     }
+}
+
+/// Setzt auf langen Stücken Punkte dazwischen.
+fn dense(ring: &[Spot]) -> Vec<Spot> {
+    let mut out = Vec::new();
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        let n = (far(*a, b) / FINE).ceil().max(1.0) as usize;
+        out.extend((0..n).map(|k| {
+            let t = k as f64 / n as f64;
+            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+        }));
+    }
+    out
+}
+
+/// Abstand eines Punkts von einer Strecke.
+fn gap(p: Spot, [a, b]: [Spot; 2]) -> f64 {
+    let d = minus(b, a);
+    let t = (dot(minus(p, a), d) / dot(d, d).max(1e-12)).clamp(0.0, 1.0);
+    far(p, [a[0] + d[0] * t, a[1] + d[1] * t])
+}
+
+/// Die Linien, die an dieser Wand liegen.
+fn beside(ring: &[Spot], lines: &[[Spot; 2]], near: f64) -> Vec<[Spot; 2]> {
+    let touches = |l: &&[Spot; 2]| {
+        let middle = [(l[0][0] + l[1][0]) / 2.0, (l[0][1] + l[1][1]) / 2.0];
+        nearest(ring, middle).2 <= near
+    };
+    lines.iter().filter(touches).copied().collect()
+}
+
+/// Der Punkt, der der Mitte aller am nächsten liegt.
+fn centre(points: &[Spot]) -> Option<Spot> {
+    let sum = points
+        .iter()
+        .fold([0.0; 2], |s, p| [s[0] + p[0], s[1] + p[1]]);
+    let mid = sum.map(|v| v / points.len() as f64);
+    let near = points
+        .iter()
+        .min_by(|a, b| far(**a, mid).total_cmp(&far(**b, mid)));
+    near.copied()
 }
 
 /// Der hinterste Punkt, bei gleicher Tiefe der linke.
@@ -180,9 +274,6 @@ pub fn seams(
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<Vec<Option<Spot>>>> {
     let mut out: Vec<Vec<Option<Spot>>> = plans.iter().map(|l| vec![None; l.walls.len()]).collect();
-    if s.at == SeamAt::Nearest {
-        return Some(out);
-    }
     // Auf dem Bett und auf einem Floß hält jede Stelle
     let under = |i: usize| {
         let below = &plans[i.checked_sub(1)?].outline;
@@ -192,17 +283,23 @@ pub fn seams(
         let outer = plans[i].walls.iter().enumerate();
         outer
             .filter(|(_, w)| w.closed && w.index == 0)
-            .map(|(k, w)| (k, Loop::new(w, under(i))))
+            .map(|(k, w)| (k, Loop::new(w, under(i), &plans[i].seam)))
             .collect()
     })?;
     if s.at != SeamAt::Aligned {
         for (i, layer) in loops.iter().enumerate() {
             for (k, l) in layer {
-                out[i][*k] = Some(match s.at {
-                    SeamAt::Random => anywhere(&plans[i].walls[*k], i, *k, under(i)),
-                    SeamAt::Sharpest => l.sharpest().map_or_else(|| l.back(under(i)), |c| c.1),
-                    _ => l.back(under(i)),
-                });
+                out[i][*k] = match s.at {
+                    // Bemalung geht vor
+                    _ if l.wanted.is_some() => Some(l.own(under(i))),
+                    SeamAt::Nearest => l.allowed.as_ref().map(|_| l.own(under(i))),
+                    SeamAt::Random => {
+                        let p = anywhere(&plans[i].walls[*k], i, *k, under(i));
+                        l.near(p).map(|n| n.1)
+                    }
+                    SeamAt::Sharpest => Some(l.own(under(i))),
+                    _ => Some(l.back(under(i))),
+                };
             }
         }
         return Some(out);
@@ -211,7 +308,9 @@ pub fn seams(
     let mut order: Vec<(f64, usize, usize)> = Vec::new();
     for (i, layer) in loops.iter().enumerate() {
         for (j, (_, l)) in layer.iter().enumerate() {
-            order.push((l.sharpest().map_or(0.0, |c| c.0), i, j));
+            // Aufgemaltes zuerst: Von dort aus richtet sich der Rest aus
+            let first = if l.wanted.is_some() { 1000.0 } else { 0.0 };
+            order.push((first + l.sharpest().map_or(0.0, |c| c.0), i, j));
         }
     }
     order.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
@@ -220,7 +319,7 @@ pub fn seams(
         if out[i][*k].is_some() {
             continue;
         }
-        let start = l.sharpest().map_or_else(|| l.back(under(i)), |c| c.1);
+        let start = l.own(under(i));
         out[i][*k] = Some(start);
         let down: Vec<usize> = (0..i).rev().collect();
         let up: Vec<usize> = (i + 1..loops.len()).collect();
@@ -271,83 +370,5 @@ fn anywhere(w: &Wall, layer: usize, index: usize, below: Option<&Region>) -> Spo
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::region::square;
-
-    fn layers(shape: impl Fn(usize) -> Region) -> Vec<LayerPlan> {
-        (0..30)
-            .map(|i| {
-                let outline = shape(i);
-                let ring = outline.grown(-0.2);
-                LayerPlan {
-                    walls: ring.loops().map(|l| Wall::ring(l, 0, 0.4)).collect(),
-                    outline,
-                    ..LayerPlan::default()
-                }
-            })
-            .collect()
-    }
-
-    fn found(l: &[LayerPlan], at: SeamAt) -> Vec<Spot> {
-        let s = Seam {
-            at,
-            ..Seam::default()
-        };
-        let all = seams(l, &s, &|| false).unwrap();
-        all.iter().map(|l| l[0].unwrap()).collect()
-    }
-
-    fn longest_jump(s: &[Spot]) -> f64 {
-        s.windows(2).map(|w| far(w[0], w[1])).fold(0.0, f64::max)
-    }
-
-    fn circle(at: Spot, r: f64, turned: f64) -> Region {
-        Region::new([(0..90)
-            .map(|i| (f64::from(i) * 4.0 + turned).to_radians())
-            .map(|a| [at[0] + r * a.cos(), at[1] + r * a.sin()])
-            .collect()])
-    }
-
-    #[test]
-    fn the_line_stays_straight_on_a_leaning_cone() {
-        // Die Ecken der Kreise liegen in jeder Schicht anders
-        let l = layers(|i| circle([i as f64 * 0.1, 0.0], 20.0 - i as f64 * 0.1, i as f64 * 1.7));
-        let s = found(&l, SeamAt::Aligned);
-        assert!(longest_jump(&s) < 0.25, "{}", longest_jump(&s));
-        assert!(longest_jump(&found(&l, SeamAt::Random)) > 10.0);
-    }
-
-    #[test]
-    fn it_hides_in_the_inner_corner() {
-        // Ein Winkel, dessen einspringende Ecke bei 10, 10 liegt
-        let l = layers(|_| square(0.0, 0.0, 20.0).minus(&square(10.0, 10.0, 20.0)));
-        for at in [SeamAt::Aligned, SeamAt::Sharpest] {
-            for s in found(&l, at) {
-                assert!(far(s, [9.8, 9.8]) < 0.01, "{at:?} {s:?}");
-            }
-        }
-        assert!(far(found(&l, SeamAt::Back)[3], [0.2, 19.8]) < 0.01);
-    }
-
-    #[test]
-    fn it_keeps_off_the_overhang() {
-        // Ab Schicht 15 ragt der hintere Teil frei heraus
-        let l = layers(|i| {
-            let foot = square(0.0, 0.0, 20.0);
-            if i < 15 {
-                foot
-            } else {
-                foot.plus(&square(0.0, 5.0, 20.0))
-            }
-        });
-        let mut s = Seam {
-            at: SeamAt::Back,
-            ..Seam::default()
-        };
-        let y = |s: &Seam| seams(&l, s, &|| false).unwrap()[15][0].unwrap()[1];
-        assert!(y(&s) > 24.0);
-        s.off_overhangs = true;
-        assert!(y(&s) < 20.0);
-    }
-}
+#[path = "seam_tests.rs"]
+mod tests;

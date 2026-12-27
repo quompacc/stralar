@@ -3,7 +3,8 @@
 use crate::arrange::{Area, arrange, overlap};
 use crate::state::{Page, State};
 use std::path::PathBuf;
-use stralar_mesh::{Part, load_stl};
+use stralar_data::Place;
+use stralar_mesh::{Brush, Coat, Hit, Mark, Part, Point, load_stl};
 
 /// Wie viele Schritte sich zurücknehmen lassen.
 const STEPS: usize = 50;
@@ -252,6 +253,9 @@ impl State {
             Ok(h) => h,
             Err(e) => return self.message = Some(e.to_string()),
         };
+        let painted = [Coat::Support, Coat::Seam]
+            .iter()
+            .any(|c| part.is_painted(*c));
         self.remember();
         let [mut low, mut high] = halves;
         let mut fits = true;
@@ -275,7 +279,44 @@ impl State {
             self.look_at_parts();
         }
         self.parts_changed();
+        if painted {
+            self.message = Some("Bemalung ging beim Schneiden verloren".into());
+        }
         self.tell_room(fits);
+    }
+
+    /// Malt auf Teil `i` an der getroffenen Stelle, von `look` aus gesehen.
+    pub fn paint(&mut self, coat: Coat, i: usize, at: Point, look: Point, hit: &Hit) {
+        if !self.parts[i].can_paint(coat, hit.index) {
+            return;
+        }
+        self.remember_once("paint", i);
+        let (mark, radius) = (self.brush, self.brush_size / 2.0);
+        if self.brush_faces {
+            self.parts[i].flood(coat, hit.index, mark);
+        } else if !self.parts[i].dab(coat, at, look, Brush { radius, mark }) {
+            return;
+        }
+        self.paint_version += 1;
+        let on = self.settings.is_on(Place::Support, "enabled");
+        if coat == Coat::Support && !on && !self.settings.is_changed(Place::Support, "type") {
+            // Wie beim Einschalten: Bäume lassen sich am leichtesten lösen
+            self.settings.set(Place::Support, "type", "tree".into());
+        }
+        self.changed();
+        if coat == Coat::Support && !on && mark == Some(Mark::Never) {
+            self.message = Some("Wirkt erst mit eingeschalteten Stützen".into());
+        }
+    }
+
+    /// Nimmt die Bemalung von allen Teilen.
+    pub fn wipe(&mut self, coat: Coat) {
+        if self.parts.iter().any(|p| p.is_painted(coat)) {
+            self.remember();
+            self.parts.iter_mut().for_each(|p| p.wipe(coat));
+            self.paint_version += 1;
+            self.changed();
+        }
     }
 
     pub fn on_plate(&self, p: &Part) -> bool {

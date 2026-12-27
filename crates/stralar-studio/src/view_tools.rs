@@ -8,6 +8,7 @@ use crate::state::{Ask, State, Tool};
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
 use crate::widgets::ui_id;
+use stralar_mesh::{Coat, Mark};
 
 /// Was ein Eintrag der Leiste tut.
 #[derive(Clone, Copy, PartialEq)]
@@ -21,7 +22,7 @@ pub enum Do {
 }
 
 /// Erst die ganze Platte, dann alles für das ausgewählte Teil.
-pub const LIST: [(Icon, &str, Do); 11] = [
+pub const LIST: [(Icon, &str, Do); 13] = [
     (Icon::Plus, "Hinzufügen", Do::Open),
     (Icon::Arrange, "Anordnen", Do::Arrange),
     (Icon::Measure, "Messen", Do::Use(Tool::Measure)),
@@ -31,11 +32,23 @@ pub const LIST: [(Icon, &str, Do); 11] = [
     (Icon::Flat, "Flach legen", Do::Flat),
     (Icon::Mirror, "Spiegeln", Do::Use(Tool::Mirror)),
     (Icon::Cut, "Schneiden", Do::Use(Tool::Cut)),
+    (
+        Icon::PaintSupport,
+        "Stützen malen",
+        Do::Use(Tool::Paint(Coat::Support)),
+    ),
+    (
+        Icon::PaintSeam,
+        "Naht malen",
+        Do::Use(Tool::Paint(Coat::Seam)),
+    ),
     (Icon::Copy, "Verdoppeln", Do::Copy),
     (Icon::Trash, "Entfernen", Do::Remove),
 ];
 
 const ROW: f32 = 36.0;
+/// Breite des größten Felds.
+const PANEL: f32 = 354.0;
 
 /// Werkzeuge für Teile. Jedes steht mit Namen da, immer an derselben Stelle. Was gerade
 /// nicht geht, ist blass.
@@ -52,8 +65,9 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
         let c = rect(r.x + 6.0, r.y + 6.0 + i as f32 * ROW, r.w - 12.0, ROW);
         let hint = match what {
             Do::Open => None,
-            Do::Arrange | Do::Use(Tool::Measure) if !s.parts.is_empty() => None,
-            Do::Arrange | Do::Use(Tool::Measure) => Some("Erst ein Teil hinzufügen"),
+            Do::Arrange | Do::Use(Tool::Measure | Tool::Paint(_)) => {
+                s.parts.is_empty().then_some("Erst ein Teil hinzufügen")
+            }
             _ if s.selected.is_some() => None,
             _ => Some("Erst ein Teil anklicken"),
         };
@@ -78,9 +92,16 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
         }
     }
     ui.block(r);
-    let (x, y) = (r.x, r.bottom() + 8.0);
+    // Neben der Leiste, in schmalen Fenstern darunter: Rechts oben stehen die Teile
+    let beside = area.w >= 2.0 * 16.0 + r.w + 8.0 + PANEL + 8.0 + crate::view_parts::WIDTH;
+    let (x, y) = if beside {
+        (r.right() + 8.0, r.y)
+    } else {
+        (r.x, r.bottom() + 8.0)
+    };
     match (s.tool, s.selected) {
         (Tool::Measure, _) if !s.parts.is_empty() => measure_panel(ui, s, x, y),
+        (Tool::Paint(coat), _) if !s.parts.is_empty() => paint_panel(ui, s, coat, x, y),
         (_, Some(p)) => tool_panel(ui, s, p, x, y),
         _ => {}
     }
@@ -157,7 +178,7 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
         }
         Tool::Size => {
             let size = s.parts[p].size().map(show);
-            let r = open(ui, 354.0, 48.0);
+            let r = open(ui, PANEL, 48.0);
             let f = rect(r.x + 7.0, r.y + 7.0, 96.0, 34.0);
             let v = number(ui, "scale", f, s.parts[p].scale * 100.0, "%");
             if let Some(v) = v.filter(|v| *v >= 1.0) {
@@ -169,10 +190,10 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
             r
         }
         Tool::Mirror => {
-            let r = open(ui, 396.0, 48.0);
+            let r = open(ui, PANEL, 48.0);
             for (i, [a, b]) in CUT_SIDES.into_iter().enumerate() {
                 let name = format!("{a}/{}", b.to_lowercase());
-                let b = rect(r.x + 7.0 + i as f32 * 128.0, r.y + 6.0, 124.0, 36.0);
+                let b = rect(r.x + 6.0 + i as f32 * 114.0, r.y + 6.0, 112.0, 36.0);
                 if ui.button(b, None, &name, false, true) {
                     s.edit(p, |p| p.mirror(i));
                 }
@@ -180,11 +201,11 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
             r
         }
         Tool::Cut => {
-            let r = open(ui, 354.0, 94.0);
+            let r = open(ui, PANEL, 94.0);
             cut_panel(ui, s, p, r);
             r
         }
-        Tool::Measure => return,
+        Tool::Measure | Tool::Paint(_) => return,
     };
     ui.block(r);
 }
@@ -215,9 +236,41 @@ fn cut_panel(ui: &mut Ui, s: &mut State, p: usize, r: Rect) {
     }
 }
 
+fn paint_panel(ui: &mut Ui, s: &mut State, coat: Coat, x: f32, y: f32) {
+    let t = ui.theme;
+    let r = rect(x, y, PANEL, 94.0);
+    ui.panel(r, 12.0, t.surface, t.border);
+    let marks = [Some(Mark::Here), Some(Mark::Never), None];
+    let names = match coat {
+        Coat::Support => ["Stützen", "Keine", "Radieren"],
+        Coat::Seam => ["Hierhin", "Nicht hier", "Radieren"],
+    };
+    let chosen = marks.iter().position(|m| *m == s.brush);
+    let row = rect(r.x + 7.0, r.y + 6.0, r.w - 14.0, 38.0);
+    if let Some(i) = ui.segments(row, &names, chosen) {
+        s.brush = marks[i];
+    }
+    let how = rect(r.x + 7.0, r.y + 50.0, 154.0, 38.0);
+    if let Some(i) = ui.segments(how, &["Pinsel", "Fläche"], Some(usize::from(s.brush_faces))) {
+        s.brush_faces = i == 1;
+    }
+    if !s.brush_faces {
+        let f = rect(r.x + 169.0, r.y + 52.0, 80.0, 34.0);
+        if let Some(v) = number(ui, "brush", f, s.brush_size, "mm") {
+            s.brush_size = v.clamp(0.5, 100.0);
+        }
+    }
+    let any = s.parts.iter().any(|p| p.is_painted(coat));
+    let b = rect(r.right() - 97.0, r.y + 51.0, 90.0, 36.0);
+    if ui.button(b, None, "Alles weg", false, any) {
+        s.wipe(coat);
+    }
+    ui.block(r);
+}
+
 fn measure_panel(ui: &mut Ui, s: &State, x: f32, y: f32) {
     let t = ui.theme;
-    let r = rect(x, y, 354.0, 48.0);
+    let r = rect(x, y, PANEL, 48.0);
     ui.panel(r, 12.0, t.surface, t.border);
     let text = match s.measured[..] {
         [a, b] => {

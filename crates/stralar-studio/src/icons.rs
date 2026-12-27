@@ -13,6 +13,8 @@ pub enum Icon {
     Arrange,
     PaintSupport,
     PaintSeam,
+    Join,
+    Text,
     Undo,
     Redo,
     Copy,
@@ -57,6 +59,8 @@ fn path(icon: Icon) -> &'static str {
         Icon::PaintSeam => {
             "M5 4 L19 4 L19 20 L5 20 L5 4 M12 5 L12 6.500 M12 9 L12 11 M12 13.500 L12 15.500 M12 18 L12 19"
         }
+        Icon::Join => "M9 4 L4 4 L4 15 L9 15 M9 4 L15 4 L15 9 M9 15 L9 20 L20 20 L20 9 L15 9",
+        Icon::Text => "M5 7 L5 4.500 L19 4.500 L19 7 M12 4.500 L12 19.500 M9 19.500 L15 19.500",
         Icon::Undo => {
             "M8 5 L4 9 L8 13 M4 9 L14 9 L17.500 10.500 L19.500 14 L17.500 17.500 L14 19 L9 19"
         }

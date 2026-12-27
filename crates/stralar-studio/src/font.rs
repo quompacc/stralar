@@ -1,8 +1,9 @@
 //! Schrift: Adwaita Sans, dieselbe wie im NIWOE-Desktop.
 
 use std::collections::HashMap;
+use stralar_engine::Rings;
 use swash::scale::{Render, ScaleContext, Source};
-use swash::zeno::{Format, Vector};
+use swash::zeno::{Command, Format, PathData, Vector};
 use swash::{FontRef, NormalizedCoord};
 
 const DATA: &[u8] = include_bytes!("../../../assets/AdwaitaSans-Regular.ttf");
@@ -44,7 +45,70 @@ pub struct Fonts {
     pen: [u32; 3],
 }
 
+/// So weit dürfen gerade Stücke von einer Rundung abweichen, in mm.
+const CHORD: f32 = 0.01;
+
+/// Die Ränder eines Zeichens aus geraden Stücken.
+fn rings(path: impl PathData) -> Vec<Vec<Vector>> {
+    let mut out: Vec<Vec<Vector>> = Vec::new();
+    for part in path.commands() {
+        if let Command::MoveTo(p) = part {
+            out.push(vec![p]);
+            continue;
+        }
+        let Some(ring) = out.last_mut() else { continue };
+        let last = ring[ring.len() - 1];
+        match part {
+            Command::QuadTo(b, c) => {
+                let bend = last - b * 2.0 + c;
+                let n = (bend.length() / 4.0 / CHORD).sqrt().ceil().max(1.0);
+                for i in 1..=n as usize {
+                    let t = i as f32 / n;
+                    let u = 1.0 - t;
+                    ring.push(last * (u * u) + b * (2.0 * u * t) + c * (t * t));
+                }
+            }
+            // Diese Schrift hat nur quadratische Bögen
+            Command::LineTo(p) | Command::CurveTo(_, _, p) => ring.push(p),
+            Command::MoveTo(_) | Command::Close => {}
+        }
+    }
+    out
+}
+
 impl Fonts {
+    /// Die Umrisse eines Textes, `size` mm hoch am großen Buchstaben und um die Mitte herum.
+    pub fn outline(text: &str, size: f32) -> Rings {
+        let font = FontRef::from_index(DATA, 0).expect("the bundled font is valid");
+        let weight = [("wght", Weight::Bold.value())];
+        let coords: Vec<_> = font.variations().normalized_coords(weight).collect();
+        let metrics = font.metrics(&coords);
+        let em = size * f32::from(metrics.units_per_em) / metrics.cap_height.max(1.0);
+        let widths = font.glyph_metrics(&coords).scale(em);
+        let mut context = ScaleContext::new();
+        let mut scaler = context
+            .builder(font)
+            .size(em)
+            .hint(false)
+            .normalized_coords(&coords)
+            .build();
+        let mut out: Rings = Vec::new();
+        let mut pen = 0.0;
+        for c in text.chars() {
+            let id = font.charmap().map(c);
+            let glyph = scaler.scale_outline(id);
+            out.extend(glyph.iter().flat_map(|o| rings(o.path())).map(|ring| {
+                let place = |p: Vector| [f64::from(pen + p.x), f64::from(p.y - size / 2.0)];
+                ring.into_iter().map(place).collect()
+            }));
+            pen += widths.advance_width(id);
+        }
+        for p in out.iter_mut().flatten() {
+            p[0] -= f64::from(pen / 2.0);
+        }
+        out
+    }
+
     pub fn new() -> Self {
         let font = FontRef::from_index(DATA, 0).expect("the bundled font is valid");
         let coords = [Weight::Regular, Weight::Medium, Weight::Bold].map(|w| {

@@ -41,7 +41,7 @@ pub enum Keep {
 }
 
 impl State {
-    fn remember(&mut self) {
+    pub fn remember(&mut self) {
         let h = &mut self.history;
         h.past.push((self.parts.clone(), self.selected));
         if h.past.len() > STEPS {
@@ -76,6 +76,7 @@ impl State {
     fn bring_back(&mut self, (parts, selected): Before) -> Before {
         let now = (std::mem::replace(&mut self.parts, parts), self.selected);
         self.selected = selected;
+        self.partner = None;
         self.history.going = None;
         self.parts_changed();
         now
@@ -217,6 +218,7 @@ impl State {
     pub fn remove(&mut self, i: usize) {
         self.remember();
         self.parts.remove(i);
+        self.partner = None;
         self.selected = None;
         self.parts_changed();
     }
@@ -338,11 +340,11 @@ fn area(p: &Part) -> Area {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     /// Ein Klotz aus zwölf Dreiecken.
-    fn block(size: [f32; 3]) -> Part {
+    pub fn block(size: [f32; 3]) -> Part {
         let p = |i: usize| -> [f32; 3] {
             std::array::from_fn(|k| if i >> k & 1 == 1 { size[k] } else { 0.0 })
         };

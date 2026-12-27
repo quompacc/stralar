@@ -1,10 +1,10 @@
 //! Maus und Tasten in der 3D-Ansicht.
 
 use crate::app::App;
-use crate::camera::add;
+use crate::camera::{add, cross, dot, sub};
 use crate::state::{Page, State, Tool};
 use crate::ui::{Key, Rect, rect};
-use stralar_mesh::{Coat, Hit, Point};
+use stralar_mesh::{Coat, Hit, Point, Spot};
 
 /// Was die Maus in der 3D-Ansicht gerade tut.
 #[derive(Clone, Copy)]
@@ -17,6 +17,8 @@ pub enum Drag {
     /// Zieht den Schnitt über das ausgewählte Teil.
     Cut,
     Paint(Coat),
+    /// Schiebt den Text über die Teile.
+    Text,
     Orbit {
         /// Bis hierher bewegt. Fast nichts war ein Klick.
         way: f32,
@@ -117,12 +119,22 @@ impl App {
             }
             return Drag::Paint(coat);
         }
+        if self.state.tool == Tool::Text && self.state.page == Page::Prepare {
+            return if self.put_text() { Drag::Text } else { free };
+        }
         let Some((index, at, _)) = self.under_mouse() else {
             if self.state.page == Page::Prepare {
                 self.state.selected = None;
             }
             return free;
         };
+        if self.state.tool == Tool::Join
+            && self.state.parts.len() > 1
+            && self.state.selected.is_some_and(|i| i != index)
+        {
+            self.state.partner = Some(index);
+            return free;
+        }
         let before = self.state.selected.replace(index);
         if self.state.tool == Tool::Cut {
             if before != Some(index) {
@@ -150,6 +162,9 @@ impl App {
             Some(Drag::Paint(coat)) => {
                 let coat = *coat;
                 self.stroke(coat, moved);
+            }
+            Some(Drag::Text) => {
+                self.put_text();
             }
             Some(Drag::Cut) => {
                 if let Some((i, at, _)) = self.under_mouse()
@@ -179,6 +194,28 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Setzt den Text dorthin, wo die Maus ein Teil trifft.
+    fn put_text(&mut self) -> bool {
+        let Some((i, at, hit)) = self.under_mouse() else {
+            return false;
+        };
+        let [a, b, c] = hit.face;
+        let n = cross(sub(b, a), sub(c, a));
+        let l = dot(n, n).sqrt();
+        if l > 0.0 {
+            let out = n.map(|v| v / l);
+            self.state.lettering.on = Some((
+                i,
+                Spot {
+                    at,
+                    out,
+                    angle: 0.0,
+                },
+            ));
+        }
+        true
     }
 
     /// Malt entlang des Wegs, den die Maus seit dem letzten Bild gemacht hat.

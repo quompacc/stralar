@@ -1,6 +1,7 @@
 //! Fügt Zustand, Oberfläche und Grafik zu einem Bild zusammen.
 
 use crate::camera::{add, dot, sub};
+use crate::compose::Lettering;
 use crate::font::Weight::{Bold, Regular};
 use crate::gfx::{Bead, Beads, Gfx, Mesh, Scene, Vertex};
 use crate::icons::Icon;
@@ -45,6 +46,8 @@ pub struct App {
     painted_version: Option<(u64, u64, Tool)>,
     shown: Option<Shown>,
     seam: Option<(CutAt, Option<Beads>)>,
+    /// Der Text, bevor er übernommen ist.
+    text: Option<(Lettering, Option<Mesh>)>,
 }
 
 /// Ecken für die Grafikkarte, um `lift` nach außen versetzt.
@@ -88,6 +91,7 @@ impl App {
             painted_version: None,
             shown: None,
             seam: None,
+            text: None,
         }
     }
 
@@ -133,6 +137,8 @@ impl App {
                         FORBIDDEN
                     } else if s.selected == Some(i) {
                         mix(own, t.accent, 0.35)
+                    } else if s.tool == Tool::Join && s.partner() == Some(i) {
+                        mix(own, t.warning, 0.6)
                     } else {
                         own
                     };
@@ -141,6 +147,10 @@ impl App {
                 for (i, mesh, c) in &self.painted {
                     let at = s.parts[*i].at;
                     scene.parts.push((mesh, [at[0], at[1], 0.0], *c));
+                }
+                if let Some((l, Some(mesh))) = &self.text {
+                    let [r, g, b, _] = if l.sunk { t.warning } else { t.success };
+                    scene.parts.push((mesh, [0.0; 3], [r, g, b, 0.35]));
                 }
                 if let Some((_, Some(b))) = &self.seam {
                     scene.beads = Some((b, 0..b.count));
@@ -238,6 +248,17 @@ impl App {
         if cut != self.seam.as_ref().map(|c| c.0) {
             let color = self.ui.theme.warning;
             self.seam = cut.map(|c| (c, gfx.load_beads(&seam(&s.parts[c.1], c.2, c.3, color))));
+        }
+        let shown = s.tool == Tool::Text && s.lettering.on.is_some();
+        if !shown {
+            self.text = None;
+        } else if self.text.as_ref().is_none_or(|t| t.0 != s.lettering) {
+            let mesh = s.lettering.ready().map(|(i, spot, rings)| {
+                let l = &s.lettering;
+                let body = s.parts[i].stamp(&rings, spot, l.deep, l.sunk);
+                gfx.load_mesh(&vertices(body.into_iter(), 0.0))
+            });
+            self.text = Some((s.lettering.clone(), mesh));
         }
         match &self.state.sliced {
             None => self.shown = None,

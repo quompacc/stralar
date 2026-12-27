@@ -269,7 +269,8 @@ impl Ui {
         rect(0.0, 0.0, self.size[0], self.size[1])
     }
 
-    /// Eingabefeld. Gibt den Text bei jeder Änderung zurück.
+    /// Eingabefeld. Gibt den Text bei jeder Änderung zurück. Zahlen stehen rechts, mit
+    /// Hinweis (und Symbol davor) steht der Text links.
     pub fn field(
         &mut self,
         id: Id,
@@ -277,7 +278,7 @@ impl Ui {
         value: &str,
         unit: &str,
         marked: bool,
-        hint: Option<&str>,
+        hint: Option<(Option<Icon>, &str)>,
     ) -> Option<String> {
         let t = self.theme;
         self.fields.push(id);
@@ -351,15 +352,16 @@ impl Ui {
             .map(|e| (e.text.clone(), e.all));
         let (text, all) = editing.clone().unwrap_or((value.to_owned(), false));
         let w = self.width(&text, 14.0, Regular);
-        let x = if hint.is_some() {
-            r.x + 38.0
-        } else {
-            r.right() - 10.0 - unit_w - w
+        let x = match hint {
+            Some((Some(_), _)) => r.x + 38.0,
+            // Ist der Text zu lang, soll sein Ende zu sehen sein
+            Some((None, _)) => (r.x + 12.0).min(r.right() - 12.0 - w),
+            None => r.right() - 10.0 - unit_w - w,
         };
-        if hint.is_some() {
-            self.icon(Icon::Search, r.x + 12.0, mid - 9.0, 18.0, t.dim);
+        if let Some((Some(icon), _)) = hint {
+            self.icon(icon, r.x + 12.0, mid - 9.0, 18.0, t.dim);
         }
-        if let (true, Some(h)) = (text.is_empty(), hint) {
+        if let (true, Some((_, h))) = (text.is_empty(), hint) {
             self.text(x, mid, 14.0, Regular, t.dim, h);
         }
         if editing.is_some() {

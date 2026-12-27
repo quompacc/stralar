@@ -62,6 +62,10 @@ impl Job {
             if b.min[0] < 0.0 || b.min[1] < 0.0 || b.max[0] > bed.x || b.max[1] > bed.y {
                 return Some(format!("{} ragt über die Platte", p.name));
             }
+            // Unter einem schwebenden Teil läge die erste Schicht in der Luft
+            if b.min[2] > 0.001 {
+                return Some(format!("{} schwebt über der Platte", p.name));
+            }
             if b.max[2] > bed.z {
                 return Some(format!("{} ist zu hoch für den Drucker", p.name));
             }

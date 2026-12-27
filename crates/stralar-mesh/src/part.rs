@@ -41,7 +41,7 @@ pub struct Hit {
     pub face: Triangle,
 }
 
-/// Ein Teil auf der Druckplatte. Es steht immer auf dem Bett.
+/// Ein Teil auf der Druckplatte.
 #[derive(Debug, Clone)]
 pub struct Part {
     pub name: String,
@@ -52,6 +52,8 @@ pub struct Part {
     pub scale: f32,
     /// Mitte auf der Druckplatte.
     pub at: [f32; 2],
+    /// So hoch schwebt es über dem Bett, in mm. Zum Verrechnen mit anderen Teilen.
+    pub lift: f32,
     bounds: Bounds,
     pub(crate) paint: [Paint; 2],
 }
@@ -75,6 +77,7 @@ impl Part {
             mirrored: false,
             scale: 1.0,
             at: [0.0; 2],
+            lift: 0.0,
             bounds: b,
             paint: Default::default(),
         };
@@ -149,7 +152,7 @@ impl Part {
         [
             self.at[0] - (b.min[0] + b.max[0]) / 2.0,
             self.at[1] - (b.min[1] + b.max[1]) / 2.0,
-            -b.min[2],
+            self.lift - b.min[2],
         ]
     }
 

@@ -7,6 +7,7 @@ mod change;
 mod cool;
 mod head;
 mod job;
+mod letters;
 mod own;
 mod pace;
 mod params;
@@ -14,6 +15,7 @@ mod run;
 mod values;
 
 pub use job::{Job, Slot, paints_support};
+pub use letters::{Rings, letters};
 pub use own::slice;
 pub use params::pattern_lines;
 pub use run::{Error, Progress, Sliced, Usage};

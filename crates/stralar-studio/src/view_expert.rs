@@ -81,7 +81,7 @@ fn find(ui: &mut Ui, s: &mut State, r: Rect) {
         &search,
         "",
         false,
-        Some("Einstellung suchen"),
+        Some((Some(Icon::Search), "Einstellung suchen")),
     ) {
         s.search = text;
         ui.scrolls.insert(ui_id("fields"), 0.0);

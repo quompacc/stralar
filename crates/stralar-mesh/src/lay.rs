@@ -45,6 +45,7 @@ impl Part {
             let tie = || a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal);
             b.1.total_cmp(&a.1).then_with(tie)
         });
+        self.lift = 0.0;
         let now = self.down();
         let mut best = cost(&faces, now).map(|c| (now, c));
         for (side, _) in sides.into_iter().take(FACES) {

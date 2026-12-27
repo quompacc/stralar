@@ -454,3 +454,61 @@ fn a_running_calculation_can_be_stopped_at_its_bar() {
     b.click(r.right() - 40.0, r.y + 24.0);
     assert!(matches!(b.app.state.work, Work::Idle));
 }
+
+#[test]
+fn text_and_joining_work_from_the_window() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = Bench::new(theme) else {
+            return;
+        };
+        b.app.state.add(table());
+        b.app.state.look_at_parts();
+        b.frame();
+        let own = b.app.state.parts[0].triangles();
+        let at = b.app.state.parts[0].at;
+        let on =
+            |b: &Bench, p: [f32; 3]| crate::mouse::on_screen(&b.app.state, b.app.area, p).unwrap();
+        b.tool("Text");
+        b.click(300.0, 106.0);
+        b.write("Größe 8");
+        assert_eq!(b.app.state.lettering.words, "Größe 8");
+        let [x, y] = on(&b, [at[0], at[1], 30.0]);
+        b.click(x, y);
+        assert!(b.app.state.lettering.on.is_some());
+        b.picture(&format!("{look}-text"));
+        b.click(480.0, 195.0);
+        assert!(b.app.state.parts[0].triangles() > own);
+        assert!((b.app.state.parts[0].size()[2] - 31.0).abs() < 1e-3);
+        b.picture(&format!("{look}-text-fertig"));
+        // Kleiner und vertieft vorne in die Kante der Tischplatte
+        (b.app.state.lettering.size, b.app.state.lettering.sunk) = (3.5, true);
+        let [x, y] = on(&b, [at[0], at[1] - 20.0, 27.5]);
+        b.click(x, y);
+        b.picture(&format!("{look}-text-kante"));
+        let before = b.app.state.parts[0].triangles();
+        b.click(480.0, 195.0);
+        assert!(b.app.state.parts[0].triangles() > before);
+        assert_eq!(b.app.state.parts[0].size()[1].round(), 40.0);
+        // Ein zweites Teil hinein, beide überlappen sich
+        b.app.state.add(table());
+        b.app.state.parts[1].at = [at[0] + 25.0, at[1] - 15.0];
+        b.app.state.edit(1, |p| p.lift = 12.0);
+        b.tool("Bewegen");
+        b.picture(&format!("{look}-höhe"));
+        assert!(b.app.state.job().obstacle().unwrap().contains("schwebt"));
+        b.app.state.selected = Some(0);
+        b.tool("Kombinieren");
+        // Mittleres Feld: abziehen
+        b.click(350.0, 152.0);
+        b.picture(&format!("{look}-verrechnen"));
+        b.click(480.0, 195.0);
+        assert_eq!(b.app.state.parts.len(), 1);
+        assert_eq!(b.app.state.message, None);
+        b.picture(&format!("{look}-verrechnet"));
+        b.app.state.start(|| ());
+        b.wait();
+        let s = b.app.state.sliced.clone().expect("sliced");
+        assert!(s.problems.is_empty(), "{:?}", s.problems);
+        b.picture(&format!("{look}-text-vorschau"));
+    }
+}

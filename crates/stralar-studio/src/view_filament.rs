@@ -129,7 +129,7 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect, top: f32) {
         &search,
         "",
         false,
-        Some("Hersteller, Name oder Material"),
+        Some((Some(Icon::Search), "Hersteller, Name oder Material")),
     ) {
         s.filament_search = text;
         ui.scrolls.insert(ui_id("filaments"), 0.0);

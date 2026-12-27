@@ -7,6 +7,7 @@ use crate::parts::{CUT_SIDES, Keep};
 use crate::state::{Ask, State, Tool};
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
+use crate::view_compose;
 use crate::widgets::ui_id;
 use stralar_mesh::{Coat, Mark};
 
@@ -22,7 +23,7 @@ pub enum Do {
 }
 
 /// Erst die ganze Platte, dann alles für das ausgewählte Teil.
-pub const LIST: [(Icon, &str, Do); 13] = [
+pub const LIST: [(Icon, &str, Do); 15] = [
     (Icon::Plus, "Hinzufügen", Do::Open),
     (Icon::Arrange, "Anordnen", Do::Arrange),
     (Icon::Measure, "Messen", Do::Use(Tool::Measure)),
@@ -32,6 +33,8 @@ pub const LIST: [(Icon, &str, Do); 13] = [
     (Icon::Flat, "Gut hinlegen", Do::Flat),
     (Icon::Mirror, "Spiegeln", Do::Use(Tool::Mirror)),
     (Icon::Cut, "Schneiden", Do::Use(Tool::Cut)),
+    (Icon::Join, "Kombinieren", Do::Use(Tool::Join)),
+    (Icon::Text, "Text", Do::Use(Tool::Text)),
     (
         Icon::PaintSupport,
         "Stützen malen",
@@ -48,7 +51,7 @@ pub const LIST: [(Icon, &str, Do); 13] = [
 
 const ROW: f32 = 36.0;
 /// Breite des größten Felds.
-const PANEL: f32 = 354.0;
+pub const PANEL: f32 = 354.0;
 
 /// Werkzeuge für Teile. Jedes steht mit Namen da, immer an derselben Stelle. Was gerade
 /// nicht geht, ist blass.
@@ -65,9 +68,10 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
         let c = rect(r.x + 6.0, r.y + 6.0 + i as f32 * ROW, r.w - 12.0, ROW);
         let hint = match what {
             Do::Open => None,
-            Do::Arrange | Do::Use(Tool::Measure | Tool::Paint(_)) => {
+            Do::Arrange | Do::Use(Tool::Measure | Tool::Paint(_) | Tool::Text) => {
                 s.parts.is_empty().then_some("Erst ein Teil hinzufügen")
             }
+            Do::Use(Tool::Join) if s.parts.len() < 2 => Some("Dafür braucht es zwei Teile"),
             _ if s.selected.is_some() => None,
             _ => Some("Erst ein Teil anklicken"),
         };
@@ -102,6 +106,8 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
     match (s.tool, s.selected) {
         (Tool::Measure, _) if !s.parts.is_empty() => measure_panel(ui, s, x, y),
         (Tool::Paint(coat), _) if !s.parts.is_empty() => paint_panel(ui, s, coat, x, y),
+        (Tool::Text, _) if !s.parts.is_empty() => view_compose::text_panel(ui, s, x, y),
+        (Tool::Join, _) => view_compose::join_panel(ui, s, x, y),
         (_, Some(p)) => tool_panel(ui, s, p, x, y),
         _ => {}
     }
@@ -115,6 +121,7 @@ fn run(s: &mut State, what: Do) {
             s.tool = tool;
             s.cut_at = None;
             s.measured.clear();
+            s.lettering.on = None;
         }
         (Do::Flat, Some(p)) => s.edit(p, |p| p.lay_for_print()),
         (Do::Copy, Some(p)) => s.copy(p),
@@ -135,7 +142,7 @@ fn read(t: String) -> Option<f32> {
 }
 
 /// Zahlenfeld eines Werkzeugs.
-fn number(ui: &mut Ui, name: &str, r: Rect, value: f32, unit: &str) -> Option<f32> {
+pub fn number(ui: &mut Ui, name: &str, r: Rect, value: f32, unit: &str) -> Option<f32> {
     ui.field(ui_id(name), r, &show(value), unit, false, None)
         .and_then(read)
 }
@@ -149,7 +156,7 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
     };
     let r = match s.tool {
         Tool::Move => {
-            let r = open(ui, 246.0, 48.0);
+            let r = open(ui, PANEL + 24.0, 48.0);
             for (i, name) in ["X", "Y"].into_iter().enumerate() {
                 let fx = r.x + 12.0 + i as f32 * 114.0;
                 ui.text(fx, r.y + 24.0, 14.0, Bold, t.dim, name);
@@ -158,6 +165,12 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
                 if let Some(v) = number(ui, id, f, s.parts[p].at[i], "mm") {
                     s.edit_typed(id, p, |p| p.at[i] = v.clamp(-1000.0, 1000.0));
                 }
+            }
+            let fx = r.x + 240.0;
+            ui.text(fx, r.y + 24.0, 14.0, Bold, t.dim, "Höhe");
+            let f = rect(fx + 42.0, r.y + 7.0, 88.0, 34.0);
+            if let Some(v) = number(ui, "mz", f, s.parts[p].lift, "mm") {
+                s.edit_typed("mz", p, |p| p.lift = v.clamp(0.0, 1000.0));
             }
             r
         }
@@ -205,7 +218,7 @@ fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
             cut_panel(ui, s, p, r);
             r
         }
-        Tool::Measure | Tool::Paint(_) => return,
+        Tool::Measure | Tool::Paint(_) | Tool::Join | Tool::Text => return,
     };
     ui.block(r);
 }

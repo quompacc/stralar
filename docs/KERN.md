@@ -130,6 +130,14 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).
 
+## Teile kombinieren
+
+`join.rs` in `mesh` verbindet zwei Körper, zieht einen ab oder behält nur das Gemeinsame. Text geht
+denselben Weg (`stamp.rs`). `touch.rs` rechnet nach dem Verfahren von Julian Smith: Rechenfehler
+verschieben höchstens einen Punkt, das Ergebnis bleibt immer dicht, auch bei genau aufeinander
+liegenden Flächen. Beide Netze müssen geschlossen sein, überzählige Flächen im Inneren fallen weg.
+Die Bemalung geht dabei verloren.
+
 ## Fortschritt
 
 `watch.rs` begleitet jede Rechnung: Sie lässt sich abbrechen und meldet ihren Anteil. Die Grenzen der

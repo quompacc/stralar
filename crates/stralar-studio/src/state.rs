@@ -1,6 +1,7 @@
 //! Der Zustand des Programms, ohne alles, was mit Zeichnen zu tun hat.
 
 use crate::camera::{Camera, Side};
+use crate::compose::Lettering;
 use crate::parts::{History, Keep};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use stralar_data::{
 };
 use stralar_engine::{Error, Job, Progress, Sliced, Slot, slice};
 use stralar_gcode::Kind;
-use stralar_mesh::{Bounds, Coat, Mark, Part, Point};
+use stralar_mesh::{Bounds, Coat, Join, Mark, Part, Point};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -29,6 +30,8 @@ pub enum Tool {
     Cut,
     Measure,
     Paint(Coat),
+    Join,
+    Text,
 }
 
 pub enum Work {
@@ -74,6 +77,10 @@ pub struct State {
     pub brush_size: f32,
     /// Ganze Flächen bemalen statt mit dem Pinsel.
     pub brush_faces: bool,
+    /// Womit und wie das ausgewählte Teil verrechnet wird.
+    pub partner: Option<usize>,
+    pub join_how: Join,
+    pub lettering: Lettering,
     /// Angeklickte Punkte beim Messen, höchstens zwei.
     pub measured: Vec<Point>,
     pub camera: Camera,
@@ -143,6 +150,9 @@ impl State {
             brush: Some(Mark::Here),
             brush_size: 6.0,
             brush_faces: false,
+            partner: None,
+            join_how: Join::Both,
+            lettering: Lettering::default(),
             measured: Vec::new(),
             camera: Camera {
                 yaw: 0.0,
@@ -188,6 +198,7 @@ impl State {
     /// Ein Teil liegt woanders, seine Form ist dieselbe.
     pub fn moved(&mut self) {
         self.measured.clear();
+        self.lettering.on = None;
         self.changed();
     }
 

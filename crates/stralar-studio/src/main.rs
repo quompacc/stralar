@@ -7,6 +7,7 @@
 mod app;
 mod arrange;
 mod camera;
+mod compose;
 mod font;
 mod gfx;
 mod icons;
@@ -17,6 +18,7 @@ mod store;
 mod system;
 mod theme;
 mod ui;
+mod view_compose;
 mod view_expert;
 mod view_filament;
 mod view_parts;

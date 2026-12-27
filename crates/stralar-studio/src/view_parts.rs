@@ -32,10 +32,13 @@ pub fn card(ui: &mut Ui, s: &mut State, area: Rect) {
         if on || ui.hovers(c) {
             ui.fill(c, 10.0, if on { t.selected } else { t.raised });
         }
-        let good = s.on_plate(&s.parts[i]);
+        let floats = s.parts[i].lift > 0.0;
+        let good = s.on_plate(&s.parts[i]) && !floats;
         let size = s.parts[i].size();
         let note = if good {
             format!("{:.0} × {:.0} × {:.0} mm", size[0], size[1], size[2])
+        } else if floats {
+            "Schwebt über der Platte".into()
         } else {
             "Ragt über die Platte".into()
         };

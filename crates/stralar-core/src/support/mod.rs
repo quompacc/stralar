@@ -150,10 +150,10 @@ fn standing(mut shapes: Vec<Shape>, outlines: &[Region], s: &Support, cuts: &[Cu
     for (i, shape) in shapes.iter_mut().enumerate() {
         let all = shape.base.plus(&shape.dense);
         if i > 0 {
-            let ground = match i.checked_sub(gap + 1) {
-                Some(k) if !s.plate_only => below.plus(&outlines[k]),
-                _ => std::mem::take(&mut below),
-            };
+            let mut ground = vec![&below];
+            if let Some(k) = i.checked_sub(gap + 1).filter(|_| !s.plate_only) {
+                ground.push(&outlines[k]);
+            }
             below = all.touching(&ground, 0.05);
             shape.base = shape.base.within(&below);
             shape.dense = shape.dense.within(&below);

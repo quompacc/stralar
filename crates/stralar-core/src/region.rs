@@ -97,6 +97,16 @@ impl Region {
         Self(grown).simple(DETAIL)
     }
 
+    /// Wie [`Self::grown`], aber mit runden Ecken. Für Bereiche, die Schicht für Schicht
+    /// weiterwachsen.
+    pub fn rounded(&self, by: f64, detail: f64) -> Region {
+        if self.is_empty() || by <= 0.0 {
+            return self.clone();
+        }
+        let (join, end) = (JoinType::Round, EndType::Polygon);
+        Self(inflate_paths_d(&self.0, by, join, end, 2.0, DIGITS, detail)).simple(detail)
+    }
+
     /// Entfernt alles, was schmaler ist als `width`.
     pub fn without_narrow(&self, width: f64) -> Region {
         self.grown(-width / 2.0).grown(width / 2.0)
@@ -117,8 +127,11 @@ impl Region {
         self.0.iter().map(|l| winds(l, &p)).sum::<i32>() != 0
     }
 
-    /// Der nächste Punkt auf dem Rand.
-    pub fn nearest_edge(&self, p: Spot) -> Option<Spot> {
+    /// Der Punkt der Fläche, der `p` am nächsten liegt.
+    pub fn nearest(&self, p: Spot) -> Option<Spot> {
+        if self.contains(p) {
+            return Some(p);
+        }
         let mut best: Option<(f64, Spot)> = None;
         for l in &self.0 {
             for (i, a) in l.iter().enumerate() {
@@ -156,24 +169,26 @@ impl Region {
         out.into_iter().map(|(_, r)| r).collect()
     }
 
-    /// Nur die Stücke, die `other` um mehr als `least` mm² überlappen.
-    pub fn touching(&self, other: &Region, least: f64) -> Region {
-        let boxes: Vec<_> = other
-            .0
+    /// Nur die Stücke, die eine der Flächen um mehr als `least` mm² überlappen. Was am
+    /// ehesten trifft, gehört nach vorn, das spart Zeit.
+    pub fn touching(&self, others: &[&Region], least: f64) -> Region {
+        let boxes: Vec<Vec<_>> = others
             .iter()
-            .filter_map(|l| Some((bounds(l)?, l)))
+            .map(|r| r.0.iter().filter_map(|l| Some((bounds(l)?, l))).collect())
             .collect();
         let held = self.islands().into_iter().filter(|r| {
             let Some((min, max)) = r.bounds() else {
                 return false;
             };
-            // Ränder, die ganz woanders liegen, ändern hier nichts
-            let near = boxes
-                .iter()
-                .filter(|((a, b), _)| (0..2).all(|k| a[k] <= max[k] && b[k] >= min[k]))
-                .map(|(_, l)| (*l).clone())
-                .collect();
-            r.within(&Region(near)).area() > least
+            boxes.iter().any(|boxes| {
+                // Ränder, die ganz woanders liegen, ändern hier nichts
+                let near = boxes
+                    .iter()
+                    .filter(|((a, b), _)| (0..2).all(|k| a[k] <= max[k] && b[k] >= min[k]))
+                    .map(|(_, l)| (*l).clone())
+                    .collect();
+                r.within(&Region(near)).area() > least
+            })
         });
         Region(held.flat_map(|r| r.0).collect())
     }

@@ -1,64 +1,60 @@
-//! Bäume: Unter dem Überhang beginnen viele dünne Äste. Auf dem Weg nach unten
-//! neigen sie sich zueinander, vereinen sich und werden dicker.
+//! Bäume, nach der Methode der Einflussbereiche, die auch Cura, Orca und Bambu
+//! Studio benutzen. Beschrieben ist sie in `docs/KERN.md`, der Code ist eigener.
+//!
+//! 1. Von oben nach unten (`spread`): Für jeden Ast wird der ganze Bereich
+//!    mitgeführt, in dem seine Mitte liegen könnte. Er wächst mit jeder Schicht. Wo
+//!    zwei Bereiche sich treffen, wird aus zwei Ästen einer.
+//! 2. Von unten nach oben (`settle`): Jeder Ast bekommt seinen Ort, so nah wie
+//!    möglich an dem darunter.
+//! 3. Der ganze Baum wird geglättet (`smooth`).
 
 use super::room::Room;
 use super::{Shape, Support};
 use crate::cut::Cut;
 use crate::region::{Region, Spot, disk};
-use crate::thin::{along, dot, far, minus};
+use crate::thin::{along, far, minus};
 
 /// Abstand der Astspitzen unter einer dichten Schicht. Sie überspannt das.
 const SPACING: f64 = 4.0;
 /// Ohne dichte Schicht tragen die Spitzen das Teil selbst.
 const SPACING_BARE: f64 = 2.2;
-/// Radius einer Spitze, und der kleinste, wo es eng ist.
-const TIP: f64 = 0.6;
-const TIP_NARROW: f64 = 0.3;
-/// Oben öffnet sich der Ast wie ein Trichter bis zu diesem Radius.
-const HEAD: f64 = 1.3;
-/// Nach diesem Anteil der Resthöhe sollen sich zwei Nachbarn treffen. So verzweigt
-/// sich der Baum unten schnell und oben immer feiner.
-const MEET: f64 = 0.3;
-/// Auf dieser Höhe darf ein Ast von senkrecht auf ganz schräg wechseln. So läuft er
-/// in Bögen statt in Knicken.
-const BEND: f64 = 3.0;
-/// Radius je Millimeter Weg nach unten, 2,5°.
-const THICKEN: f64 = 0.044;
-/// So viel vom Querschnitt eines Astes kommt im Stamm dazu.
-const SHARE: f64 = 0.6;
-/// Dicker als das Dreifache der Astdicke wird kein Stamm im Radius.
-const THICKEST: f64 = 3.0;
-/// Höhe, auf der ein Stamm zum Druckbett hin breiter wird, und um wie viel.
-const FLARE: f64 = 4.0;
-const FLARE_BY: f64 = 0.4;
+/// Radien für Spitzen, wo die volle Dicke keinen Platz hat.
+const TIPS: [f64; 2] = [0.6, 0.3];
+/// Neigung in Grad, mit der sich Äste aufeinander zu bewegen. Steiler geht es nur,
+/// wenn sie einem Hindernis ausweichen müssen.
+const CALM: f64 = 25.0;
+/// Radius je Millimeter Weg nach unten, 5°.
+const THICKEN: f64 = 0.0875;
+/// Dicker wird kein Stamm im Radius.
+const THICKEST: f64 = 10.0;
+/// Zum Druckbett hin wird der Stamm auf dieser Höhe um so viel breiter.
+const FLARE: f64 = 5.0;
+const FLARE_BY: f64 = 1.2;
 /// So weit steht die Standfläche der ersten Schicht über.
 const FOOT: f64 = 1.5;
+/// Durchgänge beim Glätten.
+const ROUNDS: usize = 80;
+/// Genauigkeit der Bereiche.
+const DETAIL: f64 = 0.02;
 
-struct Branch {
-    at: Spot,
-    /// Letzter Schritt zur Seite, als Anteil des größten erlaubten.
-    drift: Spot,
+type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
+
+/// Ein Ast in einer Schicht.
+struct Node {
+    /// Hier darf seine Mitte liegen.
+    area: Region,
     radius: f64,
-    /// Summe der Querschnitte aller Äste darin, als Quadrat des Radius.
-    load: f64,
-    /// Weg seit der längsten Spitze.
-    depth: f64,
     /// Kommt bis zum Druckbett.
     plate: bool,
-    /// Seine Scheiben in `disks`, damit er sich ganz entfernen lässt.
-    id: usize,
-}
-
-struct Disk {
-    layer: usize,
-    at: Spot,
-    radius: f64,
-    id: usize,
-}
-
-struct Tip {
-    at: Spot,
-    z: f64,
+    /// Wunschort: Mitte der Spitzen, die er trägt.
+    hint: Spot,
+    /// Zahl der Spitzen darüber.
+    tips: f64,
+    /// Äste der Schicht darüber, die auf ihm stehen.
+    above: Vec<usize>,
+    /// Ast der Schicht darunter, auf dem er steht.
+    below: Option<usize>,
+    at: Option<Spot>,
 }
 
 pub fn shapes(
@@ -67,128 +63,12 @@ pub fn shapes(
     cuts: &[Cut],
     s: &Support,
     width: f64,
-    stop: &(dyn Fn() -> bool + Sync),
+    stop: Stop,
 ) -> Option<Vec<Shape>> {
-    let n = contacts.len();
-    let (mut live, mut tips, mut disks) = (Vec::<Branch>::new(), Vec::<Tip>::new(), Vec::new());
-    let mut landed: Vec<Disk> = Vec::new();
-    let mut lost: Vec<usize> = Vec::new();
-    // Beim Vereinen geht die Nummer des einen im anderen auf
-    let mut joined: Vec<usize> = Vec::new();
-    for i in (0..n).rev() {
-        if stop() {
-            return None;
-        }
-        // Die Äste beginnen unter den dichten Schichten
-        if let Some(contact) = contacts.get(i + s.roof).filter(|c| !c.is_empty()) {
-            for at in places(&contact.minus(&room.closed[i]), s) {
-                let spacing = spacing(s);
-                let near = tips
-                    .iter()
-                    .rev()
-                    .take_while(|t| t.z - cuts[i].z < spacing)
-                    .any(|t| far(t.at, at).hypot(t.z - cuts[i].z) < 0.7 * spacing);
-                if near {
-                    continue;
-                }
-                let mut found = None;
-                for plate in [true, false] {
-                    for r in [TIP, TIP_NARROW] {
-                        if found.is_none()
-                            && (plate || !s.plate_only)
-                            && room.is_free(i, at, r, plate, stop)?
-                        {
-                            found = Some((r, plate));
-                        }
-                    }
-                }
-                if let Some((radius, plate)) = found {
-                    tips.push(Tip { at, z: cuts[i].z });
-                    live.push(Branch {
-                        at,
-                        drift: [0.0; 2],
-                        radius,
-                        load: SHARE * (s.branch / 2.0).powi(2),
-                        depth: 0.0,
-                        plate,
-                        id: joined.len(),
-                    });
-                    joined.push(joined.len());
-                }
-            }
-        }
-        for b in &live {
-            let head = (HEAD - b.depth).max(0.0);
-            disks.push(Disk {
-                layer: i,
-                at: b.at,
-                radius: b.radius.max(head) * flare(cuts[i].z - cuts[0].z, b.plate),
-                id: b.id,
-            });
-        }
-        if i == 0 {
-            break;
-        }
-        let step = room.steps[i - 1];
-        let bend = cuts[i].height / BEND;
-        let wants = lean(&live, step, cuts[i].z / cuts[i].height, bend);
-        let mut next: Vec<Branch> = Vec::with_capacity(live.len());
-        for (mut b, want) in live.into_iter().zip(wants) {
-            let depth = b.depth + cuts[i].height;
-            let goal = (s.branch / 2.0 + depth * THICKEN)
-                .max(b.load.sqrt())
-                .min(THICKEST * s.branch);
-            // Höchstens eine viertel Bahn je Schicht, sonst hinge der obere Rand frei
-            let change = width / 4.0;
-            let thicker = (b.radius + change).min(goal).max(b.radius);
-            let thinner = (b.radius - change).max(TIP_NARROW);
-            let mut found = None;
-            for plate in [true, false] {
-                if (plate && !b.plate) || (!plate && s.plate_only) {
-                    continue;
-                }
-                for r in [thicker, b.radius, thinner] {
-                    if found.is_none() {
-                        let to = room.step(i - 1, [b.at, want], r, plate, stop)?;
-                        found = to.map(|at| (at, r, plate));
-                    }
-                }
-            }
-            match found {
-                Some((at, radius, plate)) => {
-                    b = Branch {
-                        at,
-                        drift: minus(at, b.at).map(|d| d / step),
-                        radius,
-                        depth,
-                        plate,
-                        ..b
-                    };
-                    next.push(b);
-                }
-                None if s.plate_only => lost.push(b.id),
-                None => landed.push(Disk {
-                    layer: i,
-                    at: b.at,
-                    radius: b.radius,
-                    id: b.id,
-                }),
-            }
-        }
-        live = join(next, step, &mut joined);
-    }
-    let home = |mut id: usize| {
-        while joined[id] != id {
-            id = joined[id];
-        }
-        id
-    };
-    disks.retain(|d| !lost.contains(&home(d.id)));
-    let mut by_layer: Vec<Vec<Region>> = vec![Vec::new(); n];
-    for d in &disks {
-        by_layer[d.layer].push(disk(d.at, d.radius));
-    }
-    crate::parallel(n, stop, |i| {
+    let mut tree = spread(contacts, &mut room, cuts, s, width, stop)?;
+    settle(&mut tree, s.plate_only);
+    smooth(&mut tree, &mut room, stop)?;
+    crate::parallel(contacts.len(), stop, |i| {
         let mut out = Shape::default();
         for (k, contact) in contacts[i..].iter().take(s.roof).enumerate() {
             let part = contact.minus(&room.closed[i]).without_narrow(width / 2.0);
@@ -197,13 +77,21 @@ pub fn shapes(
             }
         }
         // Auf dem Teil steht der Ast auf einer dichten Scheibe
-        for d in &landed {
-            if (d.layer..d.layer + s.floor).contains(&i) {
-                let part = disk(d.at, d.radius + 0.5).minus(&room.closed[i]);
-                out.add_dense(&part, i - d.layer);
+        for k in 0..s.floor.min(i + 1) {
+            let ends = tree[i - k].iter().filter(|n| n.below.is_none() && i > k);
+            let disks: Vec<Region> = ends
+                .filter_map(|n| Some(disk(n.at?, n.radius + 0.5)))
+                .collect();
+            if !disks.is_empty() {
+                out.add_dense(&Region::all(&disks).minus(&room.closed[i]), k);
             }
         }
-        out.base = Region::all(&by_layer[i])
+        let height = cuts[i].z - cuts[0].z;
+        let disks: Vec<Region> = tree[i]
+            .iter()
+            .filter_map(|n| Some(disk(n.at?, n.radius + flare(height, n.plate))))
+            .collect();
+        out.base = Region::all(&disks)
             .minus(&room.closed[i])
             .minus(&out.dense)
             .without_narrow(width / 2.0);
@@ -215,13 +103,239 @@ pub fn shapes(
     })
 }
 
-fn spacing(s: &Support) -> f64 {
-    if s.roof > 0 { SPACING } else { SPACING_BARE }
-}
-
 fn flare(z: f64, plate: bool) -> f64 {
     let t = (1.0 - z / FLARE).max(0.0);
-    if plate { 1.0 + FLARE_BY * t * t } else { 1.0 }
+    if plate { FLARE_BY * t * t } else { 0.0 }
+}
+
+/// Führt die Bereiche aller Äste nach unten und vereint sie, wo sie sich treffen.
+fn spread(
+    contacts: &[Region],
+    room: &mut Room,
+    cuts: &[Cut],
+    s: &Support,
+    width: f64,
+    stop: Stop,
+) -> Option<Vec<Vec<Node>>> {
+    let n = contacts.len();
+    let mut tree: Vec<Vec<Node>> = (0..n).map(|_| Vec::new()).collect();
+    let mut tips: Vec<(Spot, f64)> = Vec::new();
+    for i in (0..n).rev() {
+        if stop() {
+            return None;
+        }
+        // Die Äste beginnen unter den dichten Schichten
+        if let Some(contact) = contacts.get(i + s.roof).filter(|c| !c.is_empty()) {
+            let z = cuts[i].z;
+            for at in places(&contact.minus(&room.closed[i]), s) {
+                let near = |(t, h): &(Spot, f64)| far(*t, at).hypot(h - z) < 0.7 * spacing(s);
+                let recent = tips.iter().rev().take_while(|t| t.1 - z < spacing(s));
+                if recent.into_iter().any(near) {
+                    continue;
+                }
+                if let Some(tip) = tip(room, i, at, s, stop)? {
+                    tips.push((at, z));
+                    tree[i].push(tip);
+                }
+            }
+        }
+        if i == 0 {
+            break;
+        }
+        let h = cuts[i].height;
+        let most = room.steps[i - 1];
+        let calm = most.min(h * CALM.to_radians().tan());
+        let mut next: Vec<Node> = Vec::with_capacity(tree[i].len());
+        for (k, node) in tree[i].iter().enumerate() {
+            // Bis zur Astdicke zügig, danach langsam dicker
+            let full = s.branch / 2.0;
+            let radius = if node.radius < full {
+                (node.radius + width / 4.0).min(full)
+            } else {
+                (node.radius + THICKEN * h).min(THICKEST)
+            };
+            if let Some(down) = lower(node, i - 1, radius, [calm, most], room, s, stop)? {
+                next.push(Node {
+                    above: vec![k],
+                    ..down
+                });
+            }
+        }
+        tree[i - 1] = merge(next, most, stop)?;
+    }
+    Some(tree)
+}
+
+/// Eine Astspitze, wenn sie hier Platz hat. Außen `None` heißt abgebrochen.
+fn tip(room: &mut Room, i: usize, at: Spot, s: &Support, stop: Stop) -> Option<Option<Node>> {
+    for plate in [true, false] {
+        if !plate && s.plate_only {
+            break;
+        }
+        for radius in [s.branch / 2.0].into_iter().chain(TIPS) {
+            if !room.blocked(i, radius, plate, stop)?.contains(at) {
+                return Some(Some(Node {
+                    area: disk(at, 0.05),
+                    radius,
+                    plate,
+                    hint: at,
+                    tips: 1.0,
+                    above: Vec::new(),
+                    below: None,
+                    at: None,
+                }));
+            }
+        }
+    }
+    Some(None)
+}
+
+/// Der Ast eine Schicht tiefer. Innen `None`, wenn er dort nirgends Platz hat.
+fn lower(
+    node: &Node,
+    layer: usize,
+    thicker: f64,
+    speeds: [f64; 2],
+    room: &mut Room,
+    s: &Support,
+    stop: Stop,
+) -> Option<Option<Node>> {
+    let reach = speeds.map(|by| node.area.rounded(by, DETAIL));
+    for plate in [true, false] {
+        if (plate && !node.plate) || (!plate && s.plate_only) {
+            continue;
+        }
+        // Lieber ruhig und dünn als hastig und dick
+        for (radius, reach) in [
+            (thicker, &reach[0]),
+            (node.radius, &reach[0]),
+            (thicker, &reach[1]),
+            (node.radius, &reach[1]),
+        ] {
+            let area = reach.minus(room.blocked(layer, radius, plate, stop)?);
+            if area.area() > 1e-4 {
+                return Some(Some(Node {
+                    area,
+                    radius,
+                    plate,
+                    hint: node.hint,
+                    tips: node.tips,
+                    above: Vec::new(),
+                    below: None,
+                    at: None,
+                }));
+            }
+        }
+    }
+    Some(None)
+}
+
+/// Vereint Äste, deren Bereiche sich treffen. Der gemeinsame Bereich ist der, den
+/// beide erreichen.
+fn merge(nodes: Vec<Node>, most: f64, stop: Stop) -> Option<Vec<Node>> {
+    let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
+    let mut open = nodes;
+    open.reverse();
+    while let Some(b) = open.pop() {
+        if stop() {
+            return None;
+        }
+        let met = out.iter().enumerate().find_map(|(k, a)| {
+            if a.plate != b.plate {
+                return None;
+            }
+            let (big, small) = if a.radius >= b.radius {
+                (a, &b)
+            } else {
+                (&b, a)
+            };
+            // Der dickere verschluckt den dünneren schon etwas vorher
+            let early = (big.radius - small.radius).min(2.0 * most);
+            let (p, q) = (big.area.bounds()?, small.area.bounds()?);
+            if (0..2).any(|k| p.0[k] > q.1[k] + early || q.0[k] > p.1[k] + early) {
+                return None;
+            }
+            let both = small.area.rounded(early, DETAIL).within(&big.area);
+            (both.area() > 1e-3).then_some((k, both, big.radius))
+        });
+        let Some((k, area, radius)) = met else {
+            out.push(b);
+            continue;
+        };
+        let a = out.remove(k);
+        let mut above = a.above;
+        above.extend(b.above);
+        // Noch einmal prüfen, vielleicht trifft der gemeinsame den nächsten
+        open.push(Node {
+            area,
+            radius,
+            hint: along(a.hint, minus(b.hint, a.hint), b.tips / (a.tips + b.tips)),
+            tips: a.tips + b.tips,
+            above,
+            ..b
+        });
+    }
+    Some(out)
+}
+
+/// Legt von unten nach oben fest, wo jeder Ast wirklich steht.
+fn settle(tree: &mut [Vec<Node>], plate_only: bool) {
+    for i in 0..tree.len() {
+        let (low, high) = tree.split_at_mut(i + 1);
+        for (k, node) in low[i].iter_mut().enumerate() {
+            if node.below.is_none() && !(plate_only && i > 0) {
+                node.at = node.area.nearest(node.hint);
+            }
+            for above in &node.above {
+                let up = &mut high[0][*above];
+                up.below = Some(k);
+                up.at = node.at.and_then(|at| up.area.nearest(at));
+            }
+        }
+    }
+}
+
+/// Zieht jeden Ast zwischen seine Nachbarn darüber und darunter, bis er in Bögen
+/// läuft. Spitzen und Enden auf dem Teil bleiben, wo sie sind.
+fn smooth(tree: &mut [Vec<Node>], room: &mut Room, stop: Stop) -> Option<()> {
+    for _ in 0..ROUNDS {
+        for i in 0..tree.len().saturating_sub(1) {
+            let moved: Vec<Option<Spot>> = tree[i]
+                .iter()
+                .map(|node| {
+                    if node.above.is_empty() || (node.below.is_none() && i > 0) {
+                        return None;
+                    }
+                    let at = node.at?;
+                    let up = || node.above.iter().filter_map(|a| tree[i + 1][*a].at);
+                    let count = up().count() as f64;
+                    let sum = up().fold([0.0; 2], |s, p| [s[0] + p[0], s[1] + p[1]]);
+                    let mut goal = sum.map(|v| v / count);
+                    if let Some(low) = node.below.and_then(|b| tree[i - 1][b].at) {
+                        goal = along(goal, minus(low, goal), 0.5);
+                    }
+                    Some(along(at, minus(goal, at), 0.5))
+                })
+                .collect();
+            for (node, to) in tree[i].iter_mut().zip(moved) {
+                // Winzige Schritte ändern nichts mehr, kosten aber die Prüfung
+                if let (Some(to), Some(at)) = (to, node.at)
+                    && far(at, to) > 0.002
+                    && !room.blocked(i, node.radius, false, stop)?.contains(to)
+                {
+                    node.at = Some(to);
+                }
+            }
+        }
+        if stop() {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn spacing(s: &Support) -> f64 {
+    if s.roof > 0 { SPACING } else { SPACING_BARE }
 }
 
 /// Stellen für Astspitzen: zuerst am Rand entlang, damit keine Kante frei hängt,
@@ -230,9 +344,9 @@ fn places(area: &Region, s: &Support) -> Vec<Spot> {
     let spacing = spacing(s);
     let mut out = Vec::new();
     for island in area.islands() {
-        let mut edge = island.grown(-TIP);
+        let mut edge = island.grown(-s.branch / 2.0);
         if edge.is_empty() {
-            edge = island.clone(); // schmaler als eine Spitze
+            edge = island.clone(); // schmaler als ein Ast
         }
         for l in edge.loops() {
             let mut left = 0.0;
@@ -261,74 +375,6 @@ fn places(area: &Region, s: &Support) -> Vec<Spot> {
                 }
             }
         }
-    }
-    out
-}
-
-/// Wohin jeder Ast in der nächsten Schicht möchte: auf seinen nächsten Nachbarn zu.
-/// `left` ist die Zahl der Schichten bis zum Druckbett, `bend` die größte
-/// Richtungsänderung als Anteil eines Schrittes.
-fn lean(live: &[Branch], step: f64, left: f64, bend: f64) -> Vec<Spot> {
-    live.iter()
-        .enumerate()
-        .map(|(i, a)| {
-            if a.depth < HEAD - TIP {
-                return a.at; // Solange der Trichter zuläuft, geht es gerade hinunter
-            }
-            let near = live
-                .iter()
-                .enumerate()
-                .filter(|(k, b)| *k != i && a.plate == b.plate)
-                .map(|(_, b)| (far(a.at, b.at), b))
-                .min_by(|x, y| x.0.total_cmp(&y.0));
-            let mut goal = [0.0; 2];
-            // Sonst träfen sie sich nicht mehr
-            if let Some((d, b)) = near.filter(|(d, _)| *d > 1e-9 && *d < 1.6 * step * left) {
-                // Der dünnere geht weiter als der dicke
-                let share = b.load / (a.load + b.load);
-                let calm = d / (2.0 * MEET * left);
-                let touching = d < a.radius + b.radius;
-                let speed = if touching {
-                    step
-                } else {
-                    calm.max(0.15 * step)
-                };
-                let by = (2.0 * speed * share).min(step).min(d * share);
-                goal = minus(b.at, a.at).map(|v| v / d * by / step);
-                if d < 4.0 * step {
-                    // Fast vereint: Das liegt schon im gemeinsamen Stamm verborgen
-                    return along(a.at, goal, step);
-                }
-            }
-            let turn = minus(goal, a.drift);
-            let share = (bend / dot(turn, turn).sqrt().max(1e-9)).min(1.0);
-            along(a.at, along(a.drift, turn, share), step)
-        })
-        .collect()
-}
-
-/// Vereint Äste, deren Mitten fast zusammenfallen. Vorher
-/// überlappen sie nur, dann steht oben alles auf dem, was darunter kommt.
-fn join(live: Vec<Branch>, step: f64, joined: &mut [usize]) -> Vec<Branch> {
-    let close = step / 3.0;
-    let mut out: Vec<Branch> = Vec::with_capacity(live.len());
-    for b in live {
-        let near = out.iter_mut().find(|a| {
-            let d = minus(a.at, b.at);
-            a.plate == b.plate && dot(d, d) <= close * close
-        });
-        let Some(a) = near else {
-            out.push(b);
-            continue;
-        };
-        if b.radius > a.radius {
-            (a.at, a.radius) = (b.at, b.radius);
-        }
-        let share = b.load / (a.load + b.load);
-        a.drift = along(a.drift, minus(b.drift, a.drift), share);
-        a.load += b.load;
-        a.depth = a.depth.max(b.depth);
-        joined[b.id] = a.id;
     }
     out
 }

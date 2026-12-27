@@ -57,10 +57,15 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
   Stufe zählt nicht, eine Schräge aus vielen kleinen Stufen schon.
 - **Luft** (`room.rs`): über und unter jeder Stütze bleiben 0,2 mm frei, mindestens eine Schicht.
   Im alten Kern galt das nur für Säulen, Bäume klebten am Teil.
-- **Bäume** (`tree.rs`): alle 4 mm eine dünne Spitze, oben als Trichter. Zwei Nachbarn treffen sich
-  nach etwa einem Drittel der Resthöhe, so ist unten ein Stamm und oben viele feine Äste. Ein Ast
-  rückt je Schicht nur so weit, dass er auf der vorigen aufliegt, auch beim Vereinen, und ändert seine
-  Richtung nur allmählich.
+- **Bäume** (`tree.rs`): die Methode der Einflussbereiche. Sie stammt aus Cura, auch Orca und Bambu
+  Studio benutzen sie. Übernommen ist das Verfahren, der Code ist eigener.
+  1. Von oben nach unten wird für jeden Ast der ganze Bereich mitgeführt, in dem seine Mitte liegen
+     könnte. Er wächst je Schicht um eine Neigung von 25°, nur beim Ausweichen steiler. Verbotene
+     Stellen fallen weg. Treffen sich zwei Bereiche, wird aus zwei Ästen einer.
+  2. Von unten nach oben bekommt jeder Ast seinen Ort, so nah wie möglich an dem darunter.
+  3. Der ganze Baum wird geglättet, ohne dass ein Ast ans Teil gerät.
+
+  Anders als bei Bambu: Spitzen nur alle 4 mm, weil die dichte Schicht dazwischen spannt.
 - **Säulen** (`column.rs`): gerade nach unten, ein Ring hält die Linien zusammen.
 - Am Ende fällt weg, was selbst nichts unter sich hätte.
 

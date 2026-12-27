@@ -46,7 +46,7 @@ fn sound(cuts: &[Cut], layers: &[SupportLayer], s: &Support) {
             }
         }
         if i > 1 {
-            let ground = layers[i - 1].area.plus(&cuts[i - 2].region);
+            let ground = [&layers[i - 1].area, &cuts[i - 2].region];
             let held = l.area.touching(&ground, 0.0).area();
             assert!((held - l.area.area()).abs() < 0.01, "floats in layer {i}");
         }

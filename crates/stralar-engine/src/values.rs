@@ -79,6 +79,7 @@ pub fn values(job: &Job, tool: usize, bed: (f64, f64), extent: &Extent) -> Value
         ("next_nozzle_id", 0.0),
         ("initial_nozzle_id", 0.0),
         ("current_extruder", tool as f64),
+        ("current_filament_id", tool as f64),
         ("current_hotend", 0.0),
         ("initial_layer_print_height", number("firstLayerHeight")),
         (

@@ -325,15 +325,14 @@ def orca(ordner):
 
 
 def ablauf_text(text):
-    """Nur, was der Drucker braucht. Melodien, Statuszeilen und Überschriften gehören Bambu."""
+    """Nur, was der Drucker braucht. Melodien, Statuszeilen und Bemerkungen gehören Bambu."""
     out = []
     for zeile in text.splitlines():
         z = zeile.strip()
-        weg = (not z or re.match(r";\s*=", z) or re.match(r";?\s*M1002 (gcode_claim_action|set_gcode_claim|set_filament_type)", z)
-               or (re.match(r";(?!V)", z) and re.search(r"[\[{]", z)))
-        assert not z.startswith("M1006"), "Melodie im Ablauf"
+        weg = (not z or z.startswith("M1006") or re.match(r";\s*=", z) or re.match(r";?\s*M1002 (gcode_claim_action|set_gcode_claim|set_filament_type)", z)
+               or re.match(r";(?!V)", z))
         if not weg:
-            out.append(z)
+            out.append(z if z.startswith(";") else z.split(";")[0].rstrip())
     return "\n".join(out)
 
 
@@ -352,6 +351,8 @@ for p in kat["printers"]:
     p["filtert"] = bool(erste(r, "support_air_filtration", 0))
     # Mehrere Düsen: Welche davon ein Material bekommt, verteilt noch niemand
     p["duesen"] = len(set(r.get("printer_extruder_id", ["1"])))
+    p["machineStartGcode"] = ablauf_text(r["machine_start_gcode"])
+    p["machineEndGcode"] = ablauf_text(r["machine_end_gcode"])
     p["wechsel"] = {
         "ablauf": ablauf_text(r["change_filament_gcode"]), "duese": erste(r, "nozzle_volume"),
         "sekunden": erste(r, "machine_load_filament_time") + erste(r, "machine_unload_filament_time"),

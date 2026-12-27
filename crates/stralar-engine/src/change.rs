@@ -123,7 +123,9 @@ pub fn change(job: &Job, base: &Values, c: &Change) -> Result<String, String> {
     set("y_after_toolchange", c.next[1]);
     set("z_after_toolchange", c.z);
     let swap = fill_in(&job.printer.exchange.gcode, &v)?;
-    v.insert("current_extruder", (c.to as f64).into());
+    for key in ["current_extruder", "current_filament_id"] {
+        v.insert(key, (c.to as f64).into());
+    }
     let start = fill_in(new.start_gcode(), &v)?;
     Ok(format!(
         "{}\n{swap}\n{}\nG90\nM83\nM109 S{}",

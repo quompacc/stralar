@@ -35,7 +35,7 @@ mod waves;
 pub use adaptive::adaptive;
 pub use adhesion::{Adhesion, Brim};
 pub use bead::Bead;
-pub use cut::{Cut, Sample, cut};
+pub use cut::{Cut, cut};
 pub use fuzzy::Fuzzy;
 pub use heights::{fine_heights, heights};
 pub use infill::{Fill, Line, fill};

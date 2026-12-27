@@ -48,7 +48,6 @@ pub(crate) fn packed(mut p: Params, nozzle: f64) -> Params {
     p.first_layer_width = p.first_layer_width.map(|w| (w - first).max(w / 2.0));
     p.inner_bridge = nozzle + THREAD_GAP;
     p.narrow = NARROW * p.solid_width;
-    p.under_ceiling = 0.0;
     if let Some(t) = &mut p.tower {
         t.line -= less;
     }
@@ -69,10 +68,8 @@ fn sparse_pattern(name: &str) -> Pattern {
 }
 
 impl Job {
-    /// Die Einstellungen in der Form, die der neue Kern versteht.
-    ///
-    /// Was er noch nicht kann, steht in `docs/KERN.md`.
-    pub fn params(&self) -> Params {
+    /// Die Einstellungen in der Form, die der Kern versteht.
+    pub(crate) fn params(&self) -> Params {
         let s = &self.settings;
         let number = |key: &str| s.number(Process, key);
         let line_width = number("lineWidth");
@@ -150,11 +147,6 @@ impl Job {
             shift: number("infillShiftStep"),
             overlap: number("infillWallOverlap"),
             smallest_sparse: number("minimumSparseInfillArea"),
-            under_ceiling: if vase {
-                0.0
-            } else {
-                number("internalBridgeSupportThickness")
-            },
             longest_bridge: number("maxBridgeLength"),
             outline: number("xyContourCompensation"),
             holes: number("xyHoleCompensation"),

@@ -98,28 +98,29 @@ fn clean(mut list: Vec<Triangle>) -> Result<Vec<Triangle>, LoadError> {
     }
 }
 
-pub fn write_stl(triangles: &[Triangle]) -> Vec<u8> {
-    let mut out = vec![0u8; 80];
-    out.reserve(4 + triangles.len() * 50);
-    out.extend((triangles.len() as u32).to_le_bytes());
-    for t in triangles {
-        for v in crate::part::normal(t).iter().chain(t.iter().flatten()) {
-            out.extend(v.to_le_bytes());
-        }
-        out.extend([0, 0]);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn binary(triangles: &[Triangle]) -> Vec<u8> {
+        let mut out = vec![0u8; 80];
+        out.reserve(4 + triangles.len() * 50);
+        out.extend((triangles.len() as u32).to_le_bytes());
+        for t in triangles {
+            // Die Richtung der Fläche liest niemand
+            for v in [0f32; 3].iter().chain(t.iter().flatten()) {
+                out.extend(v.to_le_bytes());
+            }
+            out.extend([0, 0]);
+        }
+        out
+    }
+
     const T: Triangle = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
 
     #[test]
-    fn what_is_written_can_be_read() {
-        assert_eq!(load_stl(&write_stl(&[T, T])).unwrap(), [T, T]);
+    fn binary_files() {
+        assert_eq!(load_stl(&binary(&[T, T])).unwrap(), [T, T]);
     }
 
     #[test]
@@ -128,7 +129,7 @@ mod tests {
         assert_eq!(load_stl(text).unwrap(), [T]);
         assert_eq!(load_stl(b"solid leer"), Err(LoadError::Empty));
         assert_eq!(load_stl(b"irgendwas"), Err(LoadError::Broken));
-        let mut cut = write_stl(&[T, T]);
+        let mut cut = binary(&[T, T]);
         cut.truncate(120);
         assert_eq!(load_stl(&cut), Err(LoadError::Broken));
     }

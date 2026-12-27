@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use stralar_data::{
     FilamentLibrary, Place, Plate, Printer, Process, Settings, printers, processes,
 };
-use stralar_engine::{Cancel, Error, Job, Sliced, Slot, find_engine, slice};
+use stralar_engine::{Cancel, Error, Job, Sliced, Slot, slice};
 use stralar_gcode::Kind;
 use stralar_mesh::{Bounds, Part, load_stl};
 
@@ -419,7 +419,7 @@ impl State {
         let (send, answer) = channel();
         let stop = cancel.clone();
         std::thread::spawn(move || {
-            let _ = send.send(slice(find_engine().as_deref(), &job, &stop));
+            let _ = send.send(slice(&job, &stop));
             wake();
         });
         self.work = Work::Running { cancel, answer };

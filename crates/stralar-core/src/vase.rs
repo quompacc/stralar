@@ -103,14 +103,13 @@ impl<'a> Turn<'a> {
 mod tests {
     use super::*;
     use crate::cut::tests::cuboid;
-    use crate::{Kind, Params, Sample, cut, heights, order, plan};
+    use crate::{Kind, Params, cut, heights, order, plan};
 
     #[test]
     fn a_vase_is_one_climbing_line_with_the_right_volume() {
         let cuts = cut(
             &cuboid([0.0, 0.0, 0.0], [20.0, 20.0, 6.0]),
             &heights(6.0, 0.2, 0.2),
-            Sample::Middle,
             &|| false,
         )
         .unwrap();

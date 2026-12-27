@@ -4,16 +4,6 @@ use crate::region::{Region, Spot};
 use std::collections::HashMap;
 use stralar_mesh::{Point, Triangle};
 
-/// Wo in der Schicht geschnitten wird.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Sample {
-    /// In der Mitte: Schrägen werden im Mittel genau so groß wie gezeichnet.
-    #[default]
-    Middle,
-    /// An der Oberkante, so schnitt der alte Kern.
-    Top,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cut {
     /// Oberkante der Schicht.
@@ -25,20 +15,14 @@ pub struct Cut {
 /// Offene Stellen im Netz bis zu dieser Breite werden geschlossen.
 const GAP: f64 = 0.2;
 
-/// `None`, wenn `stop` abbricht.
+/// Schneidet jede Schicht in ihrer Mitte: Schrägen werden so im Mittel genau so groß wie
+/// gezeichnet. `layers` sind Oberkante und Höhe. `None`, wenn `stop` abbricht.
 pub fn cut(
     triangles: &[Triangle],
     layers: &[(f64, f64)],
-    sample: Sample,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<Cut>> {
-    let planes: Vec<f64> = layers
-        .iter()
-        .map(|(z, h)| match sample {
-            Sample::Middle => z - h / 2.0,
-            Sample::Top => z - 1e-6,
-        })
-        .collect();
+    let planes: Vec<f64> = layers.iter().map(|(z, h)| z - h / 2.0).collect();
     // Je Schicht nur die Dreiecke, die sie berühren
     let mut touching: Vec<Vec<u32>> = vec![Vec::new(); planes.len()];
     for (i, t) in triangles.iter().enumerate() {
@@ -227,14 +211,14 @@ pub(crate) mod tests {
         .collect()
     }
 
-    fn all(t: &[Triangle], sample: Sample) -> Vec<Cut> {
+    fn all(t: &[Triangle]) -> Vec<Cut> {
         let top = t.iter().flatten().map(|p| p[2]).fold(0.0, f32::max);
-        cut(t, &heights(f64::from(top), 0.2, 0.2), sample, &|| false).unwrap()
+        cut(t, &heights(f64::from(top), 0.2, 0.2), &|| false).unwrap()
     }
 
     #[test]
     fn a_cuboid_gives_equal_layers() {
-        let layers = all(&cuboid([1.0, 2.0, 0.0], [11.0, 7.0, 4.0]), Sample::Middle);
+        let layers = all(&cuboid([1.0, 2.0, 0.0], [11.0, 7.0, 4.0]));
         assert_eq!(layers.len(), 20);
         for l in &layers {
             assert!((l.region.area() - 50.0).abs() < 1e-3);
@@ -247,7 +231,7 @@ pub(crate) mod tests {
         // Zwei Quader stoßen genau in der Schnittebene aneinander
         let mut t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 0.5]);
         t.extend(cuboid([2.0, 2.0, 0.5], [8.0, 8.0, 1.0]));
-        let l = cut(&t, &[(0.6, 0.2)], Sample::Middle, &|| false).unwrap();
+        let l = cut(&t, &[(0.6, 0.2)], &|| false).unwrap();
         let a = l[0].region.area();
         assert!((a - 100.0).abs() < 1e-3 || (a - 36.0).abs() < 1e-3, "{a}");
     }
@@ -256,7 +240,7 @@ pub(crate) mod tests {
     fn overlapping_bodies_become_one() {
         let mut t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 1.0]);
         t.extend(cuboid([5.0, 0.0, 0.0], [15.0, 10.0, 1.0]));
-        for l in all(&t, Sample::Middle) {
+        for l in all(&t) {
             assert!((l.region.area() - 150.0).abs() < 1e-3);
             assert_eq!(l.region.loops().count(), 1);
         }
@@ -267,12 +251,12 @@ pub(crate) mod tests {
         let mut t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 1.0]);
         // Eine Ecke eines Dreiecks leicht verschoben: Die Kante passt nicht mehr
         t[4][1][0] += 0.05;
-        for l in all(&t, Sample::Middle) {
+        for l in all(&t) {
             assert!((l.region.area() - 100.0).abs() < 1.0, "{}", l.region.area());
         }
         let mut t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 1.0]);
         t.truncate(6);
-        assert!(all(&t, Sample::Middle).iter().all(|l| l.region.is_empty()));
+        assert!(all(&t).iter().all(|l| l.region.is_empty()));
     }
 
     #[test]
@@ -280,7 +264,7 @@ pub(crate) mod tests {
         for face in 4..12 {
             let mut t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 1.0]);
             t.insert(0, t[face]);
-            for l in all(&t, Sample::Middle) {
+            for l in all(&t) {
                 assert!((l.region.area() - 100.0).abs() < 1e-3, "face {face}");
             }
         }
@@ -298,9 +282,6 @@ pub(crate) mod tests {
     #[test]
     fn it_can_be_stopped() {
         let t = cuboid([0.0, 0.0, 0.0], [10.0, 10.0, 1.0]);
-        assert_eq!(
-            cut(&t, &heights(1.0, 0.2, 0.2), Sample::Middle, &|| true),
-            None
-        );
+        assert_eq!(cut(&t, &heights(1.0, 0.2, 0.2), &|| true), None);
     }
 }

@@ -1,6 +1,6 @@
 use super::*;
+use crate::cut::cut;
 use crate::cut::tests::cuboid;
-use crate::cut::{Sample, cut};
 use crate::heights;
 use crate::region::square;
 
@@ -14,7 +14,7 @@ fn table() -> Vec<Cut> {
 }
 
 fn slices(t: &[stralar_mesh::Triangle], top: f64) -> Vec<Cut> {
-    cut(t, &heights(top, 0.2, 0.2), Sample::Middle, STAY).unwrap()
+    cut(t, &heights(top, 0.2, 0.2), STAY).unwrap()
 }
 
 fn run(cuts: &[Cut], s: &Support) -> Vec<SupportLayer> {

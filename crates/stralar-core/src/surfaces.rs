@@ -133,7 +133,6 @@ pub fn surfaces(
             inner: Region::default(),
         }
     })?;
-    under_ceilings(&mut all, p);
     small_to_solid(&mut all, p);
     inner_bridges(&mut all, p);
     Some(all)
@@ -152,28 +151,6 @@ fn short(bridge: Region, longest: f64) -> Region {
         })
         .collect();
     Region::all(&keep)
-}
-
-/// Eine Decke über Füllung braucht festen Grund: Die Füllung darunter wird voll.
-fn under_ceilings(all: &mut [Surfaces], p: &Params) {
-    if p.under_ceiling <= 0.0 || p.layer_height <= 0.0 {
-        return;
-    }
-    let deep = ((p.under_ceiling / p.layer_height).round() as usize).max(1);
-    let mut add: Vec<Vec<Region>> = vec![Vec::new(); all.len()];
-    for i in 1..all.len() {
-        let ceiling = all[i].solid.within(&all[i - 1].sparse);
-        if !ceiling.is_empty() {
-            for list in &mut add[i.saturating_sub(deep)..i] {
-                list.push(ceiling.clone());
-            }
-        }
-    }
-    for (s, add) in all.iter_mut().zip(add) {
-        let more = Region::all(&add).within(&s.sparse);
-        s.solid = s.solid.plus(&more);
-        s.sparse = s.sparse.minus(&more);
-    }
 }
 
 /// Trennt ab, was über Füllung gespannt wird.
@@ -271,7 +248,6 @@ mod tests {
         o.extend(vec![square(10.0, 10.0, 10.0); 10]);
         o.extend(vec![square(5.0, 5.0, 20.0); 10]);
         let p = Params {
-            under_ceiling: 0.8,
             inner_bridge: 0.45,
             smallest_sparse: 15.0,
             ..Params::default()

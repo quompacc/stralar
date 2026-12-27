@@ -1,12 +1,9 @@
 #![forbid(unsafe_code)]
 //! Rechnet aus Teilen und Einstellungen fertigen G-Code.
 //!
-//! Bis der eigene Kern in Rust steht, rechnet hier der Kern des alten
-//! Stralar Studio. Er läuft als eigenes Programm.
+//! Der Kern liefert die Wege, hier kommen Tempo, Filament und die Abläufe des Druckers dazu.
 
 mod change;
-#[cfg(test)]
-mod compare;
 mod cool;
 mod head;
 mod job;
@@ -17,5 +14,5 @@ mod run;
 mod values;
 
 pub use job::{Job, Slot, tool_order};
-pub use own::slice_own;
-pub use run::{Cancel, Error, Sliced, Usage, find_engine, slice};
+pub use own::slice;
+pub use run::{Cancel, Error, Sliced, Usage};

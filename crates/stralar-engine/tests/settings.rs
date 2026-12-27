@@ -9,7 +9,7 @@ use stralar_data::{
     Place::{self, Process, Support},
     tabs,
 };
-use stralar_engine::{Cancel, Job, slice_own};
+use stralar_engine::{Cancel, Job, slice};
 use stralar_mesh::{Part, Triangle};
 
 /// Eine Platte mit rundem Loch auf vier Beinen, daneben ein Kegel und obenauf ein Klotz: Da
@@ -207,7 +207,7 @@ fn base() -> Job {
 
 /// Nur was der Drucker tut, ohne Bemerkungen.
 fn code(j: &Job) -> Result<String, String> {
-    let s = slice_own(j, &Cancel::default()).map_err(|e| e.to_string())?;
+    let s = slice(j, &Cancel::default()).map_err(|e| e.to_string())?;
     if !s.problems.is_empty() {
         return Err(format!("{:?}", s.problems));
     }

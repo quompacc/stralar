@@ -82,8 +82,6 @@ pub struct Params {
     pub overlap: f64,
     /// Kleinere Füllflächen werden voll gedruckt, in mm².
     pub smallest_sparse: f64,
-    /// Volle Schichten unter Decken, die auf Füllung liegen.
-    pub under_ceiling: f64,
     /// Abstand der dicken Bahnen, die über Füllung gespannt werden, 0 ohne.
     pub inner_bridge: f64,
     /// Bis zu dieser Breite werden volle Flächen längs gefüllt, 0 nie.
@@ -152,7 +150,6 @@ impl Default for Params {
             shift: 0.0,
             overlap: 0.15,
             smallest_sparse: 0.0,
-            under_ceiling: 0.0,
             inner_bridge: 0.0,
             narrow: 0.0,
             longest_bridge: 0.0,

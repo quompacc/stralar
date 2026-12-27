@@ -1,21 +1,24 @@
-# Der neue Rechenkern
+# Der Rechenkern
 
 `crates/stralar-core` rechnet in Millimetern und kennt weder Drucker noch Oberfläche.
 `stralar-engine` übersetzt die Einstellungen (`params.rs`) und verbindet alles.
 
-**Stand:** Das Programm rechnet Drucke aus einem Material noch mit dem alten Kern, Drucke aus mehreren
-schon mit dem neuen (Grund: unten bei „Mehrere Materialien“). Der neue löst den alten ganz ab, wenn er alles
-kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung besteht.
+**Stand:** Alle Drucke rechnet dieser Kern. Der alte (C++) ist ausgebaut. Gedruckt wurde damit noch
+nichts. Ein Test (`stralar-engine/tests/settings.rs`) dreht an jeder sichtbaren Einstellung und verlangt,
+dass sich der Druck ändert.
 
 ## Weg eines Drucks
 
 | Schritt | Datei | Stand |
 |---|---|---|
-| Dreiecke in Schichten schneiden | `cut.rs` | fertig, ohne adaptive Schichthöhe |
+| Dreiecke in Schichten schneiden | `cut.rs`, `heights.rs` | fertig |
 | Flächen verbinden, abziehen, versetzen | `region.rs` | fertig |
 | Decke, Boden, voll, Füllung, Brücke | `surfaces.rs` | fertig |
 | Wände mit fester Breite, Lücken | `walls.rs` | fertig |
-| Füllmuster | `infill.rs`, `rows.rs`, `waves.rs` | Linien, Gitter, Dreieck, Wabe, Gyroid, Ringe |
+| Füllmuster | `infill.rs`, `rows.rs`, `waves.rs` | fertig |
+| Haut und Kern, mehrere Schichten auf einmal | `sparse.rs` | fertig |
+| Glätten, raue Oberfläche, runde Löcher | `iron.rs`, `fuzzy.rs`, `round.rs` | fertig |
+| Vase | `vase.rs` | fertig |
 | Bahnen je Schicht | `plan.rs` | fertig für das oben |
 | Wände mit wechselnder Breite (in den Profilen „Arachne“) | `adaptive.rs`, `thin.rs` | fertig |
 | Stützen, Trennschicht | `support/` | fertig, ohne aufgemalte Stützen |
@@ -24,16 +27,13 @@ kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung bes
 | Reihenfolge und Fahrwege | `order.rs`, `travel.rs` | fertig für „Schicht für Schicht“ |
 | Überhang jeder Wandstelle messen | `overhang.rs` | fertig |
 | Tempo, Kühlung, Filament, Rückzug | `stralar-engine`: `pace.rs`, `cool.rs`, `head.rs` | fertig |
-| Abläufe der Drucker, G-Code, Druckzeit | `stralar-gcode`: `template.rs`, `write.rs`, `time.rs` | fertig |
+| Abläufe der Drucker, G-Code, Druckzeit | `stralar-gcode`: `template.rs`, `write.rs`, `arcs.rs`, `time.rs` | fertig |
 | Folge der Materialien, Reinigungsturm | `tools.rs`, `tower.rs` | fertig für Drucker mit einer Düse |
 | Materialwechsel | `stralar-engine/src/change.rs` | fertig für Drucker mit einer Düse |
-| Alles zusammen | `stralar-engine/src/own.rs` (`slice_own`) | fertig |
+| Alles zusammen | `stralar-engine/src/own.rs` | fertig |
 
-Auch offen: Bügeln, raue Oberfläche, Kreisausgleich, eine Wand oben,
-Locked-zag, Crosshatch, Vase, adaptive Schichthöhe, Füllung über mehrere Schichten, Bögen fahren, eigener
-Linienabstand der Säulen, mehrere Materialien auf H2C, H2D und X2D (zwei Düsen), Teil für Teil drucken. Letzteres braucht die Maße des
-Druckkopfs je Drucker, sonst fährt er in fertige Teile. Der alte Kern bot die Einstellung an, druckte aber
-nie so. Deshalb zeigt die Oberfläche sie nicht mehr.
+Offen: Bemalen (Stützen, Naht, Farben), mehrere Materialien auf H2C, H2D und X2D (zwei Düsen) und Teil
+für Teil drucken. Letzteres braucht die Maße des Druckkopfs je Drucker, sonst fährt er in fertige Teile.
 
 ## Bewusst anders als der alte Kern
 
@@ -47,8 +47,7 @@ nie so. Deshalb zeigt die Oberfläche sie nicht mehr.
 - Bahnen liegen enger, als sie breit sind (`packed` in `params.rs`). Der alte Kern legte sie im
   vollen Abstand, förderte aber nur ihren ovalen Querschnitt: In vollen Flächen fehlten etwa 10 %.
 - Die unterste volle Schicht über Füllung wird als dicke Brücke gespannt. Dafür entfallen die vier vollen
-  Schichten, die der alte Kern darunter legte. „Dicke innerer Brücken“ hat damit keine Wirkung
-  mehr und muss beim Umstieg aus der Oberfläche.
+  Schichten, die der alte Kern darunter legte.
 - Volle Flächen bis acht Bahnen Breite werden längs gefüllt statt quer (`strips.rs`), sichtbare bis drei.
 - Unterschiede unter 5 % der Bahnbreite zwischen zwei Schichten sind keine Stufe.
 - Keine Lückenlinien mehr an glatten Kanten. Der alte Kern druckte sie zum Teil außerhalb des Teils.
@@ -110,17 +109,35 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 - Jede Leerfahrt weiß, ob sie über Luft, eine Wand oder etwas Sichtbares führt. Nur dort muss das
   Filament immer zurück.
 
-## Vergleich mit dem alten Kern
+## Besondere Einstellungen
 
-`cargo test -p stralar-engine compare -- --nocapture` misst Umriss, Wände, Füllung und volle Flächen
-in jeder Schicht. Bei Wänden mit wechselnder Breite misst es, wie viel leer bleibt und wie viel doppelt
-gedruckt wird, bei Stützen Material und Abstand, bei Fahrten Weg und Rückzüge. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.
+- **Adaptive Schichthöhe** (`heights.rs`): An Schrägen dünner, nie dicker als eingestellt. Die Stufen
+  stehen überall gleich weit vor. Der Druck endet genau auf der Höhe des Teils. Luft über Stützen und
+  Dicke von Decke und Boden zählen in Millimetern, nicht in Schichten.
+- **Glätten** (`iron.rs`): quer über die Rillen der fertigen Fläche, als Letztes in der Schicht.
+- **Raue Oberfläche** (`fuzzy.rs`): zufällige Zacken, bei gleicher Eingabe immer dieselben. Die erste
+  Schicht bleibt glatt, damit sie haftet.
+- **Oben nur eine Wand**: nur dort, wo die Oberseite frei liegt. Unter einem Aufsatz stehen alle Wände.
+- **Runde Löcher** (`round.rs`): Nur Kreise wachsen, Sechskantlöcher nicht.
+- **Schichten zusammenfassen** (`sparse.rs`): höchstens so hoch wie die Düse breit ist.
+- **Wechselgitter** (in Orca „Crosshatch“): Zacken wachsen von Schicht zu Schicht, bis die Linien in der
+  anderen Richtung durchlaufen. So hängt nie eine Linie frei.
+- **Vase** (`vase.rs`): Jede Runde steigt um eine Schicht und geht in die Form der nächsten über. Es
+  gibt keine Naht. Der Boden bleibt, der alte Kern ließ ihn weg. Geht nur, wenn jede Schicht aus einem
+  Stück ist.
+- **Bögen** (`arcs.rs`): höchstens ein halber Kreis je Befehl, Abweichung wie eingestellt.
+- **Aus den Bambu-Profilen übernommen**: „Oben nur eine Wand“ und „Bögen fahren“ sind jetzt an.
+- **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
+  „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).
+
+## Früherer Vergleich mit dem alten Kern
+
+Bis Commit 890112e maß ein Test Umriss, Wände, Füllung, Stützen und Fahrwege beider Kerne in jeder Schicht.
 
 ## Mehrere Materialien
 
 - **Der alte Kern schrieb für einen Wechsel nur `T1`**: ohne Schneiden, ohne Spülen, ohne sicheren Abstand
-  zum Teil. Die Prüfung verweigert solche Dateien jetzt. Deshalb rechnet das Programm Drucke aus mehreren
-  Materialien schon mit dem neuen Kern. Was der dafür noch nicht kann, sagt es (`missing` in `run.rs`).
+  zum Teil. Die Prüfung verweigert solche Dateien jetzt.
 - **Ablauf** (`change.rs`): der des Druckers aus den Orca-Profilen, ohne Melodien und Statuszeilen. Die
   Nummer eines Materials in der Datei ist sein Platz.
 - **Folge** (`tools.rs`): Eine Schicht fängt mit dem Material an, mit dem die vorige aufhört. Aus dem anderen
@@ -156,7 +173,6 @@ gedruckt wird, bei Stützen Material und Abstand, bei Fahrten Weg und Rückzüge
   Die Höhe des Drucks und die Fläche der ersten Schicht sind echte Werte.
 - **Anfang**: zurückziehen, anheben, dann geradewegs zum ersten Punkt. Die Prüfung verweigert jede
   tiefe Fahrt, die in der gesperrten Ecke endet.
-- „In der Füllung nicht zurückziehen“ bekommt der alte Kern nie: Er ließe es überall weg.
-- Die Start- und Endabläufe von A2L, H2-Reihe, P2S und X2D sind älter als die in den Orca-Profilen. Sie
-  werden beim Umstieg erneuert, der alte Kern versteht die neuen Platzhalter nicht.
+- **Anfangs- und Endabläufe** kommen aus den Orca-Profilen, ohne Melodien, Statuszeilen und Bemerkungen.
+  Bei Druckern mit zwei Düsen (H2C, H2D, X2D) nehmen wir die erste. Das ist nicht am Gerät geprüft.
 - **Seitenlüfter** läuft, wenn Drucker und Material ihn vorsehen.

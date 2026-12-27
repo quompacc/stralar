@@ -171,16 +171,14 @@ fn every_page_draws_and_reacts() {
         b.app.state.candidate = Some(b.app.state.slots[1].filament);
         b.picture(&format!("{look}-filament"));
         b.app.state.page = Page::Prepare;
-        if stralar_engine::find_engine().is_some() {
-            b.app.state.start(|| ());
-            b.wait();
-            let s = b.app.state.sliced.clone().expect("sliced");
-            assert!(s.problems.is_empty(), "{:?}", s.problems);
-            assert_eq!(b.app.state.page, Page::Preview);
-            b.picture(&format!("{look}-vorschau"));
-            b.app.state.layer /= 2;
-            b.picture(&format!("{look}-vorschau-halb"));
-        }
+        b.app.state.start(|| ());
+        b.wait();
+        let s = b.app.state.sliced.clone().expect("sliced");
+        assert!(s.problems.is_empty(), "{:?}", s.problems);
+        assert_eq!(b.app.state.page, Page::Preview);
+        b.picture(&format!("{look}-vorschau"));
+        b.app.state.layer /= 2;
+        b.picture(&format!("{look}-vorschau-halb"));
     }
 }
 

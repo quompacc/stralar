@@ -1,4 +1,4 @@
-//! Rechnet einen Druck mit dem eigenen Kern, vom Modell bis zum G-Code.
+//! Rechnet einen Druck, vom Modell bis zum G-Code.
 
 use crate::Job;
 use crate::change::{Change, change};
@@ -8,7 +8,7 @@ use crate::job::tool_order;
 use crate::params::packed;
 use crate::run::{Cancel, Error, Sliced, finish, machine};
 use crate::values::{Extent, values, variant};
-use stralar_core::{Halt, Sample, cut, fine_heights, heights, order, plan, vase_fits};
+use stralar_core::{Halt, cut, fine_heights, heights, order, plan, vase_fits};
 use stralar_data::Place::Process;
 use stralar_gcode::{Kind, Values, Writer, arcs, fill_in, seconds};
 use stralar_mesh::Triangle;
@@ -17,9 +17,7 @@ use stralar_mesh::Triangle;
 const ARRIVAL: f64 = 300.0;
 
 /// Rechnet einen Druck. Läuft im Hintergrund, darf also dauern.
-///
-/// Das Programm geht über [`crate::slice`]. Was hier fehlt, steht in `docs/KERN.md`.
-pub fn slice_own(job: &Job, cancel: &Cancel) -> Result<Sliced, Error> {
+pub fn slice(job: &Job, cancel: &Cancel) -> Result<Sliced, Error> {
     if let Some(reason) = job.obstacle() {
         return Err(Error::Obstacle(reason));
     }
@@ -53,7 +51,7 @@ fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
     } else {
         heights(top, first, height)
     };
-    let cuts = cut(&triangles, &heights, Sample::Middle, &stop).ok_or(Error::Cancelled)?;
+    let cuts = cut(&triangles, &heights, &stop).ok_or(Error::Cancelled)?;
     if p.vase && !vase_fits(cuts.iter().map(|c| &c.region)) {
         return Err(Error::Obstacle(
             "Vase geht nur mit einem Teil, das überall aus einem Stück ist".into(),
@@ -215,7 +213,9 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
             }
         }
     }
-    values.insert("current_extruder", (tool as f64).into());
+    for key in ["current_extruder", "current_filament_id"] {
+        values.insert(key, (tool as f64).into());
+    }
     w.raw(&fill(f.end_gcode(), &values)?);
     w.raw(&fill(p.end_gcode(), &values)?);
     w.raw("M106 S0");

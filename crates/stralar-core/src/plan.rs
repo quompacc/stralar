@@ -253,8 +253,8 @@ fn main_axis(region: &Region) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cut::cut;
     use crate::cut::tests::cuboid;
-    use crate::cut::{Sample, cut};
     use crate::heights;
     use crate::region::square;
 
@@ -262,7 +262,7 @@ mod tests {
         let mut t = cuboid([0.0, 0.0, 0.0], [8.0, 20.0, 5.0]);
         t.extend(cuboid([22.0, 0.0, 0.0], [30.0, 20.0, 5.0]));
         t.extend(cuboid([0.0, 0.0, 5.0], [30.0, 20.0, 8.0]));
-        cut(&t, &heights(8.0, 0.2, 0.2), Sample::Middle, &|| false).unwrap()
+        cut(&t, &heights(8.0, 0.2, 0.2), &|| false).unwrap()
     }
 
     #[test]

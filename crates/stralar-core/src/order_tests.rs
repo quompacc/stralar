@@ -2,14 +2,14 @@ use super::*;
 use crate::cut::tests::cuboid;
 use crate::seam::{Scarf, Seam, SeamAt};
 use crate::{Adhesion, Iron, IronAt, Pattern, Support, Tools, Tower, Zone, Zones, plan};
-use crate::{Sample, cut, heights};
+use crate::{cut, heights};
 
 fn run(p: &Params) -> (Vec<LayerPlan>, Vec<Vec<Step>>) {
     // Zwei Klötze, darüber eine Platte mit Überstand
     let mut t = cuboid([0.0, 0.0, 0.0], [8.0, 20.0, 5.0]);
     t.extend(cuboid([32.0, 0.0, 0.0], [40.0, 20.0, 5.0]));
     t.extend(cuboid([-6.0, 0.0, 5.0], [40.0, 20.0, 8.0]));
-    let cuts = cut(&t, &heights(8.0, 0.2, 0.2), Sample::Middle, &|| false).unwrap();
+    let cuts = cut(&t, &heights(8.0, 0.2, 0.2), &|| false).unwrap();
     let plans = plan(&cuts, p, &|| false).unwrap();
     let steps = order(&plans, p, &|| false).unwrap();
     (plans, steps)
@@ -177,7 +177,7 @@ fn on_bed(p: &Params) -> Result<Vec<Vec<Step>>, Halt> {
     let mut t = cuboid([80.0, 80.0, 0.0], [88.0, 100.0, 5.0]);
     t.extend(cuboid([112.0, 80.0, 0.0], [120.0, 100.0, 5.0]));
     t.extend(cuboid([74.0, 80.0, 5.0], [120.0, 100.0, 8.0]));
-    let cuts = cut(&t, &heights(8.0, 0.2, 0.2), Sample::Middle, &|| false).unwrap();
+    let cuts = cut(&t, &heights(8.0, 0.2, 0.2), &|| false).unwrap();
     order(&plan(&cuts, p, &|| false).unwrap(), p, &|| false)
 }
 
@@ -285,7 +285,7 @@ fn a_free_top_gets_one_wall_and_stays_full() {
     // Oben auf der großen Platte ein kleiner Klotz
     let mut t = cuboid([0.0, 0.0, 0.0], [40.0, 20.0, 2.0]);
     t.extend(cuboid([10.0, 5.0, 2.0], [20.0, 15.0, 4.0]));
-    let cuts = cut(&t, &heights(4.0, 0.2, 0.2), Sample::Middle, &|| false).unwrap();
+    let cuts = cut(&t, &heights(4.0, 0.2, 0.2), &|| false).unwrap();
     let count = |one: bool| {
         let p = Params {
             walls: 3,
@@ -399,7 +399,7 @@ fn thin_layers_keep_supports_apart_and_covers_thick() {
         let h = if (3.0..7.9).contains(&z) { 0.1 } else { 0.2 };
         layers.push((((z + h) * 1000.0).round() / 1000.0, h));
     }
-    let cuts = cut(&t, &layers, Sample::Middle, &|| false).unwrap();
+    let cuts = cut(&t, &layers, &|| false).unwrap();
     let plans = plan(&cuts, &everything(), &|| false).unwrap();
     let top = plans.iter().rev().find(|l| !l.support.dense.is_empty());
     assert!((top.unwrap().z - 4.8).abs() < 1e-6, "{}", top.unwrap().z);

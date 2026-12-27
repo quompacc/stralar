@@ -10,9 +10,6 @@ Eine Verbindung zum Drucker gibt es noch nicht.
 
     cargo run -p stralar-studio -- teil.stl
 
-Zum Berechnen braucht es übergangsweise den Kern des alten Stralar Studio. Er wird gesucht in
-`STRALAR_ENGINE`, neben dem Programm und in `kern-alt/`.
-
 ## Aufbau
 
 | Ordner | Aufgabe |
@@ -20,15 +17,15 @@ Zum Berechnen braucht es übergangsweise den Kern des alten Stralar Studio. Er w
 | `crates/stralar-data` | Drucker, Profile, Filamente und alle Einstellungen |
 | `crates/stralar-mesh` | Teile laden, drehen, skalieren |
 | `crates/stralar-gcode` | G-Code lesen, prüfen, Fortschritt neu schreiben |
-| `crates/stralar-core` | der neue Rechenkern, im Aufbau: [docs/KERN.md](docs/KERN.md) |
-| `crates/stralar-engine` | Auftrag an den Kern, Ergebnis geprüft zurück |
+| `crates/stralar-core` | der Rechenkern: [docs/KERN.md](docs/KERN.md) |
+| `crates/stralar-engine` | Einstellungen für den Kern, daraus geprüfter G-Code |
 | `crates/stralar-studio` | Fenster und Oberfläche |
 
 `data/` entsteht mit `tools/uebernehmen.py <altes Stralar> <Orca-Profile>` und wird nicht von Hand geändert.
 
 ## Herkunft
 
-Druck- und Druckerprofile stammen aus dem bisherigen Stralar Studio, die Filamente aus
+Druckprofile stammen aus dem bisherigen Stralar Studio, Filamente und Abläufe der Drucker aus
 [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) 2.5.4 (AGPL-3.0).
 Schrift: Adwaita Sans (SIL Open Font License, siehe `assets/`).
 

@@ -217,12 +217,6 @@ fn cross(t: &Triangle) -> Point {
     cross3(sub(t[1], t[0]), sub(t[2], t[0]))
 }
 
-pub(crate) fn normal(t: &Triangle) -> Point {
-    let c = cross(t);
-    let l = dot(c, c).sqrt().max(1e-20);
-    c.map(|v| v / l)
-}
-
 fn apply(m: &Matrix, p: Point) -> Point {
     std::array::from_fn(|i| dot(m[i], p))
 }

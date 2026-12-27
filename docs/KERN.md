@@ -130,7 +130,9 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
   gerade hindurch. `check` lehnt solche Bögen jetzt ab.
 - **Abzweigungen in schmalen Stellen** (`thin.rs`, `adaptive.rs`): Wo eine Rippe abzweigt, etwa im „r“, liegt dem
   Rand nichts gegenüber. Die Bahnen laufen dort mit der Dicke von davor und danach weiter, scharfe Ecken
-  liegen auf der Winkelhalbierenden. Was dann noch frei ist, füllt eine kurze Raupe.
+  liegen auf der Winkelhalbierenden. Was dann noch frei ist, füllt eine kurze Raupe. Sie läuft längs
+  durch den Schwerpunkt der Lücke. Raupen reichen bis an die Stirnseite. Zwei Schilder auf dem X1 Carbon zeigten:
+  Lücken ab 0,15 mm schließen sich beim Drucken nicht zuverlässig.
 - **Aus den Bambu-Profilen übernommen**: „Oben nur eine Wand“ und „Bögen fahren“ sind jetzt an.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).

@@ -20,8 +20,12 @@ const SINGLE: f64 = 1.5;
 const ROOM: f64 = 2.4;
 /// Kleinere Verdickungen gelten als Teil der schmalen Stellen ringsum.
 const KNOT: f64 = 5.0;
-/// Schmalere Löcher zwischen Raupen schließen sich beim Drucken von selbst.
-const HOLE: f64 = 0.35;
+/// Abstand der Messpunkte und etwas Spielraum: So viel früher als nötig kann eine Messung
+/// enden, in Bahnbreiten.
+const STEP: f64 = 0.6;
+/// Schmalere Löcher zwischen Raupen schließen sich beim Drucken von selbst. Der erste echte
+/// Druck zeigte Schlitze, wo 0,15 mm offen geblieben waren.
+const HOLE: f64 = 0.2;
 
 pub fn adaptive(region: &Region, shell: &Shell) -> Walls {
     let mut walls = Vec::new();
@@ -34,9 +38,12 @@ pub fn adaptive(region: &Region, shell: &Shell) -> Walls {
         let thin = rest.minus(&wide).without_narrow(0.1 * width);
         if !thin.is_empty() {
             let beads = thin_beads(&rest, &wide, i, width);
-            let holes = holes(&thin, &beads, width);
+            // Zu dünne Rippen fallen ganz weg, statt Klümpchen zu geben. Gemessen am Ganzen,
+            // sonst verschwänden auch schmale Reste neben einer breiten Stelle.
+            let real = rest.without_narrow(THINNEST * width).within(&thin);
+            let holes = holes(&real, &beads, width);
             walls.extend(beads);
-            walls.extend(holes.iter().map(|h| plug(h, i, width)));
+            walls.extend(holes.iter().filter_map(|h| plug(h, i, width)));
         }
         let last = i + 1 == shell.count;
         let inset = if last { width - shell.overlap } else { width };
@@ -102,31 +109,57 @@ fn trace(a: Spot, b: Spot, r: f64, s: f64) -> Region {
         .collect()])
 }
 
-/// Eine kurze Raupe entlang der größten Ausdehnung von `hole`, mit genau so viel
-/// Material, wie dort fehlt.
-fn plug(hole: &Region, index: usize, width: f64) -> Wall {
-    let points: Vec<Spot> = hole.loops().flatten().collect();
-    let (mut a, mut b) = (points[0], points[0]);
-    for (i, p) in points.iter().enumerate() {
-        for q in &points[i + 1..] {
-            if far(*p, *q) > far(a, b) {
-                (a, b) = (*p, *q);
-            }
-        }
-    }
-    let whole = far(a, b);
-    let wide = (hole.area() / whole).max(NARROWEST * width);
-    // Rund auslaufen, ohne über den Rand zu drücken
-    let inset = (wide / 2.0).min(whole / 4.0);
-    let d = minus(b, a);
-    let ends = [along(a, d, inset / whole), along(b, d, -inset / whole)];
-    let flow = (hole.area() / far(ends[0], ends[1])).max(THINNEST * width);
-    Wall {
-        points: ends.to_vec(),
-        widths: vec![flow; 2],
+/// Eine kurze Raupe längs durch die Mitte von `hole`, mit genau so viel Material, wie dort
+/// fehlt. Ist die Fläche so krumm, dass die Raupe daneben läge, gibt es keine.
+fn plug(hole: &Region, index: usize, width: f64) -> Option<Wall> {
+    let (at, turn) = axis(hole);
+    let (low, high) = hole.bounds()?;
+    let d = [turn.cos(), turn.sin()];
+    let reach = far(low, high);
+    let line = vec![along(at, d, -reach), along(at, d, reach)];
+    let parts = hole.grown(0.1 * width).clip_lines(&[line]);
+    let (a, b) = parts
+        .iter()
+        .map(|l| (l[0], l[l.len() - 1]))
+        .max_by(|(a, b), (p, q)| far(*a, *b).total_cmp(&far(*p, *q)))?;
+    // Schmaler als die Düse es kann, wird sie kürzer statt dünner
+    let wide = (hole.area() / far(a, b)).max(NARROWEST * width);
+    let share = hole.area() / wide / far(a, b);
+    let whole = minus(b, a);
+    Some(Wall {
+        points: vec![
+            along(a, whole, (1.0 - share) / 2.0),
+            along(a, whole, (1.0 + share) / 2.0),
+        ],
+        widths: vec![wide; 2],
         index,
         closed: false,
+    })
+}
+
+/// Schwerpunkt einer Fläche und der Winkel, in dem sie am längsten ist.
+fn axis(r: &Region) -> (Spot, f64) {
+    // Von einem Punkt der Fläche aus gerechnet, sonst verliert sich Winziges in großen Zahlen
+    let from = r.loops().flatten().next().unwrap_or_default();
+    let (mut area, mut first, mut xx, mut yy, mut xy) = (0.0, [0.0; 2], 0.0, 0.0, 0.0);
+    for l in r.loops() {
+        for (i, p) in l.iter().enumerate() {
+            let (p, q) = (minus(*p, from), minus(l[(i + 1) % l.len()], from));
+            let cross = p[0] * q[1] - q[0] * p[1];
+            area += cross / 2.0;
+            first = [
+                first[0] + cross * (p[0] + q[0]) / 6.0,
+                first[1] + cross * (p[1] + q[1]) / 6.0,
+            ];
+            xx += cross * (p[0] * p[0] + p[0] * q[0] + q[0] * q[0]) / 12.0;
+            yy += cross * (p[1] * p[1] + p[1] * q[1] + q[1] * q[1]) / 12.0;
+            xy += cross * (p[0] * q[1] + 2.0 * (p[0] * p[1] + q[0] * q[1]) + q[0] * p[1]) / 24.0;
+        }
     }
+    let c = [first[0] / area, first[1] / area];
+    let (xx, yy) = (xx - area * c[0] * c[0], yy - area * c[1] * c[1]);
+    let turn = (2.0 * (xy - area * c[0] * c[1])).atan2(xx - yy) / 2.0;
+    ([from[0] + c[0], from[1] + c[1]], turn)
 }
 
 /// Raupen für alle Stellen von `rest`, die nicht zu `wide` gehören.
@@ -141,8 +174,15 @@ fn thin_beads(rest: &Region, wide: &Region, index: usize, width: f64) -> Vec<Wal
             }
         }
     }
-    let mut out = around_the_end(doubles, width);
-    out.extend(center_beads(singles, index, width));
+    let mut out = around_the_end(doubles, rest, width);
+    for mut w in center_beads(singles, index, width) {
+        if !w.closed && w.points.len() > 1 {
+            let most = |w: f64| w / 2.0 + STEP * width;
+            extend(&mut w, true, rest, most);
+            extend(&mut w, false, rest, most);
+        }
+        out.push(w);
+    }
     for w in &mut out {
         simplify(w);
     }
@@ -246,7 +286,8 @@ fn center_beads(mut runs: Vec<(Vec<Probe>, bool)>, index: usize, width: f64) -> 
 
 /// Verbindet zwei Raupen, die am Ende einer Rippe nebeneinander ankommen, zu
 /// einer Kehre. Sie folgt der Stirnseite.
-fn around_the_end(mut beads: Vec<Wall>, width: f64) -> Vec<Wall> {
+fn around_the_end(mut beads: Vec<Wall>, rest: &Region, width: f64) -> Vec<Wall> {
+    let most = |w: f64| w + STEP * width;
     let mut i = 0;
     while i < beads.len() {
         if beads[i].closed {
@@ -263,16 +304,16 @@ fn around_the_end(mut beads: Vec<Wall>, width: f64) -> Vec<Wall> {
             turn && far(end, start) < side.max(1.2 * width)
         };
         if near(&beads[i], &beads[i]) {
-            extend(&mut beads[i], true);
-            extend(&mut beads[i], false);
+            extend(&mut beads[i], true, rest, most);
+            extend(&mut beads[i], false, rest, most);
             beads[i].closed = true;
             i += 1;
         } else if let Some(k) =
             (0..beads.len()).find(|k| *k != i && !beads[*k].closed && near(&beads[i], &beads[*k]))
         {
             let mut next = beads[k].clone();
-            extend(&mut beads[i], false);
-            extend(&mut next, true);
+            extend(&mut beads[i], false, rest, most);
+            extend(&mut next, true, rest, most);
             beads[i].points.append(&mut next.points);
             beads[i].widths.append(&mut next.widths);
             beads.remove(k);
@@ -284,15 +325,25 @@ fn around_the_end(mut beads: Vec<Wall>, width: f64) -> Vec<Wall> {
     beads
 }
 
-/// Zieht ein Ende bis kurz vor die Stirnseite. Die Messung endet um die halbe
-/// Dicke davor, die Raupe soll nur ihre halbe Breite Abstand halten.
-fn extend(w: &mut Wall, start: bool) {
+/// Zieht ein Ende bis kurz vor die Stirnseite, sodass die Raupe sie gerade berührt. Die
+/// Messung endet ungefähr um die halbe Dicke davor. Liegt sie weiter als `most` von der
+/// Breite am Ende, geht dort eine andere Raupe weiter, und es bleibt.
+fn extend(w: &mut Wall, start: bool, rest: &Region, most: impl Fn(f64) -> f64) {
     let n = w.points.len();
     let (end, before) = if start { (0, 1) } else { (n - 1, n - 2) };
-    let d = minus(w.points[end], w.points[before]);
-    let length = far(w.points[end], w.points[before]);
-    if length > 1e-9 {
-        w.points[end] = along(w.points[end], d, w.widths[end] / 2.0 / length);
+    let (p, width) = (w.points[end], w.widths[end]);
+    let d = minus(p, w.points[before]);
+    let length = far(p, w.points[before]);
+    if length < 1e-9 {
+        return;
+    }
+    let ahead = along(p, d, most(width) / length);
+    let free = rest.clip_lines(&[vec![p, ahead]]);
+    // Das Stück, das am Ende der Raupe beginnt
+    let free = free.iter().flatten().map(|q| far(p, *q));
+    let free = free.fold(0.0, f64::max);
+    if free < 0.99 * most(width) {
+        w.points[end] = along(p, d, (free - width / 2.0).max(0.0) / length);
     }
 }
 

@@ -170,7 +170,7 @@ fn a_branching_letter_has_no_holes() {
             hole.area(),
             hole.bounds()
         );
-        if hole.area() > 0.06 || (flow - 1.0).abs() > 0.06 {
+        if hole.area() > 0.01 || (flow - 1.0).abs() > 0.06 {
             bad.push(stem);
         }
     }

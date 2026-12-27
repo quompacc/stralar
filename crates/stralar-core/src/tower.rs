@@ -7,6 +7,7 @@ use crate::bead::Bead;
 use crate::order::{Kind, Path};
 use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
+use crate::thin::{along, minus};
 
 /// Vorgaben für den Turm. Längen in Millimetern.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +54,9 @@ const SLIM: f64 = 0.15;
 const DEPTH: (f64, f64) = (8.0, 40.0);
 /// Anteil des Materials beim Abstreifen.
 const WIPING: f64 = 0.05;
+/// Hier setzt die Düse nach einem Wechsel auf, als Anteil der Breite, und zieht zur Ecke. Was
+/// an ihr hängt, kommt so unter die Linien. An der Kante fiel es über den Rand.
+const LANDING: f64 = 0.4;
 /// So viele Linien weit streift die Düse ab.
 const WIPED: usize = 3;
 
@@ -139,6 +143,15 @@ pub(crate) fn tower(
         for tool in &changes[i] {
             let count = rows(*tool, plans[i].height);
             let mut patch = path(rows_from(y, count, t.line), 1.0);
+            let light = |at| Bead {
+                flow: WIPING,
+                ..Bead::plain(at, t.line)
+            };
+            let landing = spot(LANDING * t.width, y + t.line);
+            let corner = patch.beads[0].at;
+            // Kurz vor der Ecke, denn zwischen zwei Punkten wird der Fluss gemittelt
+            let near = along(corner, minus(landing, corner), 0.05);
+            patch.beads.splice(0..0, [light(landing), light(near)]);
             if t.iron {
                 let back = patch.beads.iter().rev().take(2 * WIPED);
                 let back: Vec<Bead> = back.map(|b| Bead { flow: WIPING, ..*b }).collect();

@@ -410,7 +410,7 @@ fn empty(ui: &mut Ui, s: &mut State, area: Rect) {
         14.0,
         Regular,
         t.dim,
-        "STL-Datei öffnen",
+        "3MF oder STL öffnen",
     );
     if ui.button(
         rect(r.x + 70.0, r.y + 86.0, 200.0, 46.0),

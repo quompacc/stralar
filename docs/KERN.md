@@ -130,6 +130,14 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).
 
+## 3MF-Dateien
+
+`package/` in `mesh` liest Archiv, Modell und die Zusatzdateien von Bambu Studio, OrcaSlicer und
+PrusaSlicer. Jedes Objekt wird ein Teil und behält seine Drehung, den Platz sucht das Programm neu.
+Körper eines Objekts gehören zusammen, abzuziehende werden abgezogen, verschiedene Materialien bleiben
+als Farbe. Nicht übernommen werden Druckeinstellungen, Hilfskörper und fremde Bemalung, die letzten
+beiden mit Hinweis. Größe, Verschachtelung und Zahl der Kopien sind begrenzt.
+
 ## Teile kombinieren
 
 `join.rs` in `mesh` verbindet zwei Körper, zieht einen ab oder behält nur das Gemeinsame. Text geht

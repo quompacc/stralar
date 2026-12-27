@@ -6,6 +6,8 @@ pub enum LoadError {
     Empty,
     Broken,
     TooLarge,
+    /// Eine 3MF-Datei, in der nur der fertige Druck steht.
+    OnlyPrint,
 }
 
 impl fmt::Display for LoadError {
@@ -14,13 +16,15 @@ impl fmt::Display for LoadError {
             LoadError::Empty => "Die Datei enthält keinen Körper",
             LoadError::Broken => "Die Datei ist beschädigt",
             LoadError::TooLarge => "Die Datei ist zu groß",
+            LoadError::OnlyPrint => "Die Datei enthält nur einen fertigen Druck, kein Teil",
         })
     }
 }
 
 impl std::error::Error for LoadError {}
 
-const MOST: usize = 30_000_000;
+/// Mehr Dreiecke nimmt das Programm nicht an.
+pub(crate) const MOST: usize = 30_000_000;
 
 /// Liest STL, binär oder als Text.
 pub fn load_stl(bytes: &[u8]) -> Result<Vec<Triangle>, LoadError> {
@@ -81,7 +85,8 @@ pub fn load_stl(bytes: &[u8]) -> Result<Vec<Triangle>, LoadError> {
     )
 }
 
-fn clean(mut list: Vec<Triangle>) -> Result<Vec<Triangle>, LoadError> {
+/// Wirft Dreiecke ohne Fläche weg und prüft die Zahlen.
+pub(crate) fn clean(mut list: Vec<Triangle>) -> Result<Vec<Triangle>, LoadError> {
     if list
         .iter()
         .flatten()

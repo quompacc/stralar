@@ -4,7 +4,7 @@ use crate::arrange::{Area, arrange, overlap};
 use crate::state::{Page, State, Way};
 use std::path::PathBuf;
 use stralar_data::Place;
-use stralar_mesh::{Brush, Coat, Hit, Mark, Part, Point, load_stl};
+use stralar_mesh::{Brush, Coat, Hit, Mark, Part, Point, load_3mf, load_stl};
 
 /// Wie viele Schritte sich zurücknehmen lassen.
 const STEPS: usize = 50;
@@ -86,20 +86,53 @@ impl State {
         let name = path
             .file_stem()
             .map_or_else(|| "Teil".into(), |s| s.to_string_lossy().into_owned());
-        let result = std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|b| load_stl(&b).map_err(|e| e.to_string()));
-        match result {
-            Ok(mesh) => self.add(Part::new(name, mesh)),
-            Err(e) => self.message = Some(format!("{name}: {e}")),
+        let read = std::fs::read(&path).map_err(|e| e.to_string());
+        if let Err(e) = read.and_then(|b| self.open(&name, &b)) {
+            self.message = Some(format!("{name}: {e}"));
         }
     }
 
+    /// Nimmt den Inhalt einer Datei auf. Was es ist, sagt der Inhalt, nicht die Endung.
+    fn open(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        if !bytes.starts_with(b"PK") {
+            let mesh = load_stl(bytes).map_err(|e| e.to_string())?;
+            self.add(Part::new(name.into(), mesh));
+            return Ok(());
+        }
+        let mut found = load_3mf(bytes).map_err(|e| e.to_string())?;
+        let alone = found.parts.len() == 1;
+        for p in &mut found.parts {
+            if alone || p.name.is_empty() {
+                p.name = name.into();
+            }
+        }
+        self.add_all(found.parts);
+        let lost = match (found.paint_lost, found.helpers_lost) {
+            (true, true) => Some("Bemalung und Hilfskörper"),
+            (true, false) => Some("Bemalung"),
+            (false, true) => Some("Hilfskörper"),
+            _ => None,
+        };
+        if let (Some(what), None) = (lost, &self.message) {
+            self.message = Some(format!("{what} aus der Datei nicht übernommen"));
+        }
+        Ok(())
+    }
+
     pub fn add(&mut self, part: Part) {
+        self.add_all(vec![part]);
+    }
+
+    /// Legt mehrere Teile in einem Schritt dazu.
+    fn add_all(&mut self, parts: Vec<Part>) {
         self.remember();
-        let fits = self.put(part);
+        let first = self.parts.is_empty();
+        let mut fits = true;
+        for p in parts {
+            fits &= self.put(p);
+        }
         self.page = Page::Prepare;
-        if self.parts.len() == 1 {
+        if first {
             self.look_at_parts();
         }
         self.parts_changed();
@@ -409,6 +442,20 @@ pub mod tests {
         s.undo();
         s.copy(0);
         assert_eq!(s.history.can(), [true, false]);
+    }
+
+    #[test]
+    fn several_parts_from_one_file_are_one_step() {
+        let mut s = State::new();
+        s.add_all(vec![block([30.0, 20.0, 10.0]), block([20.0, 20.0, 5.0])]);
+        assert_eq!((s.parts.len(), s.message.take()), (2, None));
+        assert!(!overlap(&area(&s.parts[0]), &area(&s.parts[1]), 1.0));
+        s.undo();
+        assert!(s.parts.is_empty());
+        // Der Inhalt entscheidet, und ein Fehler lässt die Platte, wie sie ist
+        assert!(s.open("Teil", b"PK\x03\x04 kein Archiv").is_err());
+        assert!(s.open("Teil", b"irgendwas").is_err());
+        assert!(s.parts.is_empty());
     }
 
     #[test]

@@ -160,7 +160,7 @@ impl Program {
             Ask::Open => {
                 let pick = dialog
                     .set_title("Teil öffnen")
-                    .add_filter("STL", &["stl", "STL"])
+                    .add_filter("3MF und STL", &["3mf", "3MF", "stl", "STL"])
                     .pick_files();
                 std::thread::spawn(move || {
                     if let Some(files) = pollster::block_on(pick) {

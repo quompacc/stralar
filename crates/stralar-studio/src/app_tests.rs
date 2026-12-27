@@ -65,7 +65,7 @@ impl Bench {
         self.click(80.0, 104.0 + 36.0 * i.expect("a tool") as f32);
     }
 
-    fn write(&mut self, text: &str) {
+    pub fn write(&mut self, text: &str) {
         self.app.ui.input.typed.push_str(text);
         self.frame();
     }

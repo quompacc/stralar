@@ -13,7 +13,8 @@ use crate::view_side::color;
 use crate::view_tools;
 use crate::widgets::mix;
 use crate::{
-    view_expert, view_filament, view_parts, view_preview, view_side, view_simple, view_top,
+    view_device, view_expert, view_filament, view_parts, view_preview, view_side, view_simple,
+    view_top,
 };
 use std::sync::Arc;
 use stralar_engine::Sliced;
@@ -123,7 +124,7 @@ impl App {
             self.ui.fonts.dirty = false;
         }
         let (s, a) = (&self.state, self.area);
-        let scene = (!matches!(s.page, Page::Filament(_))).then(|| {
+        let scene = (!s.page.is_flat()).then(|| {
             let t = &self.ui.theme;
             let mut scene = Scene {
                 view: s.camera.matrix(a.w / a.h),
@@ -191,6 +192,7 @@ impl App {
         if s.page == Page::Preview && s.sliced.is_none() {
             s.page = Page::Prepare;
         }
+        s.device.follow();
         let run = {
             let wake = wake.clone();
             move |s: &mut State| s.start(wake.clone())
@@ -204,6 +206,11 @@ impl App {
                 if ui.input.keys.contains(&Key::Escape) && ui.edit.is_none() {
                     s.page = Page::Prepare;
                 }
+            }
+            Page::Device => {
+                let wake = wake.clone();
+                view_device::page(ui, s, body, &move |d| d.connect(wake.clone()));
+                view_top::message(ui, s, area);
             }
             Page::Preview => {
                 view_preview::legend(ui, s, area);
@@ -227,7 +234,7 @@ impl App {
             }
         }
         view_top::top(ui, s);
-        if !matches!(s.page, Page::Filament(_)) {
+        if !s.page.is_flat() {
             view_top::message(ui, s, self.area);
             self.state.aspect = self.area.w / self.area.h.max(1.0);
             self.mouse();
@@ -431,3 +438,7 @@ mod tests;
 #[cfg(test)]
 #[path = "color_tests.rs"]
 mod color_tests;
+
+#[cfg(test)]
+#[path = "device_tests.rs"]
+mod device_tests;

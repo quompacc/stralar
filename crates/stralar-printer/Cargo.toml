@@ -1,0 +1,16 @@
+[package]
+name = "stralar-printer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Verschlüsselte Verbindung. `ring` rechnet, `rustls` spricht das Protokoll
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+# Ausweis für den nachgestellten Drucker
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }

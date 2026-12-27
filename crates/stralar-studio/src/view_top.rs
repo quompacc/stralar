@@ -26,19 +26,21 @@ pub fn top(ui: &mut Ui, s: &mut State) {
         } else {
             p.name.clone()
         };
-        ui.text_in(168.0, 32.0, w / 2.0 - 320.0, 14.0, Regular, t.dim, &more);
+        ui.text_in(168.0, 32.0, w / 2.0 - 354.0, 14.0, Regular, t.dim, &more);
     }
     let page = match s.page {
         Page::Prepare => Some(0),
         Page::Preview => Some(1),
+        Page::Device => Some(2),
         Page::Filament(_) => None,
     };
     match ui.segments(
-        rect(w / 2.0 - 116.0, 10.0, 232.0, 44.0),
-        &["Vorbereiten", "Vorschau"],
+        rect(w / 2.0 - 166.0, 10.0, 332.0, 44.0),
+        &["Vorbereiten", "Vorschau", "Drucker"],
         page,
     ) {
         Some(0) => s.page = Page::Prepare,
+        Some(2) => s.page = Page::Device,
         Some(1) if s.sliced.is_some() => s.page = Page::Preview,
         Some(_) => s.message = Some("Erst die Vorschau berechnen".into()),
         None => {}

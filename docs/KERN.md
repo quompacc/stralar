@@ -130,6 +130,20 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).
 
+## Verbindung zum Drucker
+
+`stralar-printer` spricht im eigenen Netz mit Druckern von Bambu Lab. Bisher liest es nur: Die einzige
+Nachricht bittet um den Zustand, ein Test wacht darüber. Senden gibt es noch nicht.
+
+- Der Drucker weist sich mit einem Zertifikat aus. Der Anfang der Seriennummer darin nennt das Modell.
+- Beim ersten Verbinden merkt sich das Programm den Schlüssel. Meldet sich unter der Adresse später ein
+  anderer Drucker, bricht es ab, bevor der Zugangscode hinausgeht.
+- `fit.rs` vergleicht Modell und Düse mit dem, wofür gerechnet wurde. Unbekannt gilt als unpassend. Die
+  Düse ist die am Drucker eingestellte, messen kann er sie nicht.
+- Zugangscode und Kennung liegen in `verbindung.json`, unter Linux und Mac nur für den Nutzer lesbar.
+
+Geprüft an einem nachgestellten Drucker, noch an keinem echten.
+
 ## 3MF-Dateien
 
 `package/` in `mesh` liest Archiv, Modell und die Zusatzdateien von Bambu Studio, OrcaSlicer und

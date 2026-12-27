@@ -70,7 +70,7 @@ pub fn paths(s: &Sliced, hidden: &[Kind], slots: Option<&[Slot]>) -> Paths {
     out
 }
 
-fn duration(seconds: f64) -> String {
+pub fn duration(seconds: f64) -> String {
     let m = (seconds / 60.0).ceil() as u64;
     if m >= 60 {
         format!("{} h {:02}", m / 60, m % 60)

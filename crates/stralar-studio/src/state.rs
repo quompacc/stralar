@@ -2,6 +2,7 @@
 
 use crate::camera::{Camera, Side};
 use crate::compose::Lettering;
+use crate::device::Device;
 use crate::parts::{History, Keep};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -19,6 +20,15 @@ pub enum Page {
     Preview,
     /// Filament für einen Platz wählen.
     Filament(usize),
+    /// Der verbundene Drucker.
+    Device,
+}
+
+impl Page {
+    /// Seiten ohne die 3D-Ansicht.
+    pub fn is_flat(self) -> bool {
+        matches!(self, Page::Filament(_) | Page::Device)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +117,7 @@ pub struct State {
     pub filament_search: String,
     pub material: Option<String>,
     pub candidate: Option<usize>,
+    pub device: Device,
     pub message: Option<String>,
     pub ask: Option<Ask>,
     /// Breite zu Höhe der 3D-Ansicht.
@@ -183,6 +194,7 @@ impl State {
             filament_search: String::new(),
             material: None,
             candidate: None,
+            device: Device::default(),
             message: None,
             ask: None,
             aspect: 1.3,

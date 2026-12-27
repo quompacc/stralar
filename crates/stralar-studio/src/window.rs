@@ -16,7 +16,7 @@ use winit::window::{Theme, Window, WindowId};
 
 enum News {
     Dark(bool),
-    /// Die Berechnung ist fertig.
+    /// Im Hintergrund hat sich etwas getan.
     Done,
     Open(Vec<PathBuf>),
     Saved(Result<PathBuf, String>),
@@ -50,8 +50,11 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
         let _ = tell.send_event(News::Dark(dark));
     });
     let mut app = App::new(DARK);
-    if let Some(v) = store::load() {
+    if let Some(v) = store::load(store::STATE) {
         app.state.import(&v);
+    }
+    if let Some(v) = store::load(store::DEVICE) {
+        app.state.device.import(&v);
     }
     let mut p = Program {
         app,
@@ -211,8 +214,14 @@ impl Program {
     }
 
     fn save(&self) {
-        if let Err(e) = store::save(&self.app.state.export()) {
-            eprintln!("stralar-studio: Einstellungen nicht gesichert: {e}");
+        let s = &self.app.state;
+        for (name, value) in [
+            (store::STATE, s.export()),
+            (store::DEVICE, s.device.export()),
+        ] {
+            if let Err(e) = store::save(name, &value) {
+                eprintln!("stralar-studio: Einstellungen nicht gesichert: {e}");
+            }
         }
     }
 }

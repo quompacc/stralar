@@ -51,7 +51,14 @@ JOBNAME = {"treeBranchAngle": "treeSupportBranchAngle", "treeBranchDiameter": "t
 # Im alten Programm ohne Wirkung. Werden nicht gezeigt. „printSequence“ (Teil für Teil) braucht
 # erst eine Prüfung, dass der Druckkopf an fertigen Teilen vorbeikommt.
 OHNE_WIRKUNG = {"interfaceShells", "overrideFilamentScarfSeamSetting", "seamSlopeGap", "standbyTemperatureDelta",
-                "printSequence"}
+                "printSequence",
+                # Die Höhenachse schafft nur 20 mm/s, die Wände des Turms sind immer aus einem Material, und
+                # gewartet wird schon beim Wechsel
+                "primeTowerLiftSpeed", "enableTowerInterfaceFeatures", "enableTowerInterfaceCooldownDuringTower",
+                # Gilt für bemalte Teile, die gibt es noch nicht
+                "bottomColorPenetrationLayers", "topColorPenetrationLayers",
+                # Der Turm bliebe niedriger als das Teil, der Kopf stieße beim Hinunterfahren dagegen
+                "wipeTowerNoSparseLayers"}
 
 felder, bloecke = {}, {}
 stapel = []
@@ -277,12 +284,29 @@ def orca(ordner):
     roh = {}
     for p in glob.glob(os.path.join(ORCA, "BBL", ordner, "**/*.json"), recursive=True):
         j = json.load(open(p, encoding="utf-8"))
-        roh[j.get("name")] = j
+        if "name" in j:
+            roh[j["name"]] = j
 
     def ganz(name):
         j = roh[name]
-        return {**(ganz(j["inherits"]) if j.get("inherits") in roh else {}), **j}
+        out = ganz(j["inherits"]) if j.get("inherits") in roh else {}
+        for teil in j.get("include", []):  # Abläufe liegen in eigenen Dateien
+            out = {**out, **{k: v for k, v in ganz(teil).items() if k not in ("name", "inherits")}}
+        return {**out, **j}
     return ganz
+
+
+def ablauf_text(text):
+    """Nur, was der Drucker braucht. Melodien, Statuszeilen und Überschriften gehören Bambu."""
+    out = []
+    for zeile in text.splitlines():
+        z = zeile.strip()
+        weg = (not z or re.match(r";\s*=", z) or re.match(r";?\s*M1002 (gcode_claim_action|set_gcode_claim|set_filament_type)", z)
+               or (re.match(r";(?!V)", z) and re.search(r"[\[{]", z)))
+        assert not z.startswith("M1006"), "Melodie im Ablauf"
+        if not weg:
+            out.append(z)
+    return "\n".join(out)
 
 
 def erste(r, k, sonst=None):
@@ -298,6 +322,15 @@ for p in kat["printers"]:
     r = maschine(p["name"])
     p["seitenluefter"] = bool(erste(r, "auxiliary_fan", 0))
     p["filtert"] = bool(erste(r, "support_air_filtration", 0))
+    # Mehrere Düsen: Welche davon ein Material bekommt, verteilt noch niemand
+    p["duesen"] = len(set(r.get("printer_extruder_id", ["1"])))
+    p["wechsel"] = {
+        "ablauf": ablauf_text(r["change_filament_gcode"]), "duese": erste(r, "nozzle_volume"),
+        "sekunden": erste(r, "machine_load_filament_time") + erste(r, "machine_unload_filament_time"),
+        "rueckzug": erste(r, "retract_length_toolchange"),
+        # 2 heißt: Das Filament bestimmt, ob vor dem Schneiden weit zurückgezogen wird
+        "weitZurueck": erste(r, "enable_long_retraction_when_cut", 0) == 2,
+    }
     p["bewegung"] = {
         "retraction": erste(r, "retraction_length"), "retractionSpeed": erste(r, "retraction_speed"),
         "minTravel": erste(r, "retraction_minimum_travel"), "wipe": erste(r, "wipe_distance") if erste(r, "wipe") else 0,
@@ -393,6 +426,12 @@ for (bib, name), j in dateien.items():
         "rueckzug": zahl(r, "filament_retraction_length"), "rueckzugTempo": zahl(r, "filament_retraction_speed"),
         "abstreifen": zahl(r, "filament_wipe_distance"), "anheben": zahl(r, "filament_z_hop"),
         "weichAb": zahl(r, "temperature_vitrification"), "heissest": zahl(r, "nozzle_temperature_range_high"),
+        "anlauf": zahl(r, "filament_prime_volume"), "spuelTempo": zahl(r, "filament_flush_volumetric_speed") or None,
+        "spuelGrad": zahl(r, "filament_flush_temp") or None,
+        "weitZurueck": zahl(r, "filament_retraction_distances_when_cut") if zahl(r, "filament_long_retractions_when_cut") else None,
+        "seitenluefterAus": zahl(r, "close_additional_fan_first_x_layers"),
+        "seitenluefterVoll": zahl(r, "additional_fan_full_speed_layer"), "seitenluefterErste": zahl(r, "first_x_layer_fan_speed"),
+        "stuetze": bool(zahl(r, "filament_is_support", 0)),
         "dichte": zahl(r, "filament_density"), "preis": zahl(r, "filament_cost"),
         "cool": zahl(r, "cool_plate_temp"), "coolErste": zahl(r, "cool_plate_temp_initial_layer"),
         "eng": zahl(r, "eng_plate_temp"), "engErste": zahl(r, "eng_plate_temp_initial_layer"),

@@ -11,7 +11,7 @@ mod write;
 
 pub use check::{Limits, Problem, check};
 pub use progress::rewrite_progress;
-pub use read::{Kind, Layer, Move, Program, read};
+pub use read::{Change, Kind, Layer, Move, Program, read};
 pub use template::{Value, Values, fill_in};
 pub use time::{Machine, seconds, time};
 pub use write::{Act, Writer};

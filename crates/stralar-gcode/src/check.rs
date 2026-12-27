@@ -28,6 +28,8 @@ const SAFE: f32 = 2.0;
 /// Größter Querschnitt einer Bahn in mm². Mehr heißt: Die Zählweise für
 /// Filament ist verstellt (M82/M83), und die Düse zieht Klumpen.
 const THICKEST: f32 = 3.0;
+/// So hoch fährt ein Materialwechsel mindestens über das Gedruckte.
+const CLEAR: f32 = 1.0;
 /// Fläche von 1,75-mm-Filament.
 const FILAMENT_AREA: f32 = 2.405;
 
@@ -140,6 +142,7 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
             }
         }
     }
+    changes(program, &mut add);
     // Nach dem Druck: nicht ins Teil und nicht über den Endanschlag
     let top = program.layers.iter().map(|l| l.z).fold(0.0, f32::max);
     for m in &program.moves[program.body.end..] {
@@ -157,6 +160,40 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         }
     }
     out
+}
+
+/// Jeder Wechsel im Druck braucht den Ablauf des Druckers und genug Höhe über dem Teil.
+fn changes(program: &Program, add: &mut impl FnMut(String, Option<u32>)) {
+    let body = &program.moves[program.body.clone()];
+    let (Some(first), Some(last)) = (body.first(), body.last()) else {
+        return;
+    };
+    let mut top = 0.0f32;
+    let mut moves = body.iter().peekable();
+    for c in &program.changes {
+        if c.line < first.line || c.line > last.line {
+            continue;
+        }
+        let Some((from, to)) = c.frame else {
+            add(
+                "Der Materialwechsel hat keinen Ablauf für diesen Drucker".into(),
+                Some(c.line),
+            );
+            continue;
+        };
+        while let Some(m) = moves.next_if(|m| m.line <= to) {
+            if m.line < from {
+                if m.prints() {
+                    top = top.max(m.to[2]);
+                }
+            } else if m.length_xy() > 1.0 && m.to[2] < top + CLEAR {
+                add(
+                    "Der Materialwechsel fährt zu dicht über das Teil".into(),
+                    Some(m.line),
+                );
+            }
+        }
+    }
 }
 
 fn over_bed(p: [f32; 3], bx: f32, by: f32) -> bool {
@@ -270,5 +307,16 @@ mod tests {
     fn heat_is_checked_both_ways() {
         assert!(found(&program("M109 S500", "", ""))[0].contains("zu heiß"));
         assert!(found(&program("M104 S0", "", ""))[0].contains("nur auf 0"));
+    }
+
+    #[test]
+    fn a_bare_change_of_material_is_refused() {
+        assert!(found(&program("", "T1", ""))[0].contains("keinen Ablauf"));
+        let whole = "M620 S1A\nG1 Z5\nG1 X60 Y60\nT1\nM621 S1A\nG1 X120 Y100\nG1 Z0.2";
+        assert_eq!(found(&program("", whole, "")), Vec::<String>::new());
+        let low = whole.replace("G1 Z5\n", "");
+        assert!(found(&program("", &low, ""))[0].contains("zu dicht"));
+        let other = whole.replace("M621 S1A", "M621 S2A");
+        assert!(found(&program("", &other, ""))[0].contains("keinen Ablauf"));
     }
 }

@@ -11,6 +11,8 @@ pub struct Machine {
     pub accel: [f64; 3],
     /// Tempo, um das sich eine Achse ohne Bremsen ändern darf.
     pub jerk: [f64; 3],
+    /// So lange dauert es, ein Material heraus- und das nächste hineinzufahren, in Sekunden.
+    pub change: f64,
 }
 
 /// Achse zu Grenze: X und Y teilen sich eine.
@@ -136,6 +138,12 @@ pub fn time(program: &mut Program, machine: &Machine) -> f64 {
     for (i, s) in places.into_iter().zip(durations(&blocks)) {
         moves[i].seconds = s as f32;
     }
+    // Den Wechsel selbst macht der Drucker, in der Datei steht dazu keine Bewegung
+    for i in 1..moves.len() {
+        if moves[i].tool != moves[i - 1].tool {
+            moves[i].seconds += machine.change as f32;
+        }
+    }
     moves.iter().map(|m| f64::from(m.seconds)).sum()
 }
 
@@ -160,6 +168,7 @@ mod tests {
         speed: [500.0, 20.0, 30.0],
         accel: [20000.0, 500.0, 5000.0],
         jerk: [9.0, 3.0, 2.5],
+        change: 57.0,
     };
 
     fn seconds(body: &str) -> f64 {
@@ -197,6 +206,12 @@ mod tests {
     fn waiting_counts() {
         let s = seconds("G1 X10 E1 F600\nG4 P1500\nG1 X20 E2");
         assert!(s > 3.5 && s < 3.6, "{s}");
+    }
+
+    #[test]
+    fn a_change_of_material_takes_its_time() {
+        let s = seconds("G1 X10 E1 F600\nM620 S1A\nT1\nM621 S1A\nM400 S3\nG1 X20 E2");
+        assert!(s > 62.0 && s < 62.1, "{s}");
     }
 
     #[test]

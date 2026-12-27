@@ -56,8 +56,7 @@ pub fn fill_in(text: &str, values: &Values) -> Result<String, String> {
         } else {
             ']'
         };
-        let end = rest[at..]
-            .find(close)
+        let end = closing(&rest[at..], close)
             .ok_or_else(|| format!("Klammer nicht geschlossen: {}", short(&rest[at..])))?;
         let inner = rest[at + 1..at + end].trim();
         rest = &rest[at + end + 1..];
@@ -92,6 +91,20 @@ pub fn fill_in(text: &str, values: &Values) -> Result<String, String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// Die Klammer, die zur ersten gehört. `[a[b]]` zählt als ein Platzhalter.
+fn closing(text: &str, close: char) -> Option<usize> {
+    let open = text.chars().next()?;
+    let mut depth = 0;
+    text.char_indices().find_map(|(i, c)| {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+        }
+        (depth == 0).then_some(i)
+    })
 }
 
 fn short(text: &str) -> String {
@@ -339,6 +352,12 @@ impl Parser<'_> {
                 let (a, b) = (self.number(&a)?, self.number(&b)?);
                 Ok(if name == "max" { a.max(b) } else { a.min(b) }.into())
             }
+            "ceil" => {
+                self.need("(")?;
+                let v = self.choice()?;
+                self.need(")")?;
+                Ok(self.number(&v)?.ceil().into())
+            }
             _ => self.named(name),
         }
     }
@@ -424,5 +443,20 @@ mod tests {
         ] {
             assert!(fill_in(bad, &values()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn brackets_can_be_nested_and_numbers_rounded_up() {
+        let mut v = Values::new();
+        v.insert("heat", [200.0, 230.0].into());
+        v.insert("next", 1.0.into());
+        assert_eq!(
+            fill_in("M109 S[heat[next]] T1", &v).unwrap(),
+            "M109 S230 T1"
+        );
+        assert_eq!(
+            fill_in("SYNC T{ceil(heat[next] / 100) * 5}", &v).unwrap(),
+            "SYNC T15"
+        );
     }
 }

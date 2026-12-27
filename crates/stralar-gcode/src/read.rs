@@ -127,6 +127,19 @@ pub struct Program {
     pub heats: Vec<(u32, bool, f32)>,
     /// Zeilen mit `G28`.
     pub homes: Vec<u32>,
+    /// Materialwechsel, auch die in den Abläufen am Anfang und Ende.
+    pub changes: Vec<Change>,
+}
+
+/// Ein Materialwechsel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    /// Zeile mit `T`.
+    pub line: u32,
+    pub tool: u8,
+    /// Zeilen, zwischen denen der Drucker den Wechsel ausführt (`M620` und `M621`).
+    /// Ohne diesen Rahmen schneidet und spült er nicht.
+    pub frame: Option<(u32, u32)>,
 }
 
 impl Program {
@@ -164,6 +177,8 @@ pub fn read(text: &str) -> Program {
     };
     let (mut kind, mut tool) = (Kind::Solid, 0u8);
     let mut started = false;
+    // Zeile und Material eines angefangenen Wechsels
+    let mut frame: Option<(u32, u8)> = None;
     for (n, raw) in text.lines().enumerate() {
         let n = n as u32;
         let line = raw.trim_start();
@@ -253,8 +268,9 @@ pub fn read(text: &str) -> Program {
                 }
             }
             // Warten zählt als Fahrt ohne Weg
-            "G4" => {
-                let s = value('S').unwrap_or(0.0) + value('P').unwrap_or(0.0) / 1000.0;
+            "G4" | "M400" | "SYNC" => {
+                let s = value(if command == "SYNC" { 'T' } else { 'S' }).unwrap_or(0.0)
+                    + value('P').unwrap_or(0.0) / 1000.0;
                 p.moves.push(Move {
                     from: h.at,
                     to: h.at,
@@ -301,6 +317,25 @@ pub fn read(text: &str) -> Program {
                     && c.len() <= 3
                 {
                     tool = t;
+                    p.changes.push(Change {
+                        line: n,
+                        tool,
+                        frame: None,
+                    });
+                }
+            }
+            "M620" => frame = switched(code).map(|t| (n, t)),
+            "M621" => {
+                let whole = frame.take().filter(|f| switched(code) == Some(f.1));
+                // Am Anfang ist das Material schon da, dann steht kein `T` dazwischen
+                if let Some((_, to)) = whole {
+                    tool = to;
+                }
+                if let Some(((from, to), c)) = whole.zip(p.changes.last_mut())
+                    && c.line > from
+                    && c.tool == to
+                {
+                    c.frame = Some((from, n));
                 }
             }
             _ => {}
@@ -308,6 +343,12 @@ pub fn read(text: &str) -> Program {
     }
     finish(&mut p, started);
     p
+}
+
+/// Das Material in `M620 S1A`.
+fn switched(code: &str) -> Option<u8> {
+    let word = code.split_whitespace().find_map(|w| w.strip_prefix('S'))?;
+    word.strip_suffix('A')?.parse().ok()
 }
 
 /// Bestimmt das Ende des Drucks und die Höhe der Schichten.

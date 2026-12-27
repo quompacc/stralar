@@ -4,6 +4,7 @@
 //! Bis der eigene Kern in Rust steht, rechnet hier der Kern des alten
 //! Stralar Studio. Er läuft als eigenes Programm.
 
+mod change;
 #[cfg(test)]
 mod compare;
 mod cool;

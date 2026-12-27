@@ -45,12 +45,20 @@ impl Cooling {
         }
     }
 
-    /// Bremst eine zu kurze Schicht und stellt den Lüfter. `from` ist der Ort davor.
+    /// Bremst eine zu kurze Schicht und stellt den Lüfter. `from` ist der Ort davor, `rest`
+    /// die Zeit, die in derselben Schicht sonst noch vergeht.
     ///
     /// Gebremst wird von oben: Das Schnellste zuerst, die ohnehin langsame Außenwand
     /// zuletzt. So bleibt ihre Oberfläche von Schicht zu Schicht gleich.
-    pub fn apply(&self, layer: usize, from: [f64; 3], acts: &mut [Act], machine: &Machine) {
-        let mut time = seconds(from, acts, machine);
+    pub fn apply(
+        &self,
+        layer: usize,
+        rest: f64,
+        from: [f64; 3],
+        acts: &mut [Act],
+        machine: &Machine,
+    ) {
+        let mut time = rest + seconds(from, acts, machine);
         if time < self.shortest {
             let top = acts.iter().filter(|a| prints(a)).map(|a| a.speed);
             let (mut low, mut high) = (self.slowest, top.fold(self.slowest, f64::max));
@@ -64,7 +72,7 @@ impl Cooling {
             // `low` dauert lang genug oder ist das Langsamste, was erlaubt ist
             for _ in 0..TRIES {
                 let middle = (low + high) / 2.0;
-                if seconds(from, &at(middle), machine) < self.shortest {
+                if rest + seconds(from, &at(middle), machine) < self.shortest {
                     high = middle;
                 } else {
                     low = middle;
@@ -72,7 +80,7 @@ impl Cooling {
             }
             let slowed = at(low);
             acts.copy_from_slice(&slowed);
-            time = seconds(from, acts, machine);
+            time = rest + seconds(from, acts, machine);
         }
         let share = self.fan(time);
         let mut now = share;

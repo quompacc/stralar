@@ -1,10 +1,13 @@
+use crate::change::{flush_length, flushes_itself};
 use crate::job::{Job, tool_order};
+use crate::own::slice_own;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
+use stralar_data::Place::Process;
 use stralar_gcode::{Limits, Machine, Problem, Program, check, read, rewrite_progress, time};
 use stralar_mesh::{Triangle, write_stl};
 
@@ -131,6 +134,15 @@ pub fn slice(engine: Option<&Path>, job: &Job, cancel: &Cancel) -> Result<Sliced
     if let Some(reason) = job.obstacle() {
         return Err(Error::Obstacle(reason));
     }
+    // Der alte Kern schreibt für einen Wechsel nur `T1`, ohne Schneiden und Spülen
+    if tool_order(job.model_slot, &job.settings, job.slots.len()).len() > 1 {
+        return match missing(job) {
+            Some(what) => Err(Error::Obstacle(format!(
+                "Mit mehreren Materialien geht „{what}“ noch nicht"
+            ))),
+            None => slice_own(job, cancel),
+        };
+    }
     let engine = engine.ok_or(Error::NoEngine)?;
     let dir = Workdir::new()?;
     let triangles: Vec<Triangle> = job.parts.iter().flat_map(|p| p.placed()).collect();
@@ -171,11 +183,42 @@ pub fn slice(engine: Option<&Path>, job: &Job, cancel: &Cancel) -> Result<Sliced
         return Err(Error::Engine(last.chars().take(200).collect()));
     }
     let raw = std::fs::read_to_string(dir.0.join("druck.gcode"))?;
-    Ok(finish(job, &raw))
+    let order = tool_order(job.model_slot, &job.settings, job.slots.len());
+    Ok(finish(job, &raw, &order))
 }
 
-/// Rechnet die Zeit aus, trägt den Fortschritt ein und prüft das Ergebnis.
-pub(crate) fn finish(job: &Job, raw: &str) -> Sliced {
+/// Eine eingeschaltete Einstellung, die der neue Kern noch nicht beherrscht.
+fn missing(job: &Job) -> Option<&'static str> {
+    let s = &job.settings;
+    let text = |key: &str| s.get(Process, key).as_str().unwrap_or("");
+    let pattern = text("sparseInfillPattern");
+    [
+        (
+            s.is_on(Process, "adaptiveLayerHeight"),
+            "Adaptive Schichthöhe",
+        ),
+        (text("ironingType") != "no_ironing", "Glätten"),
+        (text("fuzzySkin") != "none", "Raue Oberfläche"),
+        (
+            s.is_on(Process, "enableCircleCompensation"),
+            "Runde Löcher ausgleichen",
+        ),
+        (s.is_on(Process, "onlyOneWallTop"), "Oben nur eine Wand"),
+        (
+            s.is_on(Process, "infillCombination"),
+            "Schichten zusammenfassen",
+        ),
+        (pattern == "locked-zag", "Locked-zag"),
+        (pattern == "crosshatch", "Crosshatch"),
+        (s.is_on(Process, "spiralMode"), "Vase"),
+    ]
+    .into_iter()
+    .find_map(|(on, name)| on.then_some(name))
+}
+
+/// Rechnet die Zeit aus, trägt den Fortschritt ein und prüft das Ergebnis. `tools` sagt,
+/// welcher Platz zu welchem Werkzeug in der Datei gehört.
+pub(crate) fn finish(job: &Job, raw: &str, tools: &[usize]) -> Sliced {
     let machine = machine(job);
     let mut program = read(raw);
     let seconds = time(&mut program, &machine);
@@ -184,7 +227,7 @@ pub(crate) fn finish(job: &Job, raw: &str) -> Sliced {
     let mut program = read(&gcode);
     time(&mut program, &machine);
     let problems = check(&gcode, &program, &limits(job));
-    let usage = usage(job, &program);
+    let usage = usage(job, &program, tools);
     Sliced {
         gcode,
         program,
@@ -200,6 +243,7 @@ pub(crate) fn machine(job: &Job) -> Machine {
         speed: [m.speed_xy, m.speed_z, m.speed_e],
         accel: [m.accel_xy, m.accel_z, m.accel_e],
         jerk: [m.jerk_xy, m.jerk_z, m.jerk_e],
+        change: job.printer.exchange.seconds,
     }
 }
 
@@ -213,17 +257,26 @@ fn limits(job: &Job) -> Limits {
     }
 }
 
-fn usage(job: &Job, program: &Program) -> Vec<Usage> {
-    let order = tool_order(job.model_slot, &job.settings, job.slots.len());
-    let mut used = vec![0.0f64; order.len()];
+fn usage(job: &Job, program: &Program, tools: &[usize]) -> Vec<Usage> {
+    let mut used = vec![0.0f64; tools.len()];
     for m in &program.moves[program.body.clone()] {
         if let Some(u) = used.get_mut(usize::from(m.tool)) {
             *u += f64::from(m.extruded);
         }
     }
-    order
+    if flushes_itself(job.printer) {
+        let body = &program.moves[program.body.clone()];
+        for w in body.windows(2).filter(|w| w[0].tool != w[1].tool) {
+            let [from, to] = [0, 1].map(|i| usize::from(w[i].tool));
+            if let (Some(a), Some(b)) = (tools.get(from), tools.get(to)) {
+                used[to] += flush_length(job, *a, *b);
+            }
+        }
+    }
+    tools
         .iter()
         .zip(used)
+        .filter(|(_, mm)| *mm > 0.0)
         .map(|(slot, mm)| {
             let v = job.slots[*slot].filament().for_printer(&job.printer.id);
             let area = v.map_or(2.405, |v| {

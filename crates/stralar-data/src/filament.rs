@@ -93,6 +93,28 @@ pub struct Variant {
     /// Höchste erlaubte Düsentemperatur.
     #[serde(rename = "heissest")]
     pub hottest: Option<f64>,
+    /// So viel läuft nach einem Wechsel in den Reinigungsturm, in mm³.
+    #[serde(rename = "anlauf")]
+    pub prime: Option<f64>,
+    /// Beim Spülen, wenn es anders als sonst sein soll: mm³/s und Grad.
+    #[serde(rename = "spuelTempo")]
+    pub flush_speed: Option<f64>,
+    #[serde(rename = "spuelGrad")]
+    pub flush_temperature: Option<f64>,
+    /// So weit darf es vor dem Schneiden zurück, das spart Abfall.
+    #[serde(rename = "weitZurueck")]
+    pub long_retraction: Option<f64>,
+    // Lüfter an der Seite: Schichten bis zum Einschalten und bis zur vollen Stufe,
+    // davor diese Stufe in Prozent
+    #[serde(rename = "seitenluefterAus")]
+    pub side_fan_off: Option<f64>,
+    #[serde(rename = "seitenluefterVoll")]
+    pub side_fan_full: Option<f64>,
+    #[serde(rename = "seitenluefterErste")]
+    pub side_fan_first: Option<f64>,
+    /// Eigens für Stützen gemacht, löst sich leicht.
+    #[serde(rename = "stuetze")]
+    pub for_support: bool,
     #[serde(rename = "dichte")]
     pub density: Option<f64>,
     #[serde(rename = "preis")]

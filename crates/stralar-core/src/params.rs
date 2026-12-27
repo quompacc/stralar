@@ -2,6 +2,8 @@ use crate::adhesion::Adhesion;
 use crate::order::Kind;
 use crate::seam::Seam;
 use crate::support::Support;
+use crate::tools::Tools;
+use crate::tower::Tower;
 use crate::walls::Shell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,9 @@ pub struct Params {
     pub support: Option<Support>,
     pub adhesion: Adhesion,
     pub seam: Seam,
+    pub tools: Tools,
+    /// Reinigungsturm, wenn das Material wechselt.
+    pub tower: Option<Tower>,
     /// Füllung vor den Wänden.
     pub infill_first: bool,
     /// Leerfahrten bleiben im Teil, wenn das geht.
@@ -134,6 +139,8 @@ impl Default for Params {
             support: None,
             adhesion: Adhesion::default(),
             seam: Seam::default(),
+            tools: Tools::default(),
+            tower: None,
             infill_first: false,
             avoid_walls: false,
             longest_detour: 0.0,
@@ -166,7 +173,7 @@ impl Params {
             Kind::Top => self.top_width,
             Kind::Support | Kind::Interface => self.support_width,
             Kind::InnerBridge => self.inner_bridge,
-            Kind::Bridge | Kind::Gap | Kind::Skirt | Kind::Brim => self.line_width,
+            Kind::Bridge | Kind::Gap | Kind::Skirt | Kind::Brim | Kind::Tower => self.line_width,
         }
     }
 

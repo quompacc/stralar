@@ -39,6 +39,14 @@ impl Writer {
         }
     }
 
+    /// Nach einem fremden Ablauf ist unbekannt, wo die Düse steht und was eingestellt ist.
+    pub fn forget(&mut self) {
+        *self = Self {
+            text: std::mem::take(&mut self.text),
+            ..Self::default()
+        };
+    }
+
     pub fn act(&mut self, a: &Act) {
         let fan = (a.fan.clamp(0.0, 1.0) * 255.0).round() as u8;
         if self.fan != Some(fan) {

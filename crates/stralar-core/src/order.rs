@@ -10,6 +10,8 @@ use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
 use crate::seam::{Scarf, nearest, seams, turn};
 use crate::thin::far;
+use crate::tools::Tools;
+use crate::tower::{changes, tower};
 use crate::travel::Ways;
 use crate::walls::Wall;
 
@@ -29,6 +31,7 @@ pub enum Kind {
     Top,
     Support,
     Interface,
+    Tower,
 }
 
 /// Ein Punkt einer Bahn.
@@ -72,7 +75,18 @@ pub struct Step {
     /// Die Fahrt führt über Luft, eine Wand oder eine sichtbare Fläche. Dort muss das
     /// Filament zurück.
     pub open: bool,
+    /// Material der Bahn. Ist es ein anderes als davor, gilt [`Self::way`] nicht: Die Düse
+    /// kommt dann vom Wechsel.
+    pub tool: usize,
     pub path: Path,
+}
+
+/// Warum es keine Wege gibt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    Cancelled,
+    /// Der Reinigungsturm passt nicht mehr auf das Bett.
+    NoRoom,
 }
 
 /// So viel vor dem Schluss hört eine geschlossene Wand auf, in Bahnbreiten. Sonst
@@ -102,35 +116,58 @@ struct Place<'a> {
     groups: Vec<Group<'a>>,
 }
 
-/// Die Wege aller Schichten. `None`, wenn `stop` abbricht.
+/// Die Wege aller Schichten.
 pub fn order(
     plans: &[LayerPlan],
     p: &Params,
     stop: &(dyn Fn() -> bool + Sync),
-) -> Option<Vec<Vec<Step>>> {
-    let seams = seams(plans, &p.seam, stop)?;
+) -> Result<Vec<Vec<Step>>, Halt> {
+    let turns = p.tools.turns(plans);
+    let tower = match &p.tower {
+        Some(t) => tower(plans, &turns, p.tools.model, t).ok_or(Halt::NoRoom)?,
+        None => Vec::new(),
+    };
+    let changes = changes(&turns);
+    let seams = seams(plans, &p.seam, stop).ok_or(Halt::Cancelled)?;
     let places = crate::parallel(plans.len(), stop, |i| {
         let l = &plans[i];
-        (
-            places(&l.support.area, supports(l)),
-            places(&l.outline, parts(l, &seams[i], p)),
-        )
-    })?;
+        let work = |tool: &usize| {
+            let supports = places(&l.support.area, supports(l, *tool, &p.tools));
+            let own = (*tool == p.tools.model).then(|| parts(l, &seams[i], p));
+            let parts = own.map_or(Vec::new(), |g| places(&l.outline, g));
+            (*tool, [supports, parts])
+        };
+        turns[i].iter().map(work).collect::<Vec<_>>()
+    })
+    .ok_or(Halt::Cancelled)?;
     // Jede Schicht fängt da an, wo die vorige aufhört, das geht nur nacheinander
     let mut at = [0.0; 2];
     let mut paths = Vec::with_capacity(plans.len());
-    for (i, (below, parts)) in places.into_iter().enumerate() {
+    for (i, work) in places.into_iter().enumerate() {
         if stop() {
-            return None;
+            return Err(Halt::Cancelled);
         }
         let start = at;
         let mut hand = Hand {
             at: &mut at,
             layer: i,
             p,
+            tool: 0,
             out: Vec::new(),
         };
-        hand.layer(&plans[i], [below, parts]);
+        let slice = tower.get(i).cloned().unwrap_or_default();
+        let mut patches = slice.patches.into_iter();
+        let mut new = changes[i].iter().peekable();
+        for (tool, places) in work {
+            hand.tool = tool;
+            if new.next_if_eq(&&tool).is_some() {
+                hand.ready(patches.next());
+            }
+            if tool == slice.by {
+                hand.ready(slice.frame.iter().cloned());
+            }
+            hand.layer(&plans[i], places);
+        }
         paths.push((start, hand.out));
     }
     crate::parallel(plans.len(), stop, |i| {
@@ -138,12 +175,22 @@ pub fn order(
         let detour = p.avoid_walls.then_some(p.longest_detour);
         let ways = Ways::new(&plans[i], p.line_width, detour);
         // Auf dem Bett und auf einem Floß hängt nichts über
-        let below = i.checked_sub(1).map(|i| &plans[i].outline);
-        let below = below.filter(|b| !b.is_empty());
+        let below = i.checked_sub(1).map(|i| &plans[i]);
+        let below = below.filter(|b| !b.outline.is_empty());
+        // Eine anliegende Trennschicht trägt mit
+        let tight = p.support.as_ref().is_some_and(|s| s.gap <= 0.0);
+        let ground = below.map(|b| {
+            if tight && !b.support.dense.is_empty() {
+                b.outline.plus(&b.support.dense)
+            } else {
+                b.outline.clone()
+            }
+        });
+        let below = ground.as_ref();
         let below = below.map(|b| Below::new(b, p.outer_wall_width));
         let mut at = *start;
         let mut out = Vec::with_capacity(paths.len());
-        for path in paths {
+        for (tool, path) in paths {
             let to = path.beads[0].at;
             let (way, open) = ways.go(at, to);
             at = path.beads[path.beads.len() - 1].at;
@@ -151,10 +198,16 @@ pub fn order(
             if let (Some(below), Kind::OuterWall | Kind::InnerWall) = (&below, path.kind) {
                 below.mark(&mut path.beads);
             }
-            out.push(Step { way, open, path });
+            out.push(Step {
+                way,
+                open,
+                tool: *tool,
+                path,
+            });
         }
         out
     })
+    .ok_or(Halt::Cancelled)
 }
 
 /// Jede Linie für sich, die Reihenfolge ist frei.
@@ -195,14 +248,21 @@ fn parts<'a>(l: &'a LayerPlan, seams: &[Option<Spot>], p: &Params) -> Vec<Group<
     }
 }
 
-fn supports(l: &LayerPlan) -> Vec<Group<'_>> {
+/// Was ein Material an den Stützen druckt.
+fn supports<'a>(l: &'a LayerPlan, tool: usize, t: &Tools) -> Vec<Group<'a>> {
     let s = &l.support;
     [
-        (Kind::Support, &s.walls, &s.lines),
-        (Kind::Interface, &s.dense_walls, &s.dense_lines),
+        (Kind::Support, t.support, &s.walls, &s.lines),
+        (
+            Kind::Interface,
+            t.interface_in(l),
+            &s.dense_walls,
+            &s.dense_lines,
+        ),
     ]
     .into_iter()
-    .map(|(kind, walls, lines)| Group {
+    .filter(|g| g.1 == tool)
+    .map(|(kind, _, walls, lines)| Group {
         kind,
         walls: walls.iter().map(|w| (w, None)).collect(),
         sheets: loose(kind, lines).collect(),
@@ -300,14 +360,17 @@ struct Hand<'a> {
     at: &'a mut Spot,
     layer: usize,
     p: &'a Params,
-    out: Vec<Path>,
+    tool: usize,
+    out: Vec<(usize, Path)>,
 }
 
 impl Hand<'_> {
     fn layer(&mut self, l: &LayerPlan, places: [Vec<Place>; 2]) {
-        for (walls, kind) in [(&l.skirt, Kind::Skirt), (&l.brim, Kind::Brim)] {
-            for w in walls {
-                self.wall(w, *self.at, kind);
+        if self.tool == self.p.tools.model {
+            for (walls, kind) in [(&l.skirt, Kind::Skirt), (&l.brim, Kind::Brim)] {
+                for w in walls {
+                    self.wall(w, *self.at, kind);
+                }
             }
         }
         for places in places {
@@ -427,7 +490,14 @@ impl Hand<'_> {
     fn lay(&mut self, kind: Kind, beads: Vec<Bead>) {
         if let [_, .., last] = beads[..] {
             *self.at = last.at;
-            self.out.push(Path { kind, beads });
+            self.out.push((self.tool, Path { kind, beads }));
+        }
+    }
+
+    /// Bahnen, die schon fertig sind.
+    fn ready(&mut self, paths: impl IntoIterator<Item = Path>) {
+        for p in paths {
+            self.lay(p.kind, p.beads);
         }
     }
 }

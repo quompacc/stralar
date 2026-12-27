@@ -4,8 +4,12 @@ mod common;
 
 use common::{boxed, job, printer};
 use serde_json::json;
-use stralar_data::{FilamentLibrary, Place::Process, printers};
-use stralar_engine::{Cancel, slice_own};
+use stralar_data::{
+    FilamentLibrary,
+    Place::{Process, Support},
+    Printer, printers,
+};
+use stralar_engine::{Cancel, Error, Job, slice_own};
 use stralar_gcode::Kind;
 use stralar_mesh::Part;
 
@@ -115,4 +119,71 @@ fn walls_in_the_air_are_slow() {
     };
     assert!(speed(60) <= 50.0, "{}", speed(60));
     assert!(speed(63) > 100.0, "{}", speed(63));
+}
+
+/// Tisch mit Stützen aus Material 1, die Trennschicht aus Material 2.
+fn two_materials(printer: &'static Printer) -> Job {
+    let mut job = job(printer);
+    job.settings.set(Support, "enabled", json!(true));
+    job.settings
+        .set(Process, "supportInterfaceFilament", json!(2));
+    job
+}
+
+#[test]
+fn a_second_material_is_changed_flushed_and_primed() {
+    let job = two_materials(printer("bbl-x1-carbon-0.4"));
+    let s = slice_own(&job, &Cancel::default()).unwrap();
+    assert_eq!(s.problems, []);
+    let p = &s.program;
+    let body = &p.moves[p.body.clone()];
+    let tools: Vec<u8> = body
+        .windows(2)
+        .filter(|w| w[0].tool != w[1].tool)
+        .map(|w| w[1].tool)
+        .collect();
+    assert_eq!(tools.first(), Some(&1));
+    assert_eq!(tools, [1, 0]);
+    for m in body.iter().filter(|m| m.prints()) {
+        match m.kind {
+            Kind::Interface | Kind::Tower => {}
+            _ => assert_eq!(m.tool, 0),
+        }
+    }
+    // Nach jedem Wechsel zuerst in den Turm, und zwar mit der richtigen Temperatur
+    for (part, tool) in s.gcode.split("\nM621 S").skip(2).zip(&tools) {
+        assert!(part.starts_with(&format!("{tool}A")));
+        let print = part.lines().find(|l| l.starts_with(";TYPE:"));
+        assert_eq!(print, Some(";TYPE:PRIME_TOWER"));
+        let f = job.slots[usize::from(*tool)].filament();
+        let f = f.for_printer(&job.printer.id).unwrap();
+        let heat = format!("M109 S{}", f.nozzle_temperature);
+        assert!(part.lines().any(|l| l == heat), "{heat}");
+    }
+    assert_eq!(s.usage.len(), 2);
+    assert!(s.usage.iter().all(|u| u.millimetres > 100.0));
+}
+
+#[test]
+fn every_printer_with_one_nozzle_changes_material() {
+    let mut bad = Vec::new();
+    for p in printers() {
+        match slice_own(&two_materials(p), &Cancel::default()) {
+            Ok(s) if s.problems.is_empty() && p.nozzles == 1 && s.usage.len() == 2 => {}
+            Err(Error::Obstacle(e)) if p.nozzles > 1 && e.contains("noch nicht") => {}
+            Ok(s) => bad.push(format!("{}: {:?}", p.id, s.problems)),
+            Err(e) => bad.push(format!("{}: {e}", p.id)),
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_slot_of_the_part_is_the_slot_in_the_file() {
+    let mut job = job(printer("bbl-x1-carbon-0.4"));
+    job.model_slot = 1;
+    let s = slice_own(&job, &Cancel::default()).unwrap();
+    assert!(s.gcode.contains("M620 S1A") && !s.gcode.contains("M620 S0A"));
+    assert_eq!(s.usage.len(), 1);
+    assert_eq!(s.usage[0].slot, 1);
 }

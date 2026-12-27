@@ -1,5 +1,9 @@
 use crate::job::Job;
-use stralar_core::{Adhesion, Brim, Params, Pattern, Scarf, Seam, SeamAt, Support, SupportKind};
+use crate::job::tool_order;
+use crate::values::variant;
+use stralar_core::{
+    Adhesion, Brim, Params, Pattern, Scarf, Seam, SeamAt, Support, SupportKind, Tools, Tower,
+};
 use stralar_data::Place::{self, Process};
 
 /// Luft zwischen zwei gespannten Bahnen. Sie sind rund und sollen einander nicht verdrängen.
@@ -7,6 +11,13 @@ const THREAD_GAP: f64 = 0.05;
 
 /// Bis zu so vielen Bahnen nebeneinander lohnt sich das Füllen längs.
 const NARROW: f64 = 8.0;
+
+/// Reinigungsturm: Material je Wechsel in mm³ ohne eigene Angabe, schmalste Seite und Rand
+/// in mm, Breite der Bahnen in Düsenbreiten.
+const TOWER_PRIME: f64 = 45.0;
+const TOWER_LEAST: f64 = 15.0;
+const TOWER_BRIM: f64 = 3.0;
+const TOWER_LINE: f64 = 1.25;
 
 /// Rechnet Bahnbreiten in Bahnabstände um.
 ///
@@ -34,6 +45,9 @@ pub(crate) fn packed(mut p: Params, nozzle: f64) -> Params {
     p.inner_bridge = nozzle + THREAD_GAP;
     p.narrow = NARROW * p.solid_width;
     p.under_ceiling = 0.0;
+    if let Some(t) = &mut p.tower {
+        t.line -= less;
+    }
     p.outline -= less / 2.0;
     p.holes += less / 2.0;
     p
@@ -133,6 +147,8 @@ impl Job {
             support: self.support(),
             adhesion: self.adhesion(),
             seam: self.seam(),
+            tools: self.tools(),
+            tower: self.tower(),
             infill_first: text("wallInfillOrder").starts_with("infill"),
             avoid_walls: s.is_on(Process, "reduceCrossingWall"),
             longest_detour: number("maxTravelDetourDistance"),
@@ -169,6 +185,46 @@ impl Job {
         }
     }
 
+    fn tools(&self) -> Tools {
+        let slot = |key: &str| {
+            let n = self.settings.number(Process, key) as usize;
+            n.checked_sub(1).filter(|n| *n < self.slots.len())
+        };
+        let support = slot("supportFilament").unwrap_or(self.model_slot);
+        Tools {
+            model: self.model_slot,
+            support,
+            interface: slot("supportInterfaceFilament").unwrap_or(support),
+            contact_only: self.settings.is_on(Process, "supportInterfaceContactOnly"),
+            save_changes: self.settings.get(Process, "toolBatching").as_str() != Some("disabled"),
+        }
+    }
+
+    fn tower(&self) -> Option<Tower> {
+        let s = &self.settings;
+        let more = tool_order(self.model_slot, s, self.slots.len()).len() > 1;
+        if !more || !s.is_on(Process, "enablePrimeTower") {
+            return None;
+        }
+        let bed = &self.printer.bed_size;
+        let prime = |slot| variant(self, slot).prime.unwrap_or(TOWER_PRIME);
+        let corner = self.printer.bed_exclude_area.iter();
+        Some(Tower {
+            width: s.number(Process, "primeTowerWidth").max(TOWER_LEAST),
+            // Unter 0 heißt: selbst wählen
+            brim: match s.number(Process, "primeTowerBrimWidth") {
+                w if w < 0.0 => TOWER_BRIM,
+                w => w,
+            },
+            line: f64::from(self.printer.nozzle_diameter) * TOWER_LINE,
+            prime: (0..self.slots.len()).map(prime).collect(),
+            ribs: s.is_on(Process, "primeTowerEnableFramework"),
+            iron: s.is_on(Process, "primeTowerFlatIroning"),
+            bed: [bed.x, bed.y].map(f64::from),
+            excluded: corner.map(|p| p.map(f64::from)).collect(),
+        })
+    }
+
     fn seam(&self) -> Seam {
         let s = &self.settings;
         let number = |key: &str| s.number(Process, key);
@@ -191,6 +247,23 @@ impl Job {
         }
     }
 
+    /// Die Trennschicht ist aus einem Material, das am Teil nicht haftet.
+    fn parts_easily(&self) -> bool {
+        let t = self.tools();
+        // Zusätze wie in „PLA-CF" zählen nicht
+        let family = |slot: usize| {
+            let name = self.slots[slot].filament().material.as_str();
+            name.split(['-', ' ']).next().unwrap_or(name)
+        };
+        let petg = |name: &str| ["PETG", "PCTG"].contains(&name);
+        let (a, b) = (family(t.model), family(t.interface));
+        t.interface != t.model
+            && (variant(self, t.interface).for_support
+                || a == "PLA" && petg(b)
+                || b == "PLA" && petg(a)
+                || ["PVA", "BVOH"].contains(&b))
+    }
+
     fn support(&self) -> Option<Support> {
         let s = &self.settings;
         let number = |key: &str| s.number(Place::Support, key);
@@ -211,6 +284,12 @@ impl Job {
             branch_angle: number("treeSupportBranchAngle"),
             branch: number("treeSupportBranchDiameter"),
             walls: number("treeSupportWallCount") as usize,
+            // Fremdes Material löst sich auch ohne Luft, und die Unterseite wird glatt
+            gap: if self.parts_easily() {
+                0.0
+            } else {
+                Support::default().gap
+            },
             ..Support::default()
         })
     }

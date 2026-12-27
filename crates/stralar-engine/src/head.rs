@@ -1,7 +1,9 @@
 //! Der Druckkopf: macht aus den Wegen des Kerns Bewegungen mit Tempo und Filament.
 
 use crate::Job;
+use crate::change::LIFT;
 use crate::pace::{Pace, Where};
+use crate::values::variant;
 use stralar_core::{Bead, Kind, Path, Spot, Step};
 use stralar_data::{Place::Process, Variant};
 use stralar_gcode::{self as gcode, Act};
@@ -14,30 +16,50 @@ const WIPING: f64 = 0.8;
 /// Kürzere Stücke einer Bahn bremsen nur. Sie gehen im nächsten auf.
 const TINY: f64 = 0.01;
 
-/// Eine fertige Schicht, noch ohne Kühlung.
-pub struct Layer {
-    /// Ort der Düse vor der Schicht.
+/// Der langsame Anfang nach einem Wechsel: So weit und mit diesem Anteil des Tempos.
+const START: (f64, f64) = (70.0, 0.4);
+
+/// Was ein Material in einer Schicht druckt, noch ohne Kühlung.
+pub struct Section {
+    /// Platz des Materials.
+    pub tool: usize,
+    /// Davor wird gewechselt.
+    pub change: bool,
+    /// Ort der Düse vor der ersten Bewegung.
     pub from: [f64; 3],
     pub acts: Vec<Act>,
 }
 
-pub struct Head {
+/// Was vom Material abhängt.
+struct Material {
     pace: Pace,
     retraction: f64,
     retraction_speed: f64,
-    min_travel: f64,
     wipe: f64,
     hop: f64,
     hop_below: f64,
-    /// Auch innerhalb der Füllung zurückziehen.
-    always: bool,
     /// Millimeter Filament je mm³ Bahn.
     feed: f64,
+    /// Lüfter an Überhängen, und ab welcher Stufe.
+    over_fan: (f64, u8),
+}
+
+pub struct Head<'a> {
+    job: &'a Job,
+    /// Je Platz, wenn er gebraucht wird.
+    materials: Vec<Option<Material>>,
+    tool: usize,
+    now: Material,
+    min_travel: f64,
+    /// Auch innerhalb der Füllung zurückziehen.
+    always: bool,
     bridge: f64,
     /// Querschnitt einer dicken Bahn über Füllung: so rund, wie sie aus der Düse kommt.
     thread: f64,
-    /// Lüfter an Überhängen, und ab welcher Stufe.
-    over_fan: (f64, u8),
+    /// Höhe über der Schicht auf dem Weg zum und am Turm.
+    tower_hop: Option<f64>,
+    /// So weit druckt frisches Material noch langsam.
+    fresh: f64,
     at: [f64; 3],
     /// Weg, auf dem die Düse abstreifen kann.
     trail: Vec<Spot>,
@@ -63,13 +85,13 @@ fn label(kind: Kind) -> gcode::Kind {
         Kind::Bridge | Kind::InnerBridge => gcode::Kind::Bridge,
         Kind::Support => gcode::Kind::Support,
         Kind::Interface => gcode::Kind::Interface,
+        Kind::Tower => gcode::Kind::Tower,
     }
 }
 
-impl Head {
-    pub fn new(job: &Job, f: &Variant) -> Self {
+impl Material {
+    fn new(job: &Job, f: &Variant) -> Self {
         let m = &job.printer.motion;
-        let s = &job.settings;
         let area = f.filament_diameter.powi(2) * std::f64::consts::FRAC_PI_4;
         let hop = f.hop.unwrap_or(m.hop);
         // Stufen wie in `Bead::over`
@@ -79,15 +101,30 @@ impl Head {
             pace: Pace::new(job, f),
             retraction: f.retraction.unwrap_or(m.retraction),
             retraction_speed: f.retraction_speed.unwrap_or(m.retraction_speed),
-            min_travel: m.min_travel,
             wipe: f.wipe.unwrap_or(m.wipe),
             hop,
             hop_below: m.hop_below.min(f64::from(job.printer.bed_size.z) - hop),
-            always: !s.is_on(Process, "reduceInfillRetraction"),
             feed: f.flow_ratio / area,
+            over_fan: (f.overhang_fan_speed.unwrap_or(0.0), from.max(1) as u8),
+        }
+    }
+}
+
+impl<'a> Head<'a> {
+    pub fn new(job: &'a Job, tool: usize) -> Self {
+        let s = &job.settings;
+        let lift = s.number(Process, "primeTowerLiftHeight");
+        Self {
+            job,
+            now: Material::new(job, variant(job, tool)),
+            materials: job.slots.iter().map(|_| None).collect(),
+            tool,
+            min_travel: job.printer.motion.min_travel,
+            always: !s.is_on(Process, "reduceInfillRetraction"),
             bridge: s.number(Process, "bridgeFlow"),
             thread: f64::from(job.printer.nozzle_diameter).powi(2) * std::f64::consts::FRAC_PI_4,
-            over_fan: (f.overhang_fan_speed.unwrap_or(0.0), from.max(1) as u8),
+            tower_hop: (lift >= 0.0).then_some(lift),
+            fresh: 0.0,
             at: [0.0; 3],
             trail: Vec::new(),
             acts: Vec::new(),
@@ -96,25 +133,67 @@ impl Head {
 
     /// Länge und Tempo, mit denen das Filament vor der ersten Fahrt zurückgezogen wird.
     pub fn retraction(&self) -> (f64, f64) {
-        (self.retraction, self.retraction_speed)
+        (self.now.retraction, self.now.retraction_speed)
     }
 
+    /// Nimmt das andere Material. Der Ablauf dazu steht in [`crate::change`].
+    fn swap(&mut self, tool: usize) {
+        let next = self.materials[tool].take();
+        let next = next.unwrap_or_else(|| Material::new(self.job, variant(self.job, tool)));
+        let old = std::mem::replace(&mut self.now, next);
+        self.materials[self.tool] = Some(old);
+        self.tool = tool;
+        self.trail.clear();
+        self.fresh = START.0;
+    }
+
+    /// Die Bewegungen einer Schicht, je Material ein Abschnitt.
+    ///
     /// Die erste Schicht beginnt über ihrem ersten Punkt, mit zurückgezogenem Filament.
-    /// Wo der Startablauf aufhört, weiß hier niemand. Die Fahrt dorthin schreibt [`crate::own`].
-    pub fn layer(&mut self, index: usize, z: f64, height: f64, steps: &[Step]) -> Layer {
-        let first = steps.iter().find_map(|s| s.path.beads.first());
-        if let Some(b) = first.filter(|_| index == 0) {
-            self.at = [b.at[0], b.at[1], z + self.hop];
-        }
-        let from = self.at;
+    /// Ebenso geht es nach jedem Wechsel weiter. Wo der fremde Ablauf davor aufhört, weiß
+    /// hier niemand. Die Fahrt dorthin schreibt [`crate::own`].
+    pub fn layer(&mut self, index: usize, z: f64, height: f64, steps: &[Step]) -> Vec<Section> {
+        let first = index == 0;
+        let mut out = vec![Section {
+            tool: self.tool,
+            change: false,
+            from: self.at,
+            acts: Vec::new(),
+        }];
         let covered = steps
             .iter()
             .any(|s| matches!(s.path.kind, Kind::Solid | Kind::Top));
+        let mut before = None;
         for (n, step) in steps.iter().enumerate() {
             let Some(start) = step.path.beads.first() else {
                 continue;
             };
-            let arrived = index == 0 && n == 0;
+            let change = step.tool != self.tool;
+            let arrived = change || first && n == 0;
+            // So weit ist das Filament bei der Ankunft zurückgezogen
+            let mut pulled = self.now.retraction;
+            if arrived {
+                let mut above = z + self.now.hop;
+                if change {
+                    self.pull(first);
+                    self.swap(step.tool);
+                    pulled = self.job.printer.exchange.retraction;
+                    above = z + LIFT;
+                }
+                self.at = [start.at[0], start.at[1], above];
+                let last = out.last_mut().expect("starts with one");
+                last.acts = std::mem::take(&mut self.acts);
+                if change {
+                    out.push(Section {
+                        tool: self.tool,
+                        change,
+                        from: self.at,
+                        acts: Vec::new(),
+                    });
+                } else {
+                    last.from = self.at;
+                }
+            }
             let mut way = vec![[self.at[0], self.at[1]]];
             if !arrived {
                 way.extend(&step.way);
@@ -122,28 +201,24 @@ impl Head {
             let length: f64 = way.windows(2).map(|w| far(w[0], w[1])).sum();
             // Beim Schichtwechsel ist unter der Fahrt nichts, was etwas verdeckt
             let open = step.open || self.always || n == 0;
-            let back = self.retraction > 0.0 && (arrived || open && length >= self.min_travel);
+            let back = pulled > 0.0 && (arrived || open && length >= self.min_travel);
             if back && !arrived {
-                self.pull(index == 0);
+                self.pull(first);
                 way[0] = [self.at[0], self.at[1]];
             }
             let down = z - height * (1.0 - start.rise);
-            let lift = back && z < self.hop_below;
-            self.go(
-                &way,
-                z + if lift { self.hop } else { 0.0 },
-                down,
-                index == 0,
-            );
+            let lift = back && z < self.now.hop_below;
+            let tower = [before, Some(step.path.kind)].contains(&Some(Kind::Tower));
+            let hop = self.tower_hop.filter(|_| tower).unwrap_or(self.now.hop);
+            self.go(&way, z + if lift { hop } else { 0.0 }, down, first);
             if back {
-                self.push(self.at, self.retraction, self.retraction_speed, index == 0);
+                self.push(self.at, pulled, self.now.retraction_speed, first);
             }
-            self.print(&step.path, z, height, index == 0, covered);
+            self.print(&step.path, z, height, first, covered);
+            before = Some(step.path.kind);
         }
-        Layer {
-            from,
-            acts: std::mem::take(&mut self.acts),
-        }
+        out.last_mut().expect("starts with one").acts = std::mem::take(&mut self.acts);
+        out
     }
 
     fn push(&mut self, to: [f64; 3], e: f64, speed: f64, first: bool) {
@@ -151,7 +226,7 @@ impl Head {
             to,
             e,
             speed,
-            accel: self.pace.travel_accel(first),
+            accel: self.now.pace.travel_accel(first),
             kind: gcode::Kind::Travel,
             fan: 0.0,
         });
@@ -161,7 +236,7 @@ impl Head {
     /// Zieht das Filament zurück und streift die Düse dabei auf der letzten Bahn ab.
     fn pull(&mut self, first: bool) {
         let trail = std::mem::take(&mut self.trail);
-        let mut left = self.wipe;
+        let mut left = self.now.wipe;
         let mut parts: Vec<(Spot, f64)> = Vec::new();
         for w in trail.windows(2) {
             let d = far(w[0], w[1]);
@@ -175,15 +250,15 @@ impl Head {
             }
         }
         // Tempo so, dass das Filament mitkommt
-        let per_mm = self.retraction / self.wipe.max(1e-9);
-        let speed = (self.pace.travel * WIPING).min(self.retraction_speed / per_mm);
-        let mut rest = self.retraction;
+        let per_mm = self.now.retraction / self.now.wipe.max(1e-9);
+        let speed = (self.now.pace.travel * WIPING).min(self.now.retraction_speed / per_mm);
+        let mut rest = self.now.retraction;
         for (to, go) in parts {
             rest -= go * per_mm;
             self.push([to[0], to[1], self.at[2]], -go * per_mm, speed, first);
         }
         if rest > 1e-6 {
-            self.push(self.at, -rest, self.retraction_speed, first);
+            self.push(self.at, -rest, self.now.retraction_speed, first);
         }
     }
 
@@ -197,7 +272,7 @@ impl Head {
             self.push(
                 [self.at[0], self.at[1], top],
                 0.0,
-                self.pace.travel_z,
+                self.now.pace.travel_z,
                 first,
             );
         }
@@ -211,17 +286,17 @@ impl Head {
             }
             if climbs && gone < ramp && gone + d > ramp {
                 let p = along(w[0], w[1], (ramp - gone) / d);
-                self.push([p[0], p[1], top], 0.0, self.pace.travel, first);
+                self.push([p[0], p[1], top], 0.0, self.now.pace.travel, first);
             }
             gone += d;
             let z = if climbs { height(gone) } else { top };
-            self.push([w[1][0], w[1][1], z], 0.0, self.pace.travel, first);
+            self.push([w[1][0], w[1][1], z], 0.0, self.now.pace.travel, first);
         }
         if (self.at[2] - down).abs() > 1e-6 {
             self.push(
                 [self.at[0], self.at[1], down],
                 0.0,
-                self.pace.travel_z,
+                self.now.pace.travel_z,
                 first,
             );
         }
@@ -240,7 +315,7 @@ impl Head {
             over: 0,
         };
         let bridge = path.kind == Kind::Bridge;
-        let accel = self.pace.accel(path.kind, first);
+        let accel = self.now.pace.accel(path.kind, first);
         let mut a: &Bead = &b[0];
         for b in &b[1..] {
             let d = far(a.at, b.at);
@@ -255,15 +330,17 @@ impl Head {
                 Kind::Bridge => a.width * height * self.bridge * flow,
                 _ => (a.width + b.width) / 2.0 * height * flow,
             };
-            let hot = bridge || a.over >= self.over_fan.1;
+            let hot = bridge || a.over >= self.now.over_fan.1;
             let to = [b.at[0], b.at[1], z - height * (1.0 - b.rise)];
+            let eager = if self.fresh > 0.0 { START.1 } else { 1.0 };
+            self.fresh -= d;
             self.acts.push(Act {
                 to,
-                e: area * d * self.feed,
-                speed: self.pace.speed(path.kind, &at, area),
+                e: area * d * self.now.feed,
+                speed: self.now.pace.speed(path.kind, &at, area) * eager,
                 accel,
                 kind: label(path.kind),
-                fan: if hot { self.over_fan.0 } else { 0.0 },
+                fan: if hot { self.now.over_fan.0 } else { 0.0 },
             });
             self.at = to;
             a = b;

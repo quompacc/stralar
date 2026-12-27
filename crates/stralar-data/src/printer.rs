@@ -36,6 +36,24 @@ pub struct Motion {
     pub jerk_e: f64,
 }
 
+/// Wie der Drucker das Material wechselt.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Exchange {
+    #[serde(rename = "ablauf")]
+    pub gcode: String,
+    /// Was in der Düse steht und immer hinaus muss, in mm³.
+    #[serde(rename = "duese")]
+    pub nozzle_volume: f64,
+    #[serde(rename = "sekunden")]
+    pub seconds: f64,
+    /// So weit ist das Filament danach zurückgezogen.
+    #[serde(rename = "rueckzug")]
+    pub retraction: f64,
+    /// Das Filament darf vor dem Schneiden weit zurück.
+    #[serde(rename = "weitZurueck")]
+    pub long_retraction: bool,
+}
+
 /// Ein Drucker mit genau einer Düse. Start- und End-Ablauf gehören fest zu
 /// ihm: Ein fremder Ablauf hat schon einmal einen Druckkopf zerstört.
 #[derive(Debug, Clone, Deserialize)]
@@ -63,6 +81,11 @@ pub struct Printer {
     pub filters: bool,
     #[serde(rename = "bewegung")]
     pub motion: Motion,
+    /// Düsen nebeneinander.
+    #[serde(rename = "duesen")]
+    pub nozzles: usize,
+    #[serde(rename = "wechsel")]
+    pub exchange: Exchange,
     pub default_process_id: Option<String>,
     machine_start_gcode: String,
     machine_end_gcode: String,

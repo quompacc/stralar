@@ -23,7 +23,7 @@ fn both_files_pass_and_take_their_time() {
             let Some((_, _, code)) = old_with_code(&job, &triangles) else {
                 return;
             };
-            let old = finish(&job, &code);
+            let old = finish(&job, &code, &[job.model_slot]);
             let new = slice_own(&job, &Cancel::default()).unwrap();
             println!(
                 "{}{}: alt {:.1} min {:.1} g, neu {:.1} min {:.1} g",

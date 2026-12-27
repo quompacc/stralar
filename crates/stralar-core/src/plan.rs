@@ -69,8 +69,14 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
         let layer = i + p.adhesion.raft;
         let first = layer == 0;
         let width = |kind: Kind| p.width(kind, layer);
+        // Liegt eine Trennschicht dicht an, trägt sie wie ein Druckbett
+        let held = touching(p, i, &below);
         let (mut outline, mut walls) = (outlines[i].clone(), rings[i].clone());
         let mut s = kinds[i].clone();
+        if let Some(held) = held {
+            s.bottom = s.bottom.plus(&s.bridge.within(held));
+            s.bridge = s.bridge.minus(held);
+        }
         if first && (p.elephant_foot > 0.0 || p.first_layer_width.is_some()) {
             // Erst jetzt, nach der Aufteilung: Mit dem Einzug und den breiteren Wänden
             // der ersten Schicht sähe die zweite rundum wie ein Überhang aus
@@ -169,6 +175,13 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
     let mut plans = on_raft(plans, p);
     surround(&mut plans, p);
     Some(plans)
+}
+
+/// Die dichte Stütze direkt unter einer Schicht, wenn sie ohne Luft anliegt.
+fn touching<'a>(p: &Params, layer: usize, supports: &'a [SupportLayer]) -> Option<&'a Region> {
+    let tight = p.support.as_ref().is_some_and(|s| s.gap <= 0.0);
+    let below = &supports[layer.checked_sub(1).filter(|_| tight)?].dense;
+    (!below.is_empty()).then_some(below)
 }
 
 /// Füllt jedes Stück entlang seiner längsten Ausdehnung.

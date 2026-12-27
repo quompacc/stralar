@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn every_field_is_usable() {
-        assert_eq!(fields().count(), 151);
+        assert_eq!(fields().count(), 145);
         for f in fields() {
             match f.kind {
                 Kind::Number => assert!(f.default.is_number() && f.min.is_some(), "{}", f.key),

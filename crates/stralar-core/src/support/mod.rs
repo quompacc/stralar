@@ -38,7 +38,8 @@ pub struct Support {
     pub longest_bridge: f64,
     /// Seitlicher Abstand zum Teil.
     pub side_gap: f64,
-    /// Luft über und unter der Stütze. Gerundet auf ganze Schichten, mindestens eine.
+    /// Luft über und unter der Stütze. Gerundet auf ganze Schichten, mindestens eine. Mit 0
+    /// liegt sie an, das geht nur mit einem Material, das nicht haftet.
     pub gap: f64,
     /// Um so viel breiter als der Überhang.
     pub grow: f64,
@@ -139,6 +140,9 @@ pub fn support(
 
 /// Schichten Luft zwischen Stütze und Teil.
 fn gap_layers(s: &Support, cuts: &[Cut]) -> usize {
+    if s.gap <= 0.0 {
+        return 0;
+    }
     let height = cuts.last().map_or(0.2, |c| c.height);
     ((s.gap / height).round() as usize).max(1)
 }

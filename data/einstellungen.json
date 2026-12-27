@@ -1827,18 +1827,6 @@
      },
      {
       "ort": "process",
-      "key": "primeTowerLiftSpeed",
-      "name": "Tempo beim Anheben",
-      "art": "zahl",
-      "min": 0.0,
-      "max": 500.0,
-      "schritt": 5.0,
-      "standard": 90,
-      "einheit": "mm/s",
-      "ganz": false
-     },
-     {
-      "ort": "process",
       "key": "primeTowerEnableFramework",
       "name": "Gerüst",
       "art": "schalter",
@@ -1850,42 +1838,6 @@
       "name": "Glätten",
       "art": "schalter",
       "standard": false
-     },
-     {
-      "ort": "process",
-      "key": "enableTowerInterfaceFeatures",
-      "name": "Trennschicht im Turm",
-      "art": "schalter",
-      "standard": false
-     },
-     {
-      "ort": "process",
-      "key": "enableTowerInterfaceCooldownDuringTower",
-      "name": "Im Turm abkühlen",
-      "art": "schalter",
-      "standard": false
-     },
-     {
-      "ort": "process",
-      "key": "bottomColorPenetrationLayers",
-      "name": "Deckende Schichten unten",
-      "art": "zahl",
-      "min": 0.0,
-      "max": 20.0,
-      "schritt": 1.0,
-      "standard": 3,
-      "ganz": true
-     },
-     {
-      "ort": "process",
-      "key": "topColorPenetrationLayers",
-      "name": "Deckende Schichten oben",
-      "art": "zahl",
-      "min": 0.0,
-      "max": 20.0,
-      "schritt": 1.0,
-      "standard": 3,
-      "ganz": true
      },
      {
       "ort": "process",
@@ -1960,13 +1912,6 @@
       "ort": "process",
       "key": "reduceInfillRetraction",
       "name": "In der Füllung nicht zurückziehen",
-      "art": "schalter",
-      "standard": false
-     },
-     {
-      "ort": "process",
-      "key": "wipeTowerNoSparseLayers",
-      "name": "Turm ohne leere Schichten",
       "art": "schalter",
       "standard": false
      }

@@ -1,49 +1,47 @@
 //! Rechnet einen Druck mit dem eigenen Kern, vom Modell bis zum G-Code.
 
 use crate::Job;
+use crate::change::{Change, change};
 use crate::cool::Cooling;
-use crate::head::{Head, Layer};
+use crate::head::{Head, Section};
 use crate::job::tool_order;
 use crate::params::packed;
 use crate::run::{Cancel, Error, Sliced, finish, machine};
-use crate::values::{Extent, values};
-use stralar_core::{Sample, cut, heights, order, plan};
-use stralar_data::Variant;
-use stralar_gcode::{Kind, Writer, fill_in};
+use crate::values::{Extent, values, variant};
+use stralar_core::{Halt, Sample, cut, heights, order, plan};
+use stralar_gcode::{Kind, Values, Writer, fill_in, seconds};
 use stralar_mesh::Triangle;
 
 /// Tempo der Fahrt zum ersten Punkt in mm/s.
 const ARRIVAL: f64 = 300.0;
 
-/// Rechnet einen Druck aus einem Material. Läuft im Hintergrund, darf also dauern.
+/// Rechnet einen Druck. Läuft im Hintergrund, darf also dauern.
 ///
-/// Das Programm nutzt noch [`crate::slice`]. Was hier fehlt, steht in `docs/KERN.md`.
+/// Das Programm geht über [`crate::slice`]. Was hier fehlt, steht in `docs/KERN.md`.
 pub fn slice_own(job: &Job, cancel: &Cancel) -> Result<Sliced, Error> {
     if let Some(reason) = job.obstacle() {
         return Err(Error::Obstacle(reason));
     }
-    if tool_order(job.model_slot, &job.settings, job.slots.len()).len() > 1 {
+    let several = tool_order(job.model_slot, &job.settings, job.slots.len()).len() > 1;
+    if several && job.printer.nozzles > 1 {
         return Err(Error::Obstacle(
-            "Mehrere Materialien gehen noch nicht".into(),
+            "Mehrere Materialien gehen auf diesem Drucker noch nicht".into(),
         ));
     }
-    let filament = job.slots[job.model_slot].filament();
-    let f = filament
-        .for_printer(&job.printer.id)
-        .ok_or_else(|| Error::Obstacle("Filament passt nicht zum Drucker".into()))?;
-    let mut head = Head::new(job, f);
-    let layers = layers(job, f, &mut head, cancel)?;
-    let raw = write(job, f, &filament.material, &head, &layers)?;
-    Ok(finish(job, &raw))
+    let layers = layers(job, cancel)?;
+    let raw = write(job, &layers)?;
+    let slots: Vec<usize> = (0..job.slots.len()).collect();
+    Ok(finish(job, &raw, &slots))
 }
 
-/// Höhe über dem Bett und Bewegungen jeder Schicht, gekühlt.
-fn layers(
-    job: &Job,
-    f: &Variant,
-    head: &mut Head,
-    cancel: &Cancel,
-) -> Result<Vec<(f64, Layer)>, Error> {
+struct Layer {
+    /// Höhe über dem Bett.
+    z: f64,
+    sections: Vec<Section>,
+}
+
+/// Bewegungen jeder Schicht, gekühlt.
+fn layers(job: &Job, cancel: &Cancel) -> Result<Vec<Layer>, Error> {
     let stop = || cancel.is_cancelled();
     let triangles: Vec<Triangle> = job.parts.iter().flat_map(|p| p.placed()).collect();
     let p = packed(job.params(), f64::from(job.printer.nozzle_diameter));
@@ -51,18 +49,45 @@ fn layers(
     let heights = heights(f64::from(top), p.first_layer_height, p.layer_height);
     let cuts = cut(&triangles, &heights, Sample::Middle, &stop).ok_or(Error::Cancelled)?;
     let plans = plan(&cuts, &p, &stop).ok_or(Error::Cancelled)?;
-    let steps = order(&plans, &p, &stop).ok_or(Error::Cancelled)?;
-    let (cooling, machine) = (Cooling::new(job, f), machine(job));
+    let steps = order(&plans, &p, &stop).map_err(|h| match h {
+        Halt::Cancelled => Error::Cancelled,
+        Halt::NoRoom => {
+            Error::Obstacle("Der Reinigungsturm passt nicht mehr auf die Platte".into())
+        }
+    })?;
+    let machine = machine(job);
+    let slots = 0..job.slots.len();
+    let cooling: Vec<_> = slots.map(|s| Cooling::new(job, variant(job, s))).collect();
+    let first = steps.iter().flatten().next();
+    let mut head = Head::new(job, first.map_or(job.model_slot, |s| s.tool));
     let mut out = Vec::with_capacity(steps.len());
     for (i, (l, steps)) in plans.iter().zip(&steps).enumerate() {
         if stop() {
             return Err(Error::Cancelled);
         }
-        let mut layer = head.layer(i, l.z, l.height, steps);
-        cooling.apply(i, layer.from, &mut layer.acts, &machine);
-        out.push((l.z, layer));
+        let mut sections = head.layer(i, l.z, l.height, steps);
+        let times: Vec<f64> = sections
+            .iter()
+            .map(|s| {
+                seconds(s.from, &s.acts, &machine) + f64::from(u8::from(s.change)) * machine.change
+            })
+            .collect();
+        let all: f64 = times.iter().sum();
+        for (s, own) in sections.iter_mut().zip(times) {
+            let rest = if s.change {
+                all - own + machine.change
+            } else {
+                all - own
+            };
+            cooling[s.tool].apply(i, rest, s.from, &mut s.acts, &machine);
+        }
+        out.push(Layer { z: l.z, sections });
     }
-    if out.iter().all(|(_, l)| l.acts.is_empty()) {
+    if out
+        .iter()
+        .flat_map(|l| &l.sections)
+        .all(|s| s.acts.is_empty())
+    {
         return Err(Error::Obstacle("Das Teil ist zu klein zum Drucken".into()));
     }
     Ok(out)
@@ -71,7 +96,8 @@ fn layers(
 /// Kleinster und größter gedruckter Punkt einer Schicht.
 fn extent(layer: &Layer) -> [[f64; 2]; 2] {
     let mut out = [[f64::MAX; 2], [f64::MIN; 2]];
-    for a in layer.acts.iter().filter(|a| a.kind != Kind::Travel) {
+    let acts = layer.sections.iter().flat_map(|s| &s.acts);
+    for a in acts.filter(|a| a.kind != Kind::Travel) {
         for i in 0..2 {
             out[0][i] = out[0][i].min(a.to[i]);
             out[1][i] = out[1][i].max(a.to[i]);
@@ -80,41 +106,46 @@ fn extent(layer: &Layer) -> [[f64; 2]; 2] {
     out
 }
 
-fn write(
-    job: &Job,
-    f: &Variant,
-    material: &str,
-    head: &Head,
-    layers: &[(f64, Layer)],
-) -> Result<String, Error> {
+/// Stellt den Lüfter an der Seite, wenn Drucker und Material einen brauchen.
+fn side_fan(w: &mut Writer, job: &Job, tool: usize) {
+    let share = variant(job, tool).side_fan.unwrap_or(0.0);
+    if job.printer.side_fan {
+        w.raw(&format!("M106 P2 S{:.0}", share * 255.0));
+    }
+}
+
+fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
     let p = job.printer;
-    let bed = f
+    let start = layers[0].sections[0].tool;
+    let mut f = variant(job, start);
+    // Das Teil steht auf dem Bett, also gilt seine Temperatur
+    let bed = variant(job, job.model_slot)
         .bed(job.plate)
         .ok_or_else(|| Error::Obstacle("Filament passt nicht zur Platte".into()))?;
     let extent = Extent {
-        first: extent(&layers[0].1),
-        top: layers.iter().map(|l| l.0).fold(0.0, f64::max),
+        first: extent(&layers[0]),
+        top: layers.iter().map(|l| l.z).fold(0.0, f64::max),
     };
-    let values = values(job, f, material, bed, &extent);
-    let fill = |text: &str| fill_in(text, &values).map_err(Error::Engine);
-    let (first, rest) = (f.nozzle_temperature_initial_layer, f.nozzle_temperature);
+    let mut values = values(job, start, bed, &extent);
+    let fill = |text: &str, values: &Values| fill_in(text, values).map_err(Error::Engine);
+    let first = f.nozzle_temperature_initial_layer;
     let count = layers.len();
+    let speed = job.printer.motion.speed_xy.min(ARRIVAL) * 60.0;
     let mut w = Writer::default();
     w.raw(&format!(
         "; HEADER_BLOCK_START\n; Stralar Studio {}\n; Printer preset: {}\n; Filament preset: {}\n; Process preset: {}\n; total layer number: {count}\n; max_z_height: {:.2}\n; HEADER_BLOCK_END\n; EXECUTABLE_BLOCK_START",
         env!("CARGO_PKG_VERSION"), p.name, f.name, job.process.name, extent.top
     ));
     w.raw("G90\nM83\nG21");
-    w.raw(&fill(p.start_gcode())?);
-    w.raw(&fill(f.start_gcode())?);
+    w.raw(&fill(p.start_gcode(), &values)?);
+    w.raw(&fill(f.start_gcode(), &values)?);
     // Was der Ablauf auch hinterlässt: Ab hier gilt das
     w.raw(&format!(
         "G90\nG21\nM83\nM140 S{}\nM104 S{first}\nM190 S{}\nM109 S{first}\nG92 E0",
         bed.0, bed.0
     ));
-    let off = Cooling::new(job, f).off;
-    let side = f.side_fan.filter(|v| p.side_fan && *v > 0.0);
-    for (i, (_, layer)) in layers.iter().enumerate() {
+    let (mut tool, mut changes) = (start, 0);
+    for (i, layer) in layers.iter().enumerate() {
         w.raw(&format!(
             ";LAYER:{i}\n; layer num/total_layer_count: {}/{count}\nM73 L{}\nM991 S0 P{i}",
             i + 1,
@@ -122,31 +153,54 @@ fn write(
         ));
         if i == 0 {
             // Zurückziehen, erst hoch, dann zum Teil
-            let ([x, y, z], (e, speed)) = (layer.from, head.retraction());
+            let ([x, y, z], (e, back)) =
+                (layer.sections[0].from, Head::new(job, start).retraction());
             w.raw(&format!(
-                "G1 E{:.3} F{:.0}\nG1 Z{z:.3} F1200\nG1 X{x:.3} Y{y:.3} F{:.0}",
+                "G1 E{:.3} F{:.0}\nG1 Z{z:.3} F1200\nG1 X{x:.3} Y{y:.3} F{speed:.0}",
                 -e,
-                speed * 60.0,
-                job.printer.motion.speed_xy.min(ARRIVAL) * 60.0
+                back * 60.0,
             ));
         }
-        if i == 1 && first != rest {
-            w.raw(&format!("M104 S{rest}"));
+        if i == 1 && first != f.nozzle_temperature {
+            w.raw(&format!("M104 S{}", f.nozzle_temperature));
         }
         if i == 1 && bed.0 != bed.1 {
             w.raw(&format!("M140 S{}", bed.1));
         }
-        if let Some(share) = side.filter(|_| i == off) {
-            w.raw(&format!("M106 P2 S{:.0}", share * 255.0));
+        if i == Cooling::new(job, f).off && f.side_fan.is_some_and(|v| v > 0.0) {
+            side_fan(&mut w, job, tool);
         }
-        for a in &layer.acts {
-            w.act(a);
+        for s in &layer.sections {
+            if s.change {
+                changes += 1;
+                let [x, y, _] = s.from;
+                let c = Change {
+                    from: tool,
+                    to: s.tool,
+                    count: changes,
+                    layer: i,
+                    z: layer.z,
+                    next: [x, y],
+                };
+                w.raw(&change(job, &values, &c).map_err(Error::Engine)?);
+                w.forget();
+                w.raw(&format!("G1 X{x:.3} Y{y:.3} F{speed:.0}"));
+                tool = s.tool;
+                f = variant(job, tool);
+                if i >= Cooling::new(job, f).off {
+                    side_fan(&mut w, job, tool);
+                }
+            }
+            for a in &s.acts {
+                w.act(a);
+            }
         }
     }
-    w.raw(&fill(f.end_gcode())?);
-    w.raw(&fill(p.end_gcode())?);
+    values.insert("current_extruder", (tool as f64).into());
+    w.raw(&fill(f.end_gcode(), &values)?);
+    w.raw(&fill(p.end_gcode(), &values)?);
     w.raw("M106 S0");
-    if side.is_some() {
+    if p.side_fan {
         w.raw("M106 P2 S0");
     }
     w.raw("M104 S0\nM140 S0\nM84\n; EXECUTABLE_BLOCK_END");

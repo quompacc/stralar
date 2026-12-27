@@ -70,7 +70,8 @@ fn the_interface_can_use_another_material() {
         t
     };
     assert_eq!(tools(Kind::Support), [0]);
-    assert_eq!(tools(Kind::Interface), [1]);
+    // Die unterste Lage berührt das Teil nicht
+    assert_eq!(tools(Kind::Interface), [0, 1]);
     assert_eq!(s.usage.iter().map(|u| u.slot).collect::<Vec<_>>(), [0, 1]);
     assert!(s.usage[1].millimetres > 1.0);
 }

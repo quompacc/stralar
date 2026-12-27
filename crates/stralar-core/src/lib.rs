@@ -19,6 +19,8 @@ mod strips;
 mod support;
 mod surfaces;
 mod thin;
+mod tools;
+mod tower;
 mod travel;
 mod walls;
 mod waves;
@@ -27,13 +29,15 @@ pub use adaptive::adaptive;
 pub use adhesion::{Adhesion, Brim};
 pub use cut::{Cut, Sample, cut, heights};
 pub use infill::{Fill, Line, fill};
-pub use order::{Bead, Kind, Path, Step, order};
+pub use order::{Bead, Halt, Kind, Path, Step, order};
 pub use params::{Params, Pattern};
 pub use plan::{LayerPlan, plan};
 pub use region::{Region, Spot};
 pub use seam::{Scarf, Seam, SeamAt};
 pub use support::{Kind as SupportKind, Support, SupportLayer, support};
 pub use surfaces::{Surfaces, surfaces};
+pub use tools::Tools;
+pub use tower::Tower;
 pub use walls::{Shell, Wall, Walls, fixed, thin_gaps};
 
 /// Rechnet `f` für alle Zahlen unter `n` auf allen Prozessorkernen. Die

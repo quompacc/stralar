@@ -3,7 +3,8 @@
 `crates/stralar-core` rechnet in Millimetern und kennt weder Drucker noch Oberfläche.
 `stralar-engine` übersetzt die Einstellungen (`params.rs`) und verbindet alles.
 
-**Stand:** Das Programm rechnet noch mit dem alten Kern. Der neue löst ihn erst ab, wenn er alles
+**Stand:** Das Programm rechnet Drucke aus einem Material noch mit dem alten Kern, Drucke aus mehreren
+schon mit dem neuen (Grund: unten bei „Mehrere Materialien“). Der neue löst den alten ganz ab, wenn er alles
 kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung besteht.
 
 ## Weg eines Drucks
@@ -17,18 +18,20 @@ kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung bes
 | Füllmuster | `infill.rs`, `rows.rs`, `waves.rs` | Linien, Gitter, Dreieck, Wabe, Gyroid, Ringe |
 | Bahnen je Schicht | `plan.rs` | fertig für das oben |
 | Wände mit wechselnder Breite (in den Profilen „Arachne“) | `adaptive.rs`, `thin.rs` | fertig |
-| Stützen, Trennschicht | `support/` | fertig, ohne aufgemalte Stützen und ohne Materialwahl |
+| Stützen, Trennschicht | `support/` | fertig, ohne aufgemalte Stützen |
 | Umrandung, Rand, Ohren, Windschutz, Floß | `adhesion.rs` | fertig |
 | Naht, auch schräg | `seam.rs`, `order.rs` | fertig, ohne aufgemalte Naht |
 | Reihenfolge und Fahrwege | `order.rs`, `travel.rs` | fertig für „Schicht für Schicht“ |
 | Überhang jeder Wandstelle messen | `overhang.rs` | fertig |
-| Tempo, Kühlung, Filament, Rückzug | `stralar-engine`: `pace.rs`, `cool.rs`, `head.rs` | fertig für ein Material |
+| Tempo, Kühlung, Filament, Rückzug | `stralar-engine`: `pace.rs`, `cool.rs`, `head.rs` | fertig |
 | Abläufe der Drucker, G-Code, Druckzeit | `stralar-gcode`: `template.rs`, `write.rs`, `time.rs` | fertig |
-| Alles zusammen | `stralar-engine/src/own.rs` (`slice_own`) | fertig für ein Material, vom Programm noch nicht benutzt |
-| Reinigungsturm, Materialwechsel | | offen |
+| Folge der Materialien, Reinigungsturm | `tools.rs`, `tower.rs` | fertig für Drucker mit einer Düse |
+| Materialwechsel | `stralar-engine/src/change.rs` | fertig für Drucker mit einer Düse |
+| Alles zusammen | `stralar-engine/src/own.rs` (`slice_own`) | fertig |
 
 Auch offen: Bügeln, raue Oberfläche, Kreisausgleich, eine Wand oben,
-Locked-zag, Vase, mehrere Materialien, Teil für Teil drucken. Letzteres braucht die Maße des
+Locked-zag, Crosshatch, Vase, adaptive Schichthöhe, Füllung über mehrere Schichten, Bögen fahren, eigener
+Linienabstand der Säulen, mehrere Materialien auf H2C, H2D und X2D (zwei Düsen), Teil für Teil drucken. Letzteres braucht die Maße des
 Druckkopfs je Drucker, sonst fährt er in fertige Teile. Der alte Kern bot die Einstellung an, druckte aber
 nie so. Deshalb zeigt die Oberfläche sie nicht mehr.
 
@@ -113,6 +116,30 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 in jeder Schicht. Bei Wänden mit wechselnder Breite misst es, wie viel leer bleibt und wie viel doppelt
 gedruckt wird, bei Stützen Material und Abstand, bei Fahrten Weg und Rückzüge. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.
 
+## Mehrere Materialien
+
+- **Der alte Kern schrieb für einen Wechsel nur `T1`**: ohne Schneiden, ohne Spülen, ohne sicheren Abstand
+  zum Teil. Die Prüfung verweigert solche Dateien jetzt. Deshalb rechnet das Programm Drucke aus mehreren
+  Materialien schon mit dem neuen Kern. Was der dafür noch nicht kann, sagt es (`missing` in `run.rs`).
+- **Ablauf** (`change.rs`): der des Druckers aus den Orca-Profilen, ohne Melodien und Statuszeilen. Die
+  Nummer eines Materials in der Datei ist sein Platz.
+- **Folge** (`tools.rs`): Eine Schicht fängt mit dem Material an, mit dem die vorige aufhört. Aus dem anderen
+  Material sind nur die zwei Lagen der Trennschicht direkt am Teil: Eine dritte kostet zwei Wechsel
+  mehr und berührt das Teil nicht.
+- **Spülmenge**: Das neue Material verdünnt das alte in der Düse, der Rest nimmt also mit jeder Füllung um
+  denselben Anteil ab. Gespült wird, bis er unter 1 % liegt. Der Wechsel von Schwarz zu Weiß
+  braucht rund 600 mm³, der von Weiß zu Schwarz rund 300. Die Formel ist noch nicht am Drucker geprüft.
+- **Turm** (`tower.rs`): Seine Wände sind immer aus dem Material des Teils. PLA und PETG haften nicht
+  aneinander, bei gemischten Wänden könnte er auseinanderfallen. Ohne Wechsel in der Schicht ist er fast
+  leer, über dem letzten Wechsel hört er auf. Er steht auf dem nächsten freien Platz neben dem Teil.
+- **Trennschicht ohne Luft**, wenn sich die Materialien nicht verbinden (PLA und PETG, Stützmaterial,
+  PVA, BVOH). Die Unterseite des Teils liegt dann auf und wird glatt.
+- **Entfernte Einstellungen**: „Turm ohne leere Schichten“ (der Kopf stieße beim Hinunterfahren ans Teil),
+  „Trennschicht im Turm“, „Im Turm abkühlen“, „Tempo beim Anheben“ (ohne Wirkung) und die deckenden
+  Schichten (kommen mit dem Bemalen zurück).
+- **Vergleich mit Bambu Studio 2.9** (X1 Carbon, PLA, Trennschicht aus PETG, je zwei Wechsel): Baumtest
+  19,7 statt 28,6 min, großer Tisch 56,9 statt 66,2 min. Der Unterschied kommt vor allem vom Turm.
+
 ## Tempo, Kühlung und G-Code
 
 - **Druckzeit** (`time.rs`): mit Anfahren, Bremsen und Ecken, nach den Grenzen des Druckers. Ohne
@@ -130,4 +157,6 @@ gedruckt wird, bei Stützen Material und Abstand, bei Fahrten Weg und Rückzüge
 - **Anfang**: zurückziehen, anheben, dann geradewegs zum ersten Punkt. Die Prüfung verweigert jede
   tiefe Fahrt, die in der gesperrten Ecke endet.
 - „In der Füllung nicht zurückziehen“ bekommt der alte Kern nie: Er ließe es überall weg.
+- Die Start- und Endabläufe von A2L, H2-Reihe, P2S und X2D sind älter als die in den Orca-Profilen. Sie
+  werden beim Umstieg erneuert, der alte Kern versteht die neuen Platzhalter nicht.
 - **Seitenlüfter** läuft, wenn Drucker und Material ihn vorsehen.

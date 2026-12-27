@@ -171,7 +171,7 @@ mod tests {
             w.piece(p);
         }
         let text = w.finish();
-        assert!(text.contains("G2 X90 Y100 Z0.2 I-10 E1"), "{text}");
+        assert!(text.contains("G2 X90 Y100 Z0.2 I-10 J0 E1"), "{text}");
         let p = read(&text);
         let printed: Vec<_> = p.moves.iter().filter(|m| m.prints()).collect();
         let sum: f32 = printed.iter().map(|m| m.extruded).sum();

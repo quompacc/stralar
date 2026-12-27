@@ -125,7 +125,12 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 - **Vase** (`vase.rs`): Jede Runde steigt um eine Schicht und geht in die Form der nächsten über. Es
   gibt keine Naht. Der Boden bleibt, der alte Kern ließ ihn weg. Geht nur, wenn jede Schicht aus einem
   Stück ist.
-- **Bögen** (`arcs.rs`): höchstens ein halber Kreis je Befehl, Abweichung wie eingestellt.
+- **Bögen** (`arcs.rs`): höchstens ein halber Kreis je Befehl, Abweichung wie eingestellt. I und J stehen
+  immer da, auch als 0. Beim ersten echten Druck fehlte ein `I0`, und der X1 Carbon fuhr statt um ein Loch
+  gerade hindurch. `check` lehnt solche Bögen jetzt ab.
+- **Abzweigungen in schmalen Stellen** (`thin.rs`, `adaptive.rs`): Wo eine Rippe abzweigt, etwa im „r“, liegt dem
+  Rand nichts gegenüber. Die Bahnen laufen dort mit der Dicke von davor und danach weiter, scharfe Ecken
+  liegen auf der Winkelhalbierenden. Was dann noch frei ist, füllt eine kurze Raupe.
 - **Aus den Bambu-Profilen übernommen**: „Oben nur eine Wand“ und „Bögen fahren“ sind jetzt an.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).

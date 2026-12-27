@@ -87,16 +87,16 @@ impl Writer {
             Some((_, false)) => "G3",
         });
         for (i, letter) in ['X', 'Y', 'Z'].into_iter().enumerate() {
-            if self.at.is_none_or(|at| at[i] != to[i]) {
+            // Ein Bogen braucht X und Y, auch wenn sich eins davon nicht ändert
+            let always = arc.is_some() && i < 2;
+            if always || self.at.is_none_or(|at| at[i] != to[i]) {
                 let _ = write!(line, " {letter}{}", short(to[i], 3));
             }
         }
         if let Some((centre, _)) = arc {
             for (i, letter) in ['I', 'J'].into_iter().enumerate() {
-                let v = short(centre[i], 3);
-                if v != "0" {
-                    let _ = write!(line, " {letter}{v}");
-                }
+                // Ohne I oder J fährt der X1 Carbon statt des Bogens gerade durch
+                let _ = write!(line, " {letter}{}", short(centre[i], 3));
             }
         }
         if e != 0.0 {

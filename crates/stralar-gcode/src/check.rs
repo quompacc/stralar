@@ -64,6 +64,9 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         if code.starts_with(['G', 'M', 'T', '{', '[']) && code.contains(['{', '}', '[', ']']) {
             add("Ein Platzhalter wurde nicht ersetzt".into(), Some(n as u32));
         }
+        if !whole_arc(code) {
+            add("Ein Bogen ist unvollständig".into(), Some(n as u32));
+        }
     }
     if program.layers.is_empty() || program.body.is_empty() {
         add("Die Datei druckt nichts".into(), None);
@@ -160,6 +163,17 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         }
     }
     out
+}
+
+/// Ein Bogen nennt immer beide Maße seiner Mitte, auch eine 0. Fehlt eins, fährt der
+/// Drucker etwas anderes, als die Vorschau zeigt. Auch die Hersteller lassen nie eins weg.
+fn whole_arc(code: &str) -> bool {
+    let mut words = code.split_whitespace();
+    if !matches!(words.next(), Some("G2" | "G3")) {
+        return true;
+    }
+    let has = |letter| words.clone().any(|w| w.starts_with(letter));
+    has('I') && has('J')
 }
 
 /// Jeder Wechsel im Druck braucht den Ablauf des Druckers und genug Höhe über dem Teil.
@@ -261,6 +275,21 @@ mod tests {
             found(&program("", "", "").replace("; Printer preset", "; x"))[0]
                 .contains("kein Drucker")
         );
+    }
+
+    #[test]
+    fn a_shortened_arc_is_refused() {
+        // So stand quer durch ein Loch eine Wand
+        for (arc, good) in [
+            ("G2 Y125.29 J-2.71 E0.2", false),
+            ("G3 X20 Y20 I5 E0.2", false),
+            ("G3 X20 Y10 I5 J0 E0.2", true),
+            ("G2 I0.5 J0 F300", true),
+            ("G2 I1 J0 X20", true),
+        ] {
+            let bad = found(&program("", arc, ""));
+            assert_eq!(!bad.iter().any(|p| p.contains("Bogen")), good, "{arc}");
+        }
     }
 
     #[test]

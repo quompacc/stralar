@@ -18,17 +18,25 @@ const NARROWEST: f64 = 0.5;
 const SINGLE: f64 = 1.5;
 /// Ab dieser Dicke bleibt zwischen zwei Raupen genug Platz für das, was folgt.
 const ROOM: f64 = 2.4;
+/// Kleinere Verdickungen gelten als Teil der schmalen Stellen ringsum.
+const KNOT: f64 = 5.0;
+/// Schmalere Löcher zwischen Raupen schließen sich beim Drucken von selbst.
+const HOLE: f64 = 0.35;
 
 pub fn adaptive(region: &Region, shell: &Shell) -> Walls {
     let mut walls = Vec::new();
     let mut rest = region.clone();
     for i in 0..shell.count {
         let width = shell.width(i);
-        let wide = rest.without_narrow(ROOM * width);
+        let wide = wide_parts(&rest, width);
         walls.extend(rings(&wide, width / 2.0, i, width));
         // Splitter an Ecken entstehen beim Verkleinern und Vergrößern von selbst
-        if !rest.minus(&wide).without_narrow(0.1 * width).is_empty() {
-            walls.extend(thin_beads(&rest, &wide, i, width));
+        let thin = rest.minus(&wide).without_narrow(0.1 * width);
+        if !thin.is_empty() {
+            let beads = thin_beads(&rest, &wide, i, width);
+            let holes = holes(&thin, &beads, width);
+            walls.extend(beads);
+            walls.extend(holes.iter().map(|h| plug(h, i, width)));
         }
         let last = i + 1 == shell.count;
         let inset = if last { width - shell.overlap } else { width };
@@ -40,6 +48,84 @@ pub fn adaptive(region: &Region, shell: &Shell) -> Walls {
     Walls {
         walls,
         inside: rest,
+    }
+}
+
+/// Was breit genug für zwei Raupen und mehr ist. Eine kleine Verdickung an einer
+/// Abzweigung zählt nicht: Ein Ring darin wäre zu eng, und die Bahnen brächen dort ab.
+fn wide_parts(rest: &Region, width: f64) -> Region {
+    let wide = rest.without_narrow(ROOM * width);
+    let small = |r: &Region| {
+        r.bounds()
+            .is_some_and(|(a, b)| (b[0] - a[0]).max(b[1] - a[1]) < KNOT * width)
+    };
+    let (knots, mut good): (Vec<_>, Vec<_>) = wide.islands().into_iter().partition(small);
+    if knots.is_empty() {
+        return wide;
+    }
+    let thin = rest.minus(&wide).without_narrow(NARROWEST * width);
+    good.extend(knots.into_iter().filter(|k| {
+        // Steht sie für sich, bekommt sie ihren Ring
+        k.grown(0.1 * width).within(&thin).is_empty()
+    }));
+    Region::all(&good)
+}
+
+/// Stellen, die keine der Raupen erreicht und die groß genug zum Füllen sind.
+fn holes(thin: &Region, beads: &[Wall], width: f64) -> Vec<Region> {
+    let covered: Vec<Region> = beads
+        .iter()
+        .flat_map(Wall::pieces)
+        .map(|([a, b], [v, w])| trace(a, b, v / 2.0, w / 2.0))
+        .collect();
+    let left = thin.minus(&Region::all(&covered));
+    let left = left.without_narrow(HOLE * width);
+    let islands = left.islands().into_iter();
+    islands
+        .filter(|h| h.area() > (HOLE * width).powi(2) * 2.0)
+        .collect()
+}
+
+/// Fläche einer Raupe von `a` nach `b` mit den halben Breiten `r` und `s`.
+fn trace(a: Spot, b: Spot, r: f64, s: f64) -> Region {
+    let d = minus(b, a);
+    let turn = d[1].atan2(d[0]);
+    let arc = |at: Spot, r: f64, from: f64| {
+        (0..=6).map(move |k| {
+            let angle = from + f64::from(k) * std::f64::consts::PI / 6.0;
+            [at[0] + r * angle.cos(), at[1] + r * angle.sin()]
+        })
+    };
+    let half = std::f64::consts::FRAC_PI_2;
+    Region::new([arc(b, s, turn - half)
+        .chain(arc(a, r, turn + half))
+        .collect()])
+}
+
+/// Eine kurze Raupe entlang der größten Ausdehnung von `hole`, mit genau so viel
+/// Material, wie dort fehlt.
+fn plug(hole: &Region, index: usize, width: f64) -> Wall {
+    let points: Vec<Spot> = hole.loops().flatten().collect();
+    let (mut a, mut b) = (points[0], points[0]);
+    for (i, p) in points.iter().enumerate() {
+        for q in &points[i + 1..] {
+            if far(*p, *q) > far(a, b) {
+                (a, b) = (*p, *q);
+            }
+        }
+    }
+    let whole = far(a, b);
+    let wide = (hole.area() / whole).max(NARROWEST * width);
+    // Rund auslaufen, ohne über den Rand zu drücken
+    let inset = (wide / 2.0).min(whole / 4.0);
+    let d = minus(b, a);
+    let ends = [along(a, d, inset / whole), along(b, d, -inset / whole)];
+    let flow = (hole.area() / far(ends[0], ends[1])).max(THINNEST * width);
+    Wall {
+        points: ends.to_vec(),
+        widths: vec![flow; 2],
+        index,
+        closed: false,
     }
 }
 

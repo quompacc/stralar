@@ -441,6 +441,8 @@ impl State {
                 self.within = 1.0;
                 self.by_material = self.job().colors().len() > 1;
                 self.sliced = Some(Arc::new(s));
+                // Ein Hinweis von vorher ist damit erledigt
+                self.message = None;
                 self.page = Page::Preview;
             }
             Err(Error::Cancelled) => {}

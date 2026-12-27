@@ -29,7 +29,7 @@ pub fn along(p: Spot, n: Spot, by: f64) -> Spot {
 #[derive(Debug, Clone, Copy)]
 pub struct Probe {
     pub at: Spot,
-    /// Richtung nach innen, Länge 1.
+    /// Richtung nach innen, Länge 1, an Ecken etwas mehr.
     pub inward: Spot,
     pub thickness: f64,
 }
@@ -54,6 +54,10 @@ const OPPOSITE: f64 = 0.5;
 /// So weit darf ein anderer Rand in den Kreis ragen, als Anteil des Radius.
 /// Etwas Spielraum braucht es, weil Rundungen aus geraden Stücken bestehen.
 const INTRUSION: f64 = 0.08;
+/// Flacher als etwa 25° ist ein Knick Teil einer Rundung.
+const BEND: f64 = 0.9;
+/// So lang darf eine Lücke an einer Abzweigung sein, als Vielfaches der größten Dicke.
+const CROSSING: f64 = 2.0;
 
 /// Alle Ränder, nach Ort sortiert abgelegt.
 struct Edges {
@@ -161,6 +165,16 @@ impl Edges {
     }
 }
 
+/// Ein Messpunkt, mit Dicke nur an einer schmalen Stelle.
+#[derive(Clone, Copy)]
+struct Sample {
+    at: Spot,
+    inward: Spot,
+    /// Nummer des Rands, auf dem er liegt.
+    edge: usize,
+    thickness: Option<f64>,
+}
+
 /// Zusammenhängende schmale Stellen entlang der Ränder, dünner als `most`.
 /// `step` ist der Abstand der Messpunkte.
 ///
@@ -171,8 +185,7 @@ pub fn probe(region: &Region, most: f64, step: f64) -> Vec<(Vec<Probe>, bool)> {
     let mut near = Vec::new();
     let mut out: Vec<(Vec<Probe>, bool)> = Vec::new();
     for l in loops {
-        let mut runs: Vec<Vec<Probe>> = vec![Vec::new()];
-        let (mut first_thin, mut broken) = (None, false);
+        let mut ring: Vec<Sample> = Vec::new();
         for i in l {
             let e = edges.all[i];
             let n = (far(e.a, e.b) / step).ceil().max(1.0) as usize;
@@ -180,38 +193,122 @@ pub fn probe(region: &Region, most: f64, step: f64) -> Vec<(Vec<Probe>, bool)> {
                 let share = (k as f64 + 0.5) / n as f64;
                 let at = along(e.a, minus(e.b, e.a), share);
                 edges.near(at, &mut near);
-                let found = edges.thickness(at, e.inward, most, &near);
-                first_thin.get_or_insert(found.is_some());
-                if let (Some(thickness), Some(run)) = (found, runs.last_mut()) {
-                    run.push(Probe {
-                        at,
-                        inward: e.inward,
-                        thickness,
+                ring.push(Sample {
+                    at,
+                    inward: e.inward,
+                    edge: i,
+                    thickness: edges.thickness(at, e.inward, most, &near),
+                });
+            }
+        }
+        after_a_break(&mut ring);
+        let mut ring = cross(ring, &edges, most);
+        after_a_break(&mut ring);
+        let whole = ring.iter().all(|s| s.thickness.is_some());
+        let mut run = Vec::new();
+        for s in ring {
+            match s.thickness {
+                Some(thickness) => run.push(Probe {
+                    at: s.at,
+                    inward: s.inward,
+                    thickness,
+                }),
+                None => out.push((std::mem::take(&mut run), false)),
+            }
+        }
+        out.push((run, whole));
+    }
+    out.retain(|r| r.0.len() > 1);
+    out
+}
+
+/// Dreht den Ring so, dass er gleich hinter einer dicken Stelle beginnt. Der Anfang des
+/// Randes liegt beliebig und soll keine Strecke zerteilen.
+fn after_a_break(ring: &mut [Sample]) {
+    let n = ring.len();
+    let starts =
+        |i: &usize| ring[*i].thickness.is_some() && ring[(i + n - 1) % n].thickness.is_none();
+    if let Some(k) = (0..n).find(starts) {
+        ring.rotate_left(k);
+    }
+}
+
+/// Wo eine Rippe abzweigt oder abknickt, liegt dem Rand nichts gegenüber. Solche kurzen
+/// Lücken bekommen die Dicke von davor und danach, damit die Bahn durchläuft.
+fn cross(ring: Vec<Sample>, edges: &Edges, most: f64) -> Vec<Sample> {
+    let n = ring.len();
+    let mut out = Vec::with_capacity(n);
+    let mut near = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let from = i;
+        while i < n && ring[i].thickness.is_none() {
+            i += 1;
+        }
+        if i == from {
+            let (a, b) = (&ring[(i + n - 1) % n], &ring[i]);
+            // Ohne die Ecke selbst schnitte die Bahn sie ab
+            if a.edge != b.edge && dot(a.inward, b.inward) < BEND && a.thickness.is_some() {
+                out.extend(corner(edges, a, b).map(|c| Sample {
+                    thickness: b.thickness,
+                    ..c
+                }));
+            }
+            out.push(ring[i]);
+            i += 1;
+            continue;
+        }
+        let (a, b) = (&ring[(from + n - 1) % n], &ring[i % n]);
+        let way: f64 = (from..=i)
+            .map(|k| far(ring[(k + n - 1) % n].at, ring[k % n].at))
+            .sum();
+        let ends = a.thickness.zip(b.thickness);
+        // Zeigen beide Seiten gegeneinander, ist es das Ende einer Rippe
+        let end = way > CROSSING * most || dot(a.inward, b.inward) < -OPPOSITE;
+        let Some((first, last)) = ends.filter(|_| !end) else {
+            out.extend_from_slice(&ring[from..i]);
+            continue;
+        };
+        let mut upto = 0.0;
+        let mut before = *a;
+        for k in from..=i {
+            let s = ring[k % n];
+            let corner = (s.edge != before.edge)
+                .then(|| corner(edges, &before, &s))
+                .flatten();
+            for s in corner.into_iter().chain((k < i).then_some(s)) {
+                upto += far(before.at, s.at);
+                before = s;
+                let thickness = first + (last - first) * (upto / way).min(1.0);
+                let quarter = along(s.at, s.inward, thickness / 4.0);
+                edges.near(s.at, &mut near);
+                // An einer Ecke liefen die Punkte sonst übereinander
+                let free = |e: &u32| edges.distance(*e, quarter) >= 0.23 * thickness;
+                if near.iter().all(free) {
+                    out.push(Sample {
+                        thickness: Some(thickness),
+                        ..s
                     });
-                } else {
-                    broken = true;
-                    if runs.last().is_some_and(|r| !r.is_empty()) {
-                        runs.push(Vec::new());
-                    }
                 }
             }
         }
-        // Der Anfang des Randes liegt beliebig: Was dort getrennt ist, gehört zusammen
-        if broken
-            && first_thin == Some(true)
-            && runs.len() > 1
-            && let Some(mut last) = runs.pop()
-        {
-            last.append(&mut runs[0]);
-            runs[0] = last;
-        }
-        out.extend(
-            runs.into_iter()
-                .filter(|r| r.len() > 1)
-                .map(|r| (r, !broken)),
-        );
     }
     out
+}
+
+/// Die Ecke zwischen zwei Rändern. `inward` zeigt auf der Winkelhalbierenden so weit nach
+/// innen, dass jeder Abstand davon zu beiden Rändern passt.
+fn corner(edges: &Edges, a: &Sample, b: &Sample) -> Option<Sample> {
+    let share = 1.0 + dot(a.inward, b.inward);
+    (share > OPPOSITE).then(|| Sample {
+        at: edges.all[b.edge].a,
+        inward: [
+            (a.inward[0] + b.inward[0]) / share,
+            (a.inward[1] + b.inward[1]) / share,
+        ],
+        edge: b.edge,
+        thickness: None,
+    })
 }
 
 #[cfg(test)]

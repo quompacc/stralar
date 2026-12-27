@@ -141,3 +141,38 @@ fn beads_stay_inside_the_part() {
         }
     }
 }
+
+/// Ein Stamm mit Bogen, wie beim „r“: An der Abzweigung liegt dem Rand nichts gegenüber.
+#[test]
+fn a_branching_letter_has_no_holes() {
+    let ring = circle(3.0).minus(&circle(1.6));
+    let quarter = Region::new([vec![[-4.0, 0.0], [2.2, 0.0], [2.2, 4.0], [-4.0, 4.0]]]);
+    let arc = Region::new(
+        ring.within(&quarter)
+            .loops()
+            .map(|l| l.iter().map(|p| [p[0] + 3.4, p[1] + 3.0]).collect()),
+    );
+    let mut bad = Vec::new();
+    for stem in [0.7, 0.9, 1.1, 1.3, 1.5, 1.7, 1.9, 2.1] {
+        let r = Region::new([vec![[0.0, 0.0], [stem, 0.0], [stem, 6.5], [0.0, 6.5]]]).plus(&arc);
+        let w = adaptive(&r, &SHELL);
+        let covered: Vec<Region> = w
+            .walls
+            .iter()
+            .flat_map(Wall::pieces)
+            .map(|([a, b], [v, u])| trace(a, b, v / 2.0, u / 2.0))
+            .collect();
+        let left = r.minus(&Region::all(&covered)).minus(&w.inside);
+        let hole = left.without_narrow(0.2);
+        let flow = (w.walls.iter().map(Wall::area).sum::<f64>() + w.inside.area()) / r.area();
+        println!(
+            "Stamm {stem}: Loch {:.3} mm² Menge {flow:.3}, {:?}",
+            hole.area(),
+            hole.bounds()
+        );
+        if hole.area() > 0.06 || (flow - 1.0).abs() > 0.06 {
+            bad.push(stem);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}

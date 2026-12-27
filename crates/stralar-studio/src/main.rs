@@ -5,10 +5,13 @@
 #![allow(clippy::too_many_arguments)]
 
 mod app;
+mod arrange;
 mod camera;
 mod font;
 mod gfx;
 mod icons;
+mod mouse;
+mod parts;
 mod state;
 mod store;
 mod system;
@@ -20,6 +23,7 @@ mod view_parts;
 mod view_preview;
 mod view_side;
 mod view_simple;
+mod view_tools;
 mod view_top;
 mod widgets;
 mod window;

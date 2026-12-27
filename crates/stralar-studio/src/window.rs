@@ -287,7 +287,17 @@ impl ApplicationHandler<News> for Program {
             }
             WindowEvent::ThemeChanged(theme) if !self.told => self.set_dark(theme == Theme::Dark),
             WindowEvent::DroppedFile(path) => self.app.state.load(path),
-            WindowEvent::ModifiersChanged(m) => input.shift = m.state().shift_key(),
+            WindowEvent::ModifiersChanged(m) => {
+                let m = m.state();
+                input.shift = m.shift_key();
+                // Mit Alt dazu ist es auf manchen Tastaturen ein gewöhnliches Zeichen
+                input.command = !m.alt_key()
+                    && if cfg!(target_os = "macos") {
+                        m.super_key()
+                    } else {
+                        m.control_key()
+                    };
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let k = self.app.ui.scale;
                 self.app.ui.input.mouse = [position.x as f32 / k, position.y as f32 / k];
@@ -322,6 +332,14 @@ impl ApplicationHandler<News> for Program {
                     WinitKey::Named(NamedKey::ArrowDown) => Key::Down,
                     WinitKey::Named(NamedKey::ArrowLeft) => Key::Left,
                     WinitKey::Named(NamedKey::ArrowRight) => Key::Right,
+                    WinitKey::Character(c) if input.command => {
+                        match (c.to_lowercase().as_str(), input.shift) {
+                            ("z", false) => Key::Undo,
+                            ("z", true) | ("y", _) => Key::Redo,
+                            ("d", _) => Key::Copy,
+                            _ => return,
+                        }
+                    }
                     _ => {
                         if let Some(t) = &event.text {
                             input.typed.push_str(t);

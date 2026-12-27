@@ -1,3 +1,5 @@
+//! Ein Teil und seine Lage auf der Druckplatte.
+
 use crate::{Point, Triangle};
 use std::sync::Arc;
 
@@ -29,12 +31,21 @@ impl Bounds {
     }
 }
 
+/// Treffer eines Strahls: Entfernung und getroffenes Dreieck.
+#[derive(Debug, Clone, Copy)]
+pub struct Hit {
+    pub far: f32,
+    pub face: Triangle,
+}
+
 /// Ein Teil auf der Druckplatte. Es steht immer auf dem Bett.
 #[derive(Debug, Clone)]
 pub struct Part {
     pub name: String,
     mesh: Arc<Vec<Triangle>>,
     turn: Matrix,
+    /// Gespiegelt laufen die Ecken jedes Dreiecks andersherum.
+    mirrored: bool,
     pub scale: f32,
     /// Mitte auf der Druckplatte.
     pub at: [f32; 2],
@@ -57,6 +68,7 @@ impl Part {
             name,
             mesh: Arc::new(mesh),
             turn: UPRIGHT,
+            mirrored: false,
             scale: 1.0,
             at: [0.0; 2],
             bounds: b,
@@ -84,6 +96,13 @@ impl Part {
         m[b][a] = s;
         m[b][b] = c;
         self.turn = multiply(&m, &self.turn);
+        self.measure();
+    }
+
+    /// Spiegelt entlang einer Achse der Druckplatte.
+    pub fn mirror(&mut self, axis: usize) {
+        self.turn[axis] = self.turn[axis].map(|v| -v);
+        self.mirrored = !self.mirrored;
         self.measure();
     }
 
@@ -124,7 +143,11 @@ impl Part {
             face.flatten().any(|p| dot(*n, *p) > far - 0.01)
         });
         if let Some((n, _)) = best {
-            self.turn = onto(*n, [0.0, 0.0, -1.0]);
+            // Erst spiegeln, dann drehen: Ein gespiegeltes Teil bleibt gespiegelt
+            let mut flip = UPRIGHT;
+            flip[0][0] = if self.mirrored { -1.0 } else { 1.0 };
+            let turn = onto(apply(&flip, *n), [0.0, 0.0, -1.0]);
+            self.turn = multiply(&turn, &flip);
             self.measure();
         }
     }
@@ -155,10 +178,11 @@ impl Part {
     pub fn placed(&self) -> impl Iterator<Item = Triangle> + '_ {
         let o = self.offset();
         self.mesh.iter().map(move |t| {
-            t.map(|p| {
+            let [a, b, c] = t.map(|p| {
                 let q = scaled(apply(&self.turn, p), self.scale);
                 [q[0] + o[0], q[1] + o[1], q[2] + o[2]]
-            })
+            });
+            if self.mirrored { [a, c, b] } else { [a, b, c] }
         })
     }
 
@@ -166,8 +190,8 @@ impl Part {
         self.mesh.len()
     }
 
-    /// Entfernung, in der ein Strahl das Teil trifft.
-    pub fn hit(&self, from: Point, dir: Point) -> Option<f32> {
+    /// Wo ein Strahl das Teil zuerst trifft.
+    pub fn hit(&self, from: Point, dir: Point) -> Option<Hit> {
         let b = self.bounds();
         let (mut near, mut far) = (0.0f32, f32::MAX);
         for i in 0..3 {
@@ -179,8 +203,13 @@ impl Part {
             return None;
         }
         self.placed()
-            .filter_map(|t| ray(from, dir, &t))
-            .min_by(f32::total_cmp)
+            .filter_map(|face| {
+                Some(Hit {
+                    far: ray(from, dir, &face)?,
+                    face,
+                })
+            })
+            .min_by(|a, b| a.far.total_cmp(&b.far))
     }
 }
 
@@ -302,11 +331,31 @@ mod tests {
     }
 
     #[test]
+    fn a_mirrored_part_stays_solid_and_mirrored() {
+        let mut p = Part::new("Keil".into(), fixed(wedge()));
+        let volume =
+            |p: &Part| -> f32 { p.placed().map(|[a, b, c]| dot(a, cross3(b, c)) / 6.0).sum() };
+        let (before, first) = (volume(&p), p.placed().next().unwrap());
+        assert!(before > 0.0);
+        for axis in 0..3 {
+            p.mirror(axis);
+            assert!((volume(&p) - before).abs() < before * 1e-3);
+            p.lay_flat();
+            assert!((volume(&p) - before).abs() < before * 1e-3);
+            assert!((p.size()[2] - 10.0).abs() < 1e-2);
+        }
+        let mut q = Part::new("Keil".into(), fixed(wedge()));
+        q.mirror(1);
+        q.mirror(1);
+        assert_eq!(q.placed().next().unwrap(), first);
+    }
+
+    #[test]
     fn a_ray_from_above_hits_the_top() {
         let mut p = Part::new("Keil".into(), fixed(wedge()));
         p.lay_flat();
         let hit = p.hit([0.0, 0.0, 100.0], [0.0, 0.0, -1.0]).unwrap();
-        assert!((hit - 90.0).abs() < 1.0);
+        assert!((hit.far - 90.0).abs() < 1.0);
         assert!(p.hit([50.0, 0.0, 100.0], [0.0, 0.0, -1.0]).is_none());
     }
 }

@@ -15,7 +15,7 @@ Eine Verbindung zum Drucker gibt es noch nicht.
 | Ordner | Aufgabe |
 | --- | --- |
 | `crates/stralar-data` | Drucker, Profile, Filamente und alle Einstellungen |
-| `crates/stralar-mesh` | Teile laden, drehen, skalieren |
+| `crates/stralar-mesh` | Teile laden, drehen, spiegeln, zerschneiden |
 | `crates/stralar-gcode` | G-Code lesen, prüfen, Fortschritt neu schreiben |
 | `crates/stralar-core` | der Rechenkern: [docs/KERN.md](docs/KERN.md) |
 | `crates/stralar-engine` | Einstellungen für den Kern, daraus geprüfter G-Code |

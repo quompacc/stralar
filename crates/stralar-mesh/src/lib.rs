@@ -1,10 +1,13 @@
 #![forbid(unsafe_code)]
-//! Körper aus Dreiecken: laden, stellen, sichern.
+//! Körper aus Dreiecken: laden, stellen, zerteilen.
 
+mod fill;
 mod part;
+mod split;
 mod stl;
 
-pub use part::{Bounds, Part};
+pub use part::{Bounds, Hit, Part};
+pub use split::SplitError;
 pub use stl::{LoadError, load_stl};
 
 pub type Point = [f32; 3];

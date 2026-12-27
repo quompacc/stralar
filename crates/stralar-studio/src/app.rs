@@ -2,12 +2,14 @@
 
 use crate::camera::sub;
 use crate::font::Weight::{Bold, Regular};
-use crate::gfx::{Beads, Gfx, Mesh, Scene, Vertex};
+use crate::gfx::{Bead, Beads, Gfx, Mesh, Scene, Vertex};
 use crate::icons::Icon;
+use crate::mouse::Drag;
 use crate::state::{Ask, Page, State, Tool};
-use crate::theme::{Theme, rgb};
+use crate::theme::{Color, Theme, rgb};
 use crate::ui::{Key, Rect, Ui, rect};
 use crate::view_side::color;
+use crate::view_tools;
 use crate::widgets::mix;
 use crate::{
     view_expert, view_filament, view_parts, view_preview, view_side, view_simple, view_top,
@@ -17,18 +19,6 @@ use stralar_engine::Sliced;
 use stralar_gcode::Kind;
 use stralar_mesh::Part;
 
-/// Was die Maus in der 3D-Ansicht gerade tut.
-#[derive(Clone, Copy)]
-enum Drag {
-    Part {
-        index: usize,
-        grab: [f32; 2],
-        height: f32,
-    },
-    Orbit,
-    Pan,
-}
-
 struct Shown {
     sliced: Arc<Sliced>,
     hidden: Vec<Kind>,
@@ -36,18 +26,22 @@ struct Shown {
     starts: Vec<u32>,
 }
 
+/// Woran sich die Schnittlinie erkennen lässt: Teile, Teil, Achse, Stelle und Ort.
+type CutAt = (u64, usize, usize, f32, [f32; 2]);
+
 pub struct App {
     pub state: State,
     pub ui: Ui,
     /// Rechte oder mittlere Taste.
     pub second: bool,
     /// Rad über der 3D-Ansicht.
-    area: Rect,
-    drag: Option<Drag>,
-    last: [f32; 2],
+    pub(crate) area: Rect,
+    pub(crate) drag: Option<Drag>,
+    pub(crate) last: [f32; 2],
     meshes: Vec<Mesh>,
     meshes_version: Option<u64>,
     shown: Option<Shown>,
+    seam: Option<(CutAt, Option<Beads>)>,
 }
 
 pub fn vertices(part: &Part) -> Vec<Vertex> {
@@ -78,6 +72,7 @@ impl App {
             meshes: Vec::new(),
             meshes_version: None,
             shown: None,
+            seam: None,
         }
     }
 
@@ -128,6 +123,9 @@ impl App {
                     };
                     scene.parts.push((mesh, [p.at[0], p.at[1], 0.0], c));
                 }
+                if let Some((_, Some(b))) = &self.seam {
+                    scene.beads = Some((b, 0..b.count));
+                }
             }
             scene
         });
@@ -161,6 +159,7 @@ impl App {
                 view_preview::panel(ui, s, side, clock);
             }
             Page::Prepare => {
+                view_tools::measured(ui, s, area);
                 if s.expert {
                     view_expert::panel(ui, s, side, &run);
                 } else {
@@ -170,7 +169,7 @@ impl App {
                 if s.parts.is_empty() {
                     empty(ui, s, area);
                 }
-                view_top::tools(ui, s, area);
+                view_tools::tools(ui, s, area);
                 view_top::views(ui, s, area);
             }
         }
@@ -180,124 +179,6 @@ impl App {
             self.state.aspect = self.area.w / self.area.h.max(1.0);
             self.mouse();
             self.keys();
-        }
-    }
-
-    /// Punkt der Maus in der Ansicht, −1 bis 1.
-    fn spot(&self) -> [f32; 2] {
-        let (m, a) = (self.ui.input.mouse, self.area);
-        [
-            (m[0] - a.x) / a.w * 2.0 - 1.0,
-            1.0 - (m[1] - a.y) / a.h * 2.0,
-        ]
-    }
-
-    fn mouse(&mut self) {
-        let m = self.ui.input.mouse;
-        let moved = [m[0] - self.last[0], m[1] - self.last[1]];
-        self.last = m;
-        let [x, y] = self.spot();
-        let inside = self.area.has(m) && self.ui.popup.is_none();
-        if self.ui.input.pressed && inside && !self.ui.used {
-            self.ui.used = true;
-            self.ui.edit = None;
-            let (from, dir) = self.state.camera.ray(x, y, self.state.aspect);
-            let parts = if self.state.page == Page::Prepare {
-                &self.state.parts[..]
-            } else {
-                &[]
-            };
-            let hit = parts
-                .iter()
-                .enumerate()
-                .filter_map(|(i, p)| Some((i, p.hit(from, dir)?)))
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            self.drag = Some(match hit {
-                Some((index, far)) => {
-                    let height = from[2] + dir[2] * far;
-                    let at = self.state.parts[index].at;
-                    let grab = [
-                        from[0] + dir[0] * far - at[0],
-                        from[1] + dir[1] * far - at[1],
-                    ];
-                    self.state.selected = Some(index);
-                    Drag::Part {
-                        index,
-                        grab,
-                        height,
-                    }
-                }
-                None => {
-                    if self.state.page == Page::Prepare {
-                        self.state.selected = None;
-                    }
-                    if self.ui.input.shift {
-                        Drag::Pan
-                    } else {
-                        Drag::Orbit
-                    }
-                }
-            });
-        } else if self.second && self.drag.is_none() && inside {
-            self.drag = Some(Drag::Pan);
-        } else if !self.ui.input.down && !self.second {
-            self.drag = None;
-        }
-        if moved != [0.0; 2] {
-            match self.drag {
-                Some(Drag::Orbit) => self.state.camera.orbit(moved[0], moved[1]),
-                Some(Drag::Pan) => self.state.camera.pan(moved[0], moved[1], self.area.h),
-                Some(Drag::Part {
-                    index,
-                    grab,
-                    height,
-                }) if self.state.tool == Tool::Move => {
-                    if let Some(p) = self.state.camera.on_plane(x, y, self.state.aspect, height) {
-                        let bed = &self.state.printer.bed_size;
-                        let at = [
-                            (p[0] - grab[0]).clamp(0.0, bed.x),
-                            (p[1] - grab[1]).clamp(0.0, bed.y),
-                        ];
-                        self.state.parts[index].at = at;
-                        // Nur verschoben: Das Netz auf der Grafikkarte bleibt gültig
-                        self.state.changed();
-                    }
-                }
-                _ => {}
-            }
-        }
-        if inside && self.ui.input.wheel == 0.0 {
-            return;
-        }
-        if inside {
-            self.state.camera.zoom(self.ui.wheel_rest());
-        }
-    }
-
-    fn keys(&mut self) {
-        if self.ui.edit.is_some() || self.state.page != Page::Prepare {
-            return;
-        }
-        let Some(i) = self.state.selected else { return };
-        for k in self.ui.input.keys.clone() {
-            let by = match k {
-                Key::Delete | Key::Backspace => {
-                    self.state.remove(i);
-                    return;
-                }
-                Key::Escape => {
-                    self.state.selected = None;
-                    return;
-                }
-                Key::Left => [-1.0, 0.0],
-                Key::Right => [1.0, 0.0],
-                Key::Up => [0.0, 1.0],
-                Key::Down => [0.0, -1.0],
-                Key::Enter | Key::Tab => continue,
-            };
-            let at = &mut self.state.parts[i].at;
-            *at = [at[0] + by[0], at[1] + by[1]];
-            self.state.changed();
         }
     }
 
@@ -311,6 +192,23 @@ impl App {
                 .map(|p| gfx.load_mesh(&vertices(p)))
                 .collect();
             self.meshes_version = Some(self.state.parts_version);
+        }
+        let s = &self.state;
+        let cut = s
+            .selected
+            .filter(|_| s.tool == Tool::Cut && s.page == Page::Prepare)
+            .map(|i| {
+                (
+                    s.parts_version,
+                    i,
+                    s.cut_axis,
+                    s.cut_place(i),
+                    s.parts[i].at,
+                )
+            });
+        if cut != self.seam.as_ref().map(|c| c.0) {
+            let color = self.ui.theme.warning;
+            self.seam = cut.map(|c| (c, gfx.load_beads(&seam(&s.parts[c.1], c.2, c.3, color))));
         }
         match &self.state.sliced {
             None => self.shown = None,
@@ -331,6 +229,48 @@ impl App {
             }
         }
     }
+}
+
+/// Die Schnittlinie auf dem Teil und ein Rahmen darum, `at` ab der unteren Kante.
+fn seam(part: &Part, axis: usize, at: f32, color: Color) -> Vec<Bead> {
+    let b = part.bounds();
+    let at = b.min[axis] + at;
+    let size = part.size();
+    let wide = (size[0].max(size[1]).max(size[2]) / 200.0).clamp(0.15, 1.5);
+    let mut lines = part.outline(axis, at);
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let corner = |i: usize| {
+        let mut p = [at; 3];
+        let out = 12.0 * wide;
+        p[u] = if i == 0 || i == 3 {
+            b.min[u] - out
+        } else {
+            b.max[u] + out
+        };
+        p[v] = if i < 2 {
+            b.min[v] - out
+        } else {
+            b.max[v] + out
+        };
+        // Unter dem Bett ist nichts zu sehen
+        p[2] = p[2].max(0.0);
+        p
+    };
+    lines.extend((0..4).map(|i| [corner(i), corner((i + 1) % 4)]));
+    let color = color.map(|c| (c * 255.0) as u8);
+    lines
+        .into_iter()
+        .map(|l| {
+            // Bahnen hängen unter ihrer Höhe, die Linie soll mittig liegen
+            let [a, b] = l.map(|p| [p[0], p[1], p[2] + wide / 2.0]);
+            Bead {
+                a,
+                b,
+                size: [wide, wide],
+                color,
+            }
+        })
+        .collect()
 }
 
 /// Wie viele Bahnen bis zu dieser Stelle zu sehen sind.

@@ -55,6 +55,9 @@ pub enum Key {
     Down,
     Left,
     Right,
+    Undo,
+    Redo,
+    Copy,
 }
 
 pub type Id = u64;
@@ -79,6 +82,8 @@ pub struct Input {
     pub keys: Vec<Key>,
     pub typed: String,
     pub shift: bool,
+    /// Strg, auf dem Mac die Befehlstaste.
+    pub command: bool,
 }
 
 pub(crate) struct Edit {
@@ -245,24 +250,29 @@ impl Ui {
     }
 
     pub fn icon(&mut self, icon: Icon, x: f32, y: f32, size: f32, color: Color) {
-        let (k, s) = (size / 24.0, self.scale);
-        let half = 0.85 * k * s;
+        let k = size / 24.0;
         for [ax, ay, bx, by] in strokes(icon) {
-            let (ax, ay, bx, by) = (x + ax * k, y + ay * k, x + bx * k, y + by * k);
-            let g = 1.5 * k + 1.0;
-            let r = rect(
-                ax.min(bx) - g,
-                ay.min(by) - g,
-                (ax - bx).abs() + 2.0 * g,
-                (ay - by).abs() + 2.0 * g,
-            );
-            self.push(
-                r,
+            self.line(
+                [x + ax * k, y + ay * k],
+                [x + bx * k, y + by * k],
+                1.7 * k,
                 color,
-                [ax * s, ay * s, bx * s, by * s],
-                [2.0, half.max(0.6), 0.0, 0.0],
             );
         }
+    }
+
+    /// Ein Strich mit runden Enden.
+    pub fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, color: Color) {
+        let s = self.scale;
+        let g = width + 1.0;
+        let r = rect(
+            a[0].min(b[0]) - g,
+            a[1].min(b[1]) - g,
+            (a[0] - b[0]).abs() + 2.0 * g,
+            (a[1] - b[1]).abs() + 2.0 * g,
+        );
+        let ends = [a[0] * s, a[1] * s, b[0] * s, b[1] * s];
+        self.push(r, color, ends, [2.0, (width * s / 2.0).max(0.6), 0.0, 0.0]);
     }
 
     pub fn width(&self, text: &str, size: f32, weight: Weight) -> f32 {

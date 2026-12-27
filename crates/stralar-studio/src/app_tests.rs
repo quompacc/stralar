@@ -59,6 +59,12 @@ impl Bench {
         self.frame();
     }
 
+    /// Klickt ein Werkzeug links oben an.
+    fn tool(&mut self, name: &str) {
+        let i = crate::view_tools::LIST.iter().position(|t| t.1 == name);
+        self.click(80.0, 104.0 + 36.0 * i.expect("a tool") as f32);
+    }
+
     fn write(&mut self, text: &str) {
         self.app.ui.input.typed.push_str(text);
         self.frame();
@@ -218,7 +224,7 @@ fn a_part_can_be_picked_moved_and_removed() {
     b.app.state.look_at_parts();
     b.frame();
     // Drehen geht erst mit einem ausgewählten Teil, der Knopf ist aber da
-    b.click(80.0, 196.0);
+    b.tool("Drehen");
     assert!(b.app.state.message.take().is_some());
     b.frame();
     let middle = [470.0, 64.0 + 398.0];
@@ -241,6 +247,70 @@ fn a_part_can_be_picked_moved_and_removed() {
     b.app.ui.input.keys.push(Key::Delete);
     b.frame();
     assert!(b.app.state.parts.is_empty());
+}
+
+/// Schneiden, Messen, Spiegeln und der Weg zurück, alles mit der Maus.
+#[test]
+fn the_tools_work_from_the_window() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = Bench::new(theme) else {
+            return;
+        };
+        b.app.state.add(table());
+        b.app.state.look_at_parts();
+        b.frame();
+        let top = |b: &Bench, p: [f32; 3]| {
+            let at = b.app.state.parts[0].at;
+            let p = [at[0] + p[0], at[1] + p[1], p[2]];
+            crate::mouse::on_screen(&b.app.state, b.app.area, p).unwrap()
+        };
+        b.tool("Schneiden");
+        b.frame();
+        assert_eq!(b.app.state.cut_place(0), 15.0, "the middle comes first");
+        // Ein Klick auf die Vorderkante der Tischplatte legt den Schnitt dorthin
+        let [x, y] = top(&b, [0.0, -20.0, 27.0]);
+        b.click(x, y);
+        assert!((b.app.state.cut_place(0) - 27.0).abs() < 0.5);
+        b.app.state.cut_at = Some(12.0);
+        b.picture(&format!("{look}-schneiden"));
+        b.click(300.0, 578.0);
+        assert_eq!(b.app.state.parts.len(), 2);
+        assert_eq!(b.app.state.parts[0].size()[2].round(), 12.0);
+        b.picture(&format!("{look}-geschnitten"));
+        b.app.ui.input.keys.push(Key::Undo);
+        b.frame();
+        assert_eq!(b.app.state.parts.len(), 1);
+
+        b.tool("Messen");
+        for p in [[-30.0, -20.0, 30.0], [30.0, -20.0, 30.0]] {
+            // Etwas daneben, aber noch auf der Platte: Der Punkt rastet an der Ecke ein
+            let [x, y] = top(&b, [p[0] * 0.98, p[1] * 0.98, p[2]]);
+            b.click(x, y);
+        }
+        let [p, q] = b.app.state.measured[..] else {
+            panic!("two points");
+        };
+        assert!((p[0] - q[0]).abs() > 59.99 && (p[1] - q[1]).abs() < 0.01);
+        b.picture(&format!("{look}-messen"));
+        // Ziehen dreht nur den Blick, es setzt keinen Punkt
+        b.app.ui.input.mouse = [470.0, 500.0];
+        (b.app.ui.input.pressed, b.app.ui.input.down) = (true, true);
+        b.frame();
+        b.app.ui.input.mouse = [520.0, 500.0];
+        b.frame();
+        b.app.ui.input.down = false;
+        b.frame();
+        assert_eq!(b.app.state.measured, [p, q]);
+
+        b.tool("Spiegeln");
+        b.picture(&format!("{look}-spiegeln"));
+        b.tool("Verdoppeln");
+        b.tool("Verdoppeln");
+        b.tool("Anordnen");
+        assert!(b.app.state.parts.iter().all(|p| b.app.state.on_plate(p)));
+        b.app.state.look_at_parts();
+        b.picture(&format!("{look}-angeordnet"));
+    }
 }
 
 /// Drucker, Material und die Ansicht bleiben beim Wechsel an ihrem Ort.

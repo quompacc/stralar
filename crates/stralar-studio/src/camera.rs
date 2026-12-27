@@ -120,6 +120,14 @@ impl Camera {
         (t.is_finite() && t > 0.0).then(|| [o[0] + d[0] * t, o[1] + d[1] * t])
     }
 
+    /// Wo ein Punkt in der Ansicht erscheint, −1 bis 1. `None` hinter der Kamera.
+    pub fn project(&self, p: Vec3, aspect: f32) -> Option<[f32; 2]> {
+        let m = self.matrix(aspect);
+        let v: [f32; 4] =
+            std::array::from_fn(|i| m[0][i] * p[0] + m[1][i] * p[1] + m[2][i] * p[2] + m[3][i]);
+        (v[3] > 0.0).then(|| [v[0] / v[3], v[1] / v[3]])
+    }
+
     pub fn matrix(&self, aspect: f32) -> [[f32; 4]; 4] {
         let (f, r, u) = self.axes();
         let e = self.eye();
@@ -169,7 +177,7 @@ mod tests {
     #[test]
     fn a_ray_hits_the_point_it_shows() {
         let c = Camera::fit(Side::Free, [0.0; 3], [256.0, 256.0, 100.0], 1.5);
-        let q = project(&c, [60.0, 90.0, 0.0], 1.5);
+        let q = c.project([60.0, 90.0, 0.0], 1.5).unwrap();
         let hit = c.on_plane(q[0], q[1], 1.5, 0.0).unwrap();
         assert!(
             (hit[0] - 60.0).abs() < 0.05 && (hit[1] - 90.0).abs() < 0.05,

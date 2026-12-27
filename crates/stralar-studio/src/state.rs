@@ -1,8 +1,8 @@
 //! Der Zustand des Programms, ohne alles, was mit Zeichnen zu tun hat.
 
 use crate::camera::{Camera, Side};
+use crate::parts::{History, Keep};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use stralar_data::{
@@ -10,7 +10,7 @@ use stralar_data::{
 };
 use stralar_engine::{Cancel, Error, Job, Sliced, Slot, slice};
 use stralar_gcode::Kind;
-use stralar_mesh::{Bounds, Part, load_stl};
+use stralar_mesh::{Bounds, Part, Point};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -25,6 +25,9 @@ pub enum Tool {
     Move,
     Turn,
     Size,
+    Mirror,
+    Cut,
+    Measure,
 }
 
 pub enum Work {
@@ -57,6 +60,15 @@ pub struct State {
     pub parts: Vec<Part>,
     pub selected: Option<usize>,
     pub tool: Tool,
+    pub history: History,
+    /// Winkel, um den das Werkzeug „Drehen“ dreht.
+    pub turn_by: f32,
+    /// Achse und Stelle des Schnitts ab der unteren Kante des Teils, `None` ist die Mitte.
+    pub cut_axis: usize,
+    pub cut_at: Option<f32>,
+    pub cut_keep: Keep,
+    /// Angeklickte Punkte beim Messen, höchstens zwei.
+    pub measured: Vec<Point>,
     pub camera: Camera,
     pub work: Work,
     pub sliced: Option<Arc<Sliced>>,
@@ -114,6 +126,12 @@ impl State {
             parts: Vec::new(),
             selected: None,
             tool: Tool::Move,
+            history: History::default(),
+            turn_by: 90.0,
+            cut_axis: 2,
+            cut_at: None,
+            cut_keep: Keep::Both,
+            measured: Vec::new(),
             camera: Camera {
                 yaw: 0.0,
                 pitch: 0.0,
@@ -151,6 +169,12 @@ impl State {
 
     pub fn parts_changed(&mut self) {
         self.parts_version += 1;
+        self.moved();
+    }
+
+    /// Ein Teil liegt woanders, seine Form ist dieselbe.
+    pub fn moved(&mut self) {
+        self.measured.clear();
         self.changed();
     }
 
@@ -162,6 +186,8 @@ impl State {
         }
         let old = [self.printer.bed_size.x / 2.0, self.printer.bed_size.y / 2.0];
         self.printer = printer;
+        // Die alten Plätze gehören zu einer anderen Platte
+        self.history = History::default();
         let near = compatible(printer)
             .into_iter()
             .find(|p| p.short_name() == self.process.short_name())
@@ -277,91 +303,6 @@ impl State {
                 .set(Place::Process, "infillDensity", json!(fill));
         }
         self.changed();
-    }
-
-    // ---- Teile ----------------------------------------------------------------
-
-    pub fn load(&mut self, path: PathBuf) {
-        let name = path
-            .file_stem()
-            .map_or_else(|| "Teil".into(), |s| s.to_string_lossy().into_owned());
-        let result = std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|b| load_stl(&b).map_err(|e| e.to_string()));
-        match result {
-            Ok(mesh) => self.add(Part::new(name, mesh)),
-            Err(e) => self.message = Some(format!("{name}: {e}")),
-        }
-    }
-
-    pub fn add(&mut self, mut part: Part) {
-        part.at = self.free_place(part.size());
-        self.parts.push(part);
-        self.selected = Some(self.parts.len() - 1);
-        self.page = Page::Prepare;
-        if self.parts.len() == 1 {
-            self.look_at_parts();
-        }
-        self.parts_changed();
-    }
-
-    /// Ein freier Platz, möglichst nah an der Mitte.
-    fn free_place(&self, size: [f32; 3]) -> [f32; 2] {
-        let bed = &self.printer.bed_size;
-        let mid = [bed.x / 2.0, bed.y / 2.0];
-        let half = [size[0] / 2.0 + 4.0, size[1] / 2.0 + 4.0];
-        let free = |at: [f32; 2]| {
-            self.parts.iter().all(|p| {
-                let b = p.bounds();
-                at[0] + half[0] < b.min[0]
-                    || at[0] - half[0] > b.max[0]
-                    || at[1] + half[1] < b.min[1]
-                    || at[1] - half[1] > b.max[1]
-            })
-        };
-        let mut best: Option<([f32; 2], f32)> = None;
-        let mut y = half[1];
-        while y <= bed.y - half[1] {
-            let mut x = half[0];
-            while x <= bed.x - half[0] {
-                let d = (x - mid[0]).hypot(y - mid[1]);
-                if best.is_none_or(|b| d < b.1) && free([x, y]) {
-                    best = Some(([x, y], d));
-                }
-                x += 5.0;
-            }
-            y += 5.0;
-        }
-        if free(mid) {
-            mid
-        } else {
-            best.map_or(mid, |b| b.0)
-        }
-    }
-
-    pub fn remove(&mut self, i: usize) {
-        self.parts.remove(i);
-        self.selected = None;
-        self.parts_changed();
-    }
-
-    pub fn copy(&mut self, i: usize) {
-        let part = self.parts[i].clone();
-        self.add(part);
-    }
-
-    pub fn edit(&mut self, i: usize, f: impl FnOnce(&mut Part)) {
-        f(&mut self.parts[i]);
-        self.parts_changed();
-    }
-
-    pub fn on_plate(&self, p: &Part) -> bool {
-        let (b, bed) = (p.bounds(), &self.printer.bed_size);
-        b.min[0] >= 0.0
-            && b.min[1] >= 0.0
-            && b.max[0] <= bed.x
-            && b.max[1] <= bed.y
-            && b.max[2] <= bed.z
     }
 
     // ---- Blick ------------------------------------------------------------------

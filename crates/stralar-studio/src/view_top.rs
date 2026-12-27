@@ -3,10 +3,9 @@
 use crate::camera::Side;
 use crate::font::Weight::{Bold, Regular};
 use crate::icons::Icon;
-use crate::state::{Ask, Page, State, Tool};
-use crate::theme::Color;
+use crate::state::{Page, State};
 use crate::ui::{Rect, Ui, rect};
-use crate::widgets::ui_id;
+use crate::widgets::mix;
 
 pub const TOP: f32 = 64.0;
 
@@ -19,7 +18,11 @@ pub fn top(ui: &mut Ui, s: &mut State) {
     ui.text(52.0, 32.0, 15.0, Bold, t.text, "Stralar Studio");
     if let Some(p) = s.parts.first() {
         let more = if s.parts.len() > 1 {
-            format!("{} und {} weitere", p.name, s.parts.len() - 1)
+            {
+                let n = s.parts.len() - 1;
+                let end = if n == 1 { "weiteres" } else { "weitere" };
+                format!("{} und {n} {end}", p.name)
+            }
         } else {
             p.name.clone()
         };
@@ -52,162 +55,7 @@ pub fn top(ui: &mut Ui, s: &mut State) {
     }
 }
 
-/// Werkzeuge für Teile. Jedes steht mit Namen da, immer an derselben Stelle. Ohne
-/// ausgewähltes Teil sind alle bis auf „Hinzufügen“ blass.
-pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
-    let t = ui.theme;
-    let chosen = s.selected;
-    let list = [
-        (Icon::Plus, "Hinzufügen"),
-        (Icon::Move, "Bewegen"),
-        (Icon::Turn, "Drehen"),
-        (Icon::Size, "Größe"),
-        (Icon::Flat, "Flach legen"),
-        (Icon::Copy, "Verdoppeln"),
-        (Icon::Trash, "Entfernen"),
-    ];
-    let r = rect(
-        area.x + 16.0,
-        area.y + 16.0,
-        162.0,
-        list.len() as f32 * 44.0 + 12.0,
-    );
-    ui.panel(r, 14.0, t.surface, t.border);
-    for (i, (icon, name)) in list.into_iter().enumerate() {
-        let c = rect(r.x + 6.0, r.y + 6.0 + i as f32 * 44.0, r.w - 12.0, 44.0);
-        let on = chosen.is_some()
-            && matches!(
-                (i, s.tool),
-                (1, Tool::Move) | (2, Tool::Turn) | (3, Tool::Size)
-            );
-        let ready = i == 0 || chosen.is_some();
-        if on || (ready && ui.hovers(c)) {
-            ui.fill(c, 10.0, if on { t.selected } else { t.raised });
-        }
-        let pale = |mut c: Color| {
-            c[3] *= if ready { 1.0 } else { 0.4 };
-            c
-        };
-        let ink = pale(if on { t.accent } else { t.dim });
-        ui.icon(icon, c.x + 10.0, c.y + 12.0, 20.0, ink);
-        ui.text(
-            c.x + 40.0,
-            c.y + 22.0,
-            14.0,
-            if on { Bold } else { Regular },
-            pale(t.text),
-            name,
-        );
-        if ui.pressed(c) {
-            match (i, chosen) {
-                (0, _) => s.ask = Some(Ask::Open),
-                (_, None) => s.message = Some("Erst ein Teil anklicken".into()),
-                (1, _) => s.tool = Tool::Move,
-                (2, _) => s.tool = Tool::Turn,
-                (3, _) => s.tool = Tool::Size,
-                (4, Some(p)) => s.edit(p, |p| p.lay_flat()),
-                (5, Some(p)) => s.copy(p),
-                (6, Some(p)) => s.remove(p),
-                _ => {}
-            }
-        }
-    }
-    ui.block(r);
-    if let Some(p) = s.selected {
-        tool_panel(ui, s, p, r.x, r.bottom() + 8.0);
-    }
-}
-
-fn tool_panel(ui: &mut Ui, s: &mut State, p: usize, x: f32, y: f32) {
-    let t = ui.theme;
-    let show = |v: f32| format!("{:.1}", v).trim_end_matches(".0").replace('.', ",");
-    let read = |t: String| {
-        t.trim()
-            .replace(',', ".")
-            .parse::<f32>()
-            .ok()
-            .filter(|v| v.is_finite())
-    };
-    match s.tool {
-        Tool::Move => {
-            let r = rect(x, y, 246.0, 48.0);
-            ui.panel(r, 12.0, t.surface, t.border);
-            for (i, name) in ["X", "Y"].into_iter().enumerate() {
-                let fx = r.x + 12.0 + i as f32 * 114.0;
-                ui.text(fx, r.y + 24.0, 14.0, Bold, t.dim, name);
-                let at = s.parts[p].at[i];
-                if let Some(v) = ui
-                    .field(
-                        ui_id(["mx", "my"][i]),
-                        rect(fx + 18.0, r.y + 7.0, 88.0, 34.0),
-                        &show(at),
-                        "mm",
-                        false,
-                        None,
-                    )
-                    .and_then(read)
-                {
-                    s.edit(p, |p| p.at[i] = v.clamp(-1000.0, 1000.0));
-                }
-            }
-            ui.block(r);
-        }
-        Tool::Turn => {
-            let r = rect(x, y, 294.0, 48.0);
-            ui.panel(r, 12.0, t.surface, t.border);
-            for (i, name) in ["X", "Y", "Z"].into_iter().enumerate() {
-                if ui.button(
-                    rect(r.x + 7.0 + i as f32 * 94.0, r.y + 6.0, 90.0, 36.0),
-                    None,
-                    &format!("{name} um 90°"),
-                    false,
-                    true,
-                ) {
-                    let by = if ui.input.shift { -90.0 } else { 90.0 };
-                    s.edit(p, |p| p.turn(i, by));
-                }
-            }
-            ui.block(r);
-        }
-        Tool::Size => {
-            let size = s.parts[p].size();
-            let r = rect(x, y, 354.0, 48.0);
-            ui.panel(r, 12.0, t.surface, t.border);
-            let percent = s.parts[p].scale * 100.0;
-            if let Some(v) = ui
-                .field(
-                    ui_id("scale"),
-                    rect(r.x + 7.0, r.y + 7.0, 96.0, 34.0),
-                    &show(percent),
-                    "%",
-                    false,
-                    None,
-                )
-                .and_then(read)
-                .filter(|v| *v >= 1.0)
-            {
-                s.edit(p, |p| p.set_scale(v / 100.0));
-            }
-            let text = format!(
-                "{} × {} × {} mm",
-                show(size[0]),
-                show(size[1]),
-                show(size[2])
-            );
-            ui.text_in(
-                r.x + 116.0,
-                r.y + 24.0,
-                r.w - 124.0,
-                14.0,
-                Regular,
-                t.dim,
-                &text,
-            );
-            ui.block(r);
-        }
-    }
-}
-
+/// Blickrichtungen und, nur beim Vorbereiten, der Weg zurück.
 pub fn views(ui: &mut Ui, s: &mut State, area: Rect) {
     let t = ui.theme;
     let names = ["Teile", "Platte", "Oben", "Vorne", "Seite"];
@@ -234,6 +82,37 @@ pub fn views(ui: &mut Ui, s: &mut State, area: Rect) {
                 3 => s.look(Side::Front),
                 _ => s.look(Side::Right),
             }
+        }
+        x += w;
+    }
+    ui.block(r);
+    if s.page == Page::Prepare {
+        steps(ui, s, r.right() + 10.0, r.y);
+    }
+}
+
+fn steps(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
+    let t = ui.theme;
+    let list = [(Icon::Undo, "Rückgängig"), (Icon::Redo, "Wiederholen")];
+    let widths = list.map(|(_, n)| ui.width(n, 13.0, Regular) + 50.0);
+    let r = rect(x, y, widths.iter().sum::<f32>() + 8.0, 44.0);
+    ui.panel(r, 12.0, t.surface, t.border);
+    let mut x = r.x + 4.0;
+    for (i, ((icon, name), w)) in list.into_iter().zip(widths).enumerate() {
+        let c = rect(x, r.y + 4.0, w, 36.0);
+        let ready = s.history.can()[i];
+        if ready && ui.hovers(c) {
+            ui.fill(c, 8.0, t.raised);
+        }
+        let ink = if ready {
+            t.dim
+        } else {
+            mix(t.dim, t.surface, 0.6)
+        };
+        ui.icon(icon, c.x + 11.0, c.y + 9.0, 18.0, ink);
+        ui.text(c.x + 37.0, c.y + 18.0, 13.0, Regular, ink, name);
+        if ui.pressed(c) && ready {
+            if i == 0 { s.undo() } else { s.redo() }
         }
         x += w;
     }

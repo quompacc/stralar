@@ -174,8 +174,8 @@ anderen suchen die Datei an anderer Stelle.
   ausgeschalteter Materialeinheit.
 - Ohne Entwicklermodus nimmt neuere Firmware Aufträge nur vom Hersteller an. Der Drucker meldet das (`fun`).
 
-Zustand und Kamera sind an einem X1 Carbon geprüft, das Senden bisher nur an einem nachgestellten Drucker
-und einem OpenSSL-Server.
+Erster echter Druck am 27.12.2026 auf einem X1 Carbon, ein Material aus der Materialeinheit: Vorschaubild auf
+dem Display, 100 % erst mit dem Endablauf. Mehrere Materialien und die Außenspule sind nur nachgestellt geprüft.
 
 ## 3MF-Dateien
 

@@ -1,0 +1,121 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pattern {
+    Lines,
+    Grid,
+    Triangles,
+    Honeycomb,
+    Gyroid,
+    Concentric,
+}
+
+/// Maße und Vorgaben für die Bahnen. Längen in Millimetern, Winkel in Grad.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Params {
+    pub layer_height: f64,
+    pub first_layer_height: f64,
+    /// Grundbreite, gilt für alles ohne eigene Angabe.
+    pub line_width: f64,
+    pub outer_wall_width: f64,
+    pub inner_wall_width: f64,
+    pub sparse_width: f64,
+    pub solid_width: f64,
+    pub top_width: f64,
+    /// Ersetzt in der ersten Schicht alle Breiten.
+    pub first_layer_width: Option<f64>,
+
+    pub walls: usize,
+    /// Auch Lücken behalten, die schmaler sind als eine Bahn.
+    pub thin_walls: bool,
+    pub bottom_layers: usize,
+    pub top_layers: usize,
+    pub top_pattern: Pattern,
+    pub bottom_pattern: Pattern,
+
+    /// Anteil der gefüllten Fläche, 0 bis 1.
+    pub density: f64,
+    pub pattern: Pattern,
+    pub angle: f64,
+    pub solid_angle: f64,
+    /// Drehung jeder zweiten Schicht.
+    pub alternate: f64,
+    /// Jede zweite Schicht spiegeln statt drehen.
+    pub mirror: bool,
+    /// Zusätzliche Drehung je Schicht.
+    pub turn: f64,
+    /// Versatz je Schicht, in Bahnbreiten.
+    pub shift: f64,
+    /// So weit reicht die Füllung in die Wand, in Bahnbreiten.
+    pub overlap: f64,
+    /// Kleinere Füllflächen werden voll gedruckt, in mm².
+    pub smallest_sparse: f64,
+    /// Volle Schichten unter Decken, die auf Füllung liegen.
+    pub under_ceiling: f64,
+    /// Längere Brücken gelten als normale Fläche, 0 ohne Grenze.
+    pub longest_bridge: f64,
+
+    pub outline: f64,
+    pub holes: f64,
+    /// Einzug der ersten Schicht.
+    pub elephant_foot: f64,
+    /// Kleinstes Detail der Umrisse.
+    pub resolution: f64,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self {
+            layer_height: 0.2,
+            first_layer_height: 0.2,
+            line_width: 0.4,
+            outer_wall_width: 0.4,
+            inner_wall_width: 0.4,
+            sparse_width: 0.4,
+            solid_width: 0.4,
+            top_width: 0.4,
+            first_layer_width: None,
+            walls: 2,
+            thin_walls: false,
+            bottom_layers: 4,
+            top_layers: 4,
+            top_pattern: Pattern::Lines,
+            bottom_pattern: Pattern::Lines,
+            density: 0.2,
+            pattern: Pattern::Grid,
+            angle: 45.0,
+            solid_angle: 45.0,
+            alternate: 90.0,
+            mirror: false,
+            turn: 0.0,
+            shift: 0.0,
+            overlap: 0.15,
+            smallest_sparse: 0.0,
+            under_ceiling: 0.0,
+            longest_bridge: 0.0,
+            outline: 0.0,
+            holes: 0.0,
+            elephant_foot: 0.0,
+            resolution: 0.0,
+        }
+    }
+}
+
+impl Params {
+    /// Winkel der Füllung in dieser Schicht, 0 bis 180.
+    pub fn angle_in(&self, base: f64, layer: usize) -> f64 {
+        let odd = layer % 2 == 1;
+        let a = match (odd, self.mirror) {
+            (true, true) => -base,
+            (true, false) => base + self.alternate,
+            _ => base,
+        };
+        (a + self.turn * layer as f64).rem_euclid(180.0)
+    }
+
+    /// Breite des Bandes aus Wänden.
+    pub fn wall_band(&self) -> f64 {
+        match self.walls {
+            0 => 0.0,
+            n => self.outer_wall_width + self.inner_wall_width * (n - 1) as f64,
+        }
+    }
+}

@@ -11,3 +11,4 @@ serde_json.workspace = true
 stralar-data = { path = "../stralar-data" }
 stralar-mesh = { path = "../stralar-mesh" }
 stralar-gcode = { path = "../stralar-gcode" }
+stralar-core = { path = "../stralar-core" }

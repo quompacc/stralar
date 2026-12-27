@@ -20,6 +20,7 @@ Zum Berechnen braucht es übergangsweise den Kern des alten Stralar Studio. Er w
 | `crates/stralar-data` | Drucker, Profile, Filamente und alle Einstellungen |
 | `crates/stralar-mesh` | Teile laden, drehen, skalieren |
 | `crates/stralar-gcode` | G-Code lesen, prüfen, Fortschritt neu schreiben |
+| `crates/stralar-core` | der neue Rechenkern, im Aufbau: [docs/KERN.md](docs/KERN.md) |
 | `crates/stralar-engine` | Auftrag an den Kern, Ergebnis geprüft zurück |
 | `crates/stralar-studio` | Fenster und Oberfläche |
 

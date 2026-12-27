@@ -1,0 +1,61 @@
+#![forbid(unsafe_code)]
+//! Der eigene Rechenkern: aus Dreiecken werden Schichten, aus Schichten Bahnen.
+//!
+//! Er kennt weder Drucker noch Oberfläche, nur Maße in Millimetern. Gleiche
+//! Eingabe gibt immer das gleiche Ergebnis, egal wie viele Prozessorkerne rechnen.
+
+mod cut;
+mod infill;
+mod params;
+mod plan;
+mod region;
+mod surfaces;
+mod walls;
+mod waves;
+
+pub use cut::{Cut, Sample, cut, heights};
+pub use infill::{Line, fill};
+pub use params::{Params, Pattern};
+pub use plan::{LayerPlan, plan};
+pub use region::{Region, Spot};
+pub use surfaces::{Surfaces, surfaces};
+pub use walls::{Wall, thin_gaps, walls};
+
+/// Rechnet `f` für alle Zahlen unter `n` auf allen Prozessorkernen. Die
+/// Reihenfolge der Ergebnisse bleibt. `None`, wenn `stop` abbricht.
+pub(crate) fn parallel<T: Send>(
+    n: usize,
+    stop: &(dyn Fn() -> bool + Sync),
+    f: impl Fn(usize) -> T + Sync,
+) -> Option<Vec<T>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let hands = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .min(n.max(1));
+    let mut found: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let work = || {
+            let mut mine = Vec::new();
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= n || stop() {
+                    return mine;
+                }
+                mine.push((i, f(i)));
+            }
+        };
+        let hands: Vec<_> = (0..hands).map(|_| scope.spawn(work)).collect();
+        hands
+            .into_iter()
+            .flat_map(|h| match h.join() {
+                Ok(v) => v,
+                Err(e) => std::panic::resume_unwind(e),
+            })
+            .collect()
+    });
+    if found.len() != n {
+        return None;
+    }
+    found.sort_unstable_by_key(|(i, _)| *i);
+    Some(found.into_iter().map(|(_, t)| t).collect())
+}

@@ -14,7 +14,12 @@
   und Material, unten der große Knopf. Links oben Werkzeuge, links unten Blickrichtungen, rechts oben
   die Teile. Einfach und Profi haben dieselben Themen in derselben Reihenfolge.
 - Farben nur aus `theme.rs`, hell und dunkel prüfen.
-- Rust-Dateien höchstens 600 Zeilen. Neue Abhängigkeiten vorher nennen.
+- Rust-Dateien höchstens 600 Zeilen (Test `tidy.rs`), ein Thema je Datei. Neue Abhängigkeiten vorher
+  nennen.
+- Schichten: `mesh`, `data`, `gcode` und `core` kennen einander kaum und nie die Oberfläche; `engine`
+  verbindet sie; nur `studio` zeichnet. Keine Verweise nach oben.
+- Kommentare sagen das Warum und die Einheit, nicht was der Code ohnehin zeigt. Jede Datei und jedes
+  öffentliche Ding mit einem Satz, was es ist. Kein toter Code, nichts auf Vorrat.
 - Keine Seriennummern, Zugangscodes oder eigenen Modelle des Nutzers ins Repo.
 
 Vor jedem Commit: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,

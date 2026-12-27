@@ -1,0 +1,11 @@
+[package]
+name = "stralar-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+stralar-mesh = { path = "../stralar-mesh" }
+# Rechnen mit Flächen: Rust-Fassung von Clipper2, reines Rust, BSL-1.0
+clipper2-rust = "2.0.4"

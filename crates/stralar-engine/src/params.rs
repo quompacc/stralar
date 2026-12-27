@@ -1,0 +1,94 @@
+use crate::job::Job;
+use stralar_core::{Params, Pattern};
+use stralar_data::Place::Process;
+
+impl Job {
+    /// Die Einstellungen in der Form, die der neue Kern versteht.
+    ///
+    /// Was er noch nicht kann, steht in `docs/KERN.md`.
+    pub fn params(&self) -> Params {
+        let s = &self.settings;
+        let number = |key: &str| s.number(Process, key);
+        let line_width = number("lineWidth");
+        let width = |key: &str| match number(key) {
+            w if w > 0.0 => w,
+            _ => line_width,
+        };
+        let layer_height = number("layerHeight");
+        // Eine Mindestdicke zählt mehr als die Zahl der Schichten
+        let layers = |count: &str, thick: &str| {
+            let by_thickness = (number(thick) / layer_height - 1e-9).ceil().max(0.0);
+            number(count).max(by_thickness) as usize
+        };
+        let solid_width = width("internalSolidInfillLineWidth");
+        let text = |key: &str| s.get(Process, key).as_str().unwrap_or("");
+        let surface = |key: &str| match text(key) {
+            "concentric" => Pattern::Concentric,
+            _ => Pattern::Lines,
+        };
+        let vase = s.is_on(Process, "spiralMode");
+        let mirror = s.is_on(Process, "symmetricInfillYAxis");
+        Params {
+            layer_height,
+            first_layer_height: number("firstLayerHeight"),
+            line_width,
+            outer_wall_width: width("outerWallLineWidth"),
+            inner_wall_width: width("innerWallLineWidth"),
+            sparse_width: width("sparseInfillLineWidth"),
+            solid_width,
+            top_width: match number("topSurfaceLineWidth") {
+                w if w > 0.0 => w,
+                _ => solid_width,
+            },
+            first_layer_width: Some(number("initialLayerLineWidth")).filter(|w| *w > 0.0),
+            walls: if vase {
+                1
+            } else {
+                number("wallCount") as usize
+            },
+            thin_walls: s.is_on(Process, "detectThinWall"),
+            bottom_layers: if vase {
+                0
+            } else {
+                layers("bottomSolidLayers", "bottomShellThickness")
+            },
+            top_layers: if vase {
+                0
+            } else {
+                layers("topSolidLayers", "topShellThickness")
+            },
+            top_pattern: surface("topSurfacePattern"),
+            bottom_pattern: surface("bottomSurfacePattern"),
+            density: if vase { 0.0 } else { number("infillDensity") },
+            pattern: match text("sparseInfillPattern") {
+                "line" | "zigzag" | "rectilinear" => Pattern::Lines,
+                "triangle" | "triangles" => Pattern::Triangles,
+                "honeycomb" => Pattern::Honeycomb,
+                "gyroid" => Pattern::Gyroid,
+                _ => Pattern::Grid,
+            },
+            angle: number("infillAngle"),
+            solid_angle: number("solidInfillAngle"),
+            alternate: if s.is_on(Process, "alternateInfillAngles") {
+                number("alternateInfillAngleStep")
+            } else {
+                0.0
+            },
+            mirror,
+            turn: number("infillRotateStep"),
+            shift: number("infillShiftStep"),
+            overlap: number("infillWallOverlap"),
+            smallest_sparse: number("minimumSparseInfillArea"),
+            under_ceiling: if vase {
+                0.0
+            } else {
+                number("internalBridgeSupportThickness")
+            },
+            longest_bridge: number("maxBridgeLength"),
+            outline: number("xyContourCompensation"),
+            holes: number("xyHoleCompensation"),
+            elephant_foot: number("elefantFootCompensation"),
+            resolution: number("resolution"),
+        }
+    }
+}

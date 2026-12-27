@@ -1,3 +1,5 @@
+use crate::walls::Shell;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pattern {
     Lines,
@@ -24,6 +26,8 @@ pub struct Params {
     pub first_layer_width: Option<f64>,
 
     pub walls: usize,
+    /// Wände passen ihre Breite an schmale Stellen an.
+    pub adaptive_walls: bool,
     /// Auch Lücken behalten, die schmaler sind als eine Bahn.
     pub thin_walls: bool,
     pub bottom_layers: usize,
@@ -74,6 +78,7 @@ impl Default for Params {
             top_width: 0.4,
             first_layer_width: None,
             walls: 2,
+            adaptive_walls: true,
             thin_walls: false,
             bottom_layers: 4,
             top_layers: 4,
@@ -111,11 +116,14 @@ impl Params {
         (a + self.turn * layer as f64).rem_euclid(180.0)
     }
 
-    /// Breite des Bandes aus Wänden.
-    pub fn wall_band(&self) -> f64 {
-        match self.walls {
-            0 => 0.0,
-            n => self.outer_wall_width + self.inner_wall_width * (n - 1) as f64,
+    /// Maße der Wände. In der ersten Schicht können sie breiter sein.
+    pub fn shell(&self, first: bool) -> Shell {
+        let width = |w: f64| self.first_layer_width.filter(|_| first).unwrap_or(w);
+        Shell {
+            count: self.walls,
+            outer: width(self.outer_wall_width),
+            inner: width(self.inner_wall_width),
+            overlap: self.line_width * self.overlap,
         }
     }
 }

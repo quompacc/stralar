@@ -46,6 +46,7 @@ impl Job {
             } else {
                 number("wallCount") as usize
             },
+            adaptive_walls: text("wallGenerator") == "arachne",
             thin_walls: s.is_on(Process, "detectThinWall"),
             bottom_layers: if vase {
                 0

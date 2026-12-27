@@ -219,6 +219,10 @@ fn a_part_can_be_picked_moved_and_removed() {
     b.app.state.selected = None;
     b.app.state.look_at_parts();
     b.frame();
+    // Drehen geht erst mit einem ausgewählten Teil, der Knopf ist aber da
+    b.click(80.0, 196.0);
+    assert!(b.app.state.message.take().is_some());
+    b.frame();
     let middle = [470.0, 64.0 + 398.0];
     b.app.ui.input.mouse = middle;
     b.app.ui.input.pressed = true;

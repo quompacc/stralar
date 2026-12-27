@@ -169,9 +169,8 @@ impl App {
                 view_parts::card(ui, s, area);
                 if s.parts.is_empty() {
                     empty(ui, s, area);
-                } else {
-                    view_top::tools(ui, s, area);
                 }
+                view_top::tools(ui, s, area);
                 view_top::views(ui, s, area);
             }
         }

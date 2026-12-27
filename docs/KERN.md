@@ -16,7 +16,7 @@ kann, was die Oberfläche anbietet, und der fertige G-Code dieselbe Prüfung bes
 | Wände mit fester Breite, Lücken | `walls.rs` | fertig |
 | Füllmuster | `infill.rs`, `waves.rs` | Linien, Gitter, Dreieck, Wabe, Gyroid, Ringe |
 | Bahnen je Schicht | `plan.rs` | fertig für das oben |
-| Wände mit wechselnder Breite (Arachne) | | offen, Standard in allen Profilen |
+| Wände mit wechselnder Breite (in den Profilen „Arachne“) | `adaptive.rs`, `thin.rs` | fertig |
 | Stützen, Trennschicht | | offen |
 | Skirt, Rand, Floß | | offen |
 | Reihenfolge, Naht, Fahrwege | | offen |
@@ -36,7 +36,23 @@ Locked-zag, Vase, mehrere Materialien.
 - Mit Elefantenfuß-Ausgleich liegt die Füllung der ersten Schicht nicht mehr auf der Wand.
 - Keine Lückenlinien mehr an glatten Kanten. Der alte Kern druckte sie zum Teil außerhalb des Teils.
 
+## Wände mit wechselnder Breite
+
+Von außen nach innen, je Wand mit der Bahnbreite *b*:
+
+| Dicke der Stelle | Was gedruckt wird |
+|---|---|
+| ab 2,4 *b* | ein Ring mit normaler Breite, innen geht es weiter |
+| 1,5 bis 2,4 *b* | zwei Raupen, jede die halbe Dicke, am Ende als Kehre verbunden |
+| 0,25 bis 1,5 *b* | eine Raupe auf der Mittellinie, mindestens 0,5 *b* breit |
+| darunter | nichts, das ist nicht druckbar |
+
+Mitte und Dicke kommen aus dem Kreis, der beide Seiten berührt. Ein Voronoi-Diagramm wie bei
+Arachne braucht es dafür nicht. Eine Bibliothek dafür (`boostvoronoi`) war geprüft und verworfen:
+nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
+
 ## Vergleich mit dem alten Kern
 
 `cargo test -p stralar-engine compare -- --nocapture` misst Umriss, Wände, Füllung und volle Flächen
-in jeder Schicht. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.
+in jeder Schicht. Bei Wänden mit wechselnder Breite misst es, wie viel leer bleibt und wie viel doppelt
+gedruckt wird. Eigene Modelle kommen mit `STRALAR_TEILE=<ordner>` dazu.

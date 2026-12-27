@@ -4,22 +4,25 @@
 //! Er kennt weder Drucker noch Oberfläche, nur Maße in Millimetern. Gleiche
 //! Eingabe gibt immer das gleiche Ergebnis, egal wie viele Prozessorkerne rechnen.
 
+mod adaptive;
 mod cut;
 mod infill;
 mod params;
 mod plan;
 mod region;
 mod surfaces;
+mod thin;
 mod walls;
 mod waves;
 
+pub use adaptive::adaptive;
 pub use cut::{Cut, Sample, cut, heights};
 pub use infill::{Line, fill};
 pub use params::{Params, Pattern};
 pub use plan::{LayerPlan, plan};
 pub use region::{Region, Spot};
 pub use surfaces::{Surfaces, surfaces};
-pub use walls::{Wall, thin_gaps, walls};
+pub use walls::{Shell, Wall, Walls, fixed, thin_gaps};
 
 /// Rechnet `f` für alle Zahlen unter `n` auf allen Prozessorkernen. Die
 /// Reihenfolge der Ergebnisse bleibt. `None`, wenn `stop` abbricht.

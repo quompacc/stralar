@@ -1,9 +1,10 @@
+use crate::adaptive::adaptive;
 use crate::cut::Cut;
 use crate::infill::{Line, fill};
 use crate::params::{Params, Pattern};
 use crate::region::Region;
 use crate::surfaces::surfaces;
-use crate::walls::{Wall, thin_gaps, walls};
+use crate::walls::{Shell, Wall, Walls, fixed, thin_gaps};
 
 /// Alle Bahnen einer Schicht, noch ohne Reihenfolge und Tempo.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -28,24 +29,29 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             r
         }
     })?;
-    // Die Flächen kommen vom echten Umriss: Mit dem Einzug der ersten Schicht
-    // sähe die zweite rundum wie ein Überhang aus
-    let kinds = surfaces(&outlines, p, stop)?;
+    let make = |outline: &Region, shell: &Shell| -> Walls {
+        if p.adaptive_walls {
+            adaptive(outline, shell)
+        } else {
+            fixed(outline, shell)
+        }
+    };
+    let shells = crate::parallel(cuts.len(), stop, |i| make(&outlines[i], &p.shell(false)))?;
+    let (rings, inside): (Vec<_>, Vec<_>) = shells.into_iter().map(|w| (w.walls, w.inside)).unzip();
+    let kinds = surfaces(&outlines, &inside, p, stop)?;
     crate::parallel(cuts.len(), stop, |i| {
         let first = i == 0;
         let width = |w: f64| p.first_layer_width.filter(|_| first).unwrap_or(w);
-        let (mut outline, mut s) = (outlines[i].clone(), kinds[i].clone());
-        if first && p.elephant_foot > 0.0 {
+        let (mut outline, mut walls) = (outlines[i].clone(), rings[i].clone());
+        let mut s = kinds[i].clone();
+        if first && (p.elephant_foot > 0.0 || p.first_layer_width.is_some()) {
+            // Erst jetzt, nach der Aufteilung: Mit dem Einzug und den breiteren Wänden
+            // der ersten Schicht sähe die zweite rundum wie ein Überhang aus
             outline = outline.grown(-p.elephant_foot);
-            let inside = outline.grown(-(p.wall_band() - p.line_width * p.overlap).max(0.0));
-            for r in [
-                &mut s.top,
-                &mut s.bottom,
-                &mut s.solid,
-                &mut s.sparse,
-                &mut s.bridge,
-            ] {
-                *r = r.within(&inside);
+            let real = make(&outline, &p.shell(true));
+            walls = real.walls;
+            for r in s.parts_mut() {
+                *r = r.within(&real.inside);
             }
         }
         let angle = if p.pattern == Pattern::Honeycomb {
@@ -86,16 +92,15 @@ pub fn plan(cuts: &[Cut], p: &Params, stop: &(dyn Fn() -> bool + Sync)) -> Optio
             0.0,
             0.0,
         ));
-        let gaps = thin_gaps(&outline, p.walls, p.line_width, p.thin_walls);
+        let gaps = if p.adaptive_walls {
+            Region::default()
+        } else {
+            thin_gaps(&outline, p.walls, p.line_width, p.thin_walls)
+        };
         LayerPlan {
             z: cuts[i].z,
             height: cuts[i].height,
-            walls: walls(
-                &outline,
-                p.walls,
-                width(p.outer_wall_width),
-                width(p.inner_wall_width),
-            ),
+            walls,
             sparse,
             solid,
             bridge: lengthwise(&s.bridge, p.line_width),

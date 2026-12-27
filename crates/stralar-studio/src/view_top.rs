@@ -4,6 +4,7 @@ use crate::camera::Side;
 use crate::font::Weight::{Bold, Regular};
 use crate::icons::Icon;
 use crate::state::{Ask, Page, State, Tool};
+use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
 use crate::widgets::ui_id;
 
@@ -51,23 +52,20 @@ pub fn top(ui: &mut Ui, s: &mut State) {
     }
 }
 
-/// Werkzeuge für Teile. Jedes steht mit Namen da.
+/// Werkzeuge für Teile. Jedes steht mit Namen da, immer an derselben Stelle. Ohne
+/// ausgewähltes Teil sind alle bis auf „Hinzufügen“ blass.
 pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
     let t = ui.theme;
     let chosen = s.selected;
-    let list: &[(Icon, &str)] = if chosen.is_some() {
-        &[
-            (Icon::Plus, "Hinzufügen"),
-            (Icon::Move, "Bewegen"),
-            (Icon::Turn, "Drehen"),
-            (Icon::Size, "Größe"),
-            (Icon::Flat, "Flach legen"),
-            (Icon::Copy, "Verdoppeln"),
-            (Icon::Trash, "Entfernen"),
-        ]
-    } else {
-        &[(Icon::Plus, "Hinzufügen")]
-    };
+    let list = [
+        (Icon::Plus, "Hinzufügen"),
+        (Icon::Move, "Bewegen"),
+        (Icon::Turn, "Drehen"),
+        (Icon::Size, "Größe"),
+        (Icon::Flat, "Flach legen"),
+        (Icon::Copy, "Verdoppeln"),
+        (Icon::Trash, "Entfernen"),
+    ];
     let r = rect(
         area.x + 16.0,
         area.y + 16.0,
@@ -75,34 +73,35 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
         list.len() as f32 * 44.0 + 12.0,
     );
     ui.panel(r, 14.0, t.surface, t.border);
-    for (i, (icon, name)) in list.iter().enumerate() {
+    for (i, (icon, name)) in list.into_iter().enumerate() {
         let c = rect(r.x + 6.0, r.y + 6.0 + i as f32 * 44.0, r.w - 12.0, 44.0);
         let on = chosen.is_some()
             && matches!(
                 (i, s.tool),
                 (1, Tool::Move) | (2, Tool::Turn) | (3, Tool::Size)
             );
-        if on || ui.hovers(c) {
+        let ready = i == 0 || chosen.is_some();
+        if on || (ready && ui.hovers(c)) {
             ui.fill(c, 10.0, if on { t.selected } else { t.raised });
         }
-        ui.icon(
-            *icon,
-            c.x + 10.0,
-            c.y + 12.0,
-            20.0,
-            if on { t.accent } else { t.dim },
-        );
+        let pale = |mut c: Color| {
+            c[3] *= if ready { 1.0 } else { 0.4 };
+            c
+        };
+        let ink = pale(if on { t.accent } else { t.dim });
+        ui.icon(icon, c.x + 10.0, c.y + 12.0, 20.0, ink);
         ui.text(
             c.x + 40.0,
             c.y + 22.0,
             14.0,
             if on { Bold } else { Regular },
-            t.text,
+            pale(t.text),
             name,
         );
         if ui.pressed(c) {
             match (i, chosen) {
                 (0, _) => s.ask = Some(Ask::Open),
+                (_, None) => s.message = Some("Erst ein Teil anklicken".into()),
                 (1, _) => s.tool = Tool::Move,
                 (2, _) => s.tool = Tool::Turn,
                 (3, _) => s.tool = Tool::Size,

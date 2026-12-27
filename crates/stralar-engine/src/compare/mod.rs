@@ -8,6 +8,8 @@
 //!
 //! Eigene Modelle: `STRALAR_TEILE=<ordner> cargo test -p stralar-engine compare -- --nocapture`
 
+mod walls;
+
 use crate::{Job, Slot, find_engine};
 use serde_json::{Value, json};
 use std::process::Command;
@@ -73,7 +75,7 @@ fn models() -> Vec<Part> {
     out
 }
 
-fn job(mut part: Part) -> Job {
+fn job(mut part: Part, generator: &str) -> Job {
     let printer = printers()
         .iter()
         .find(|p| p.id == "bbl-x1-carbon-0.4")
@@ -85,7 +87,7 @@ fn job(mut part: Part) -> Job {
     part.at = [printer.bed_size.x / 2.0, printer.bed_size.y / 2.0];
     let mut settings = Settings::new(process);
     // Nur vergleichen, was beide gleich machen sollen
-    settings.set(Process, "wallGenerator", json!("classic"));
+    settings.set(Process, "wallGenerator", json!(generator));
     settings.set(Process, "minimumSparseInfillArea", json!(0));
     settings.set(Process, "elefantFootCompensation", json!(0));
     Job {
@@ -105,7 +107,11 @@ fn job(mut part: Part) -> Job {
 /// Was der alte Kern geplant hat, und wie lange er dafür brauchte.
 fn old(job: &Job, triangles: &[Triangle]) -> Option<(Vec<Value>, f64)> {
     let engine = find_engine()?;
-    let dir = std::env::temp_dir().join(format!("stralar-vergleich-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "stralar-vergleich-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let model = dir.join("teil.stl");
     std::fs::write(&model, write_stl(triangles)).unwrap();
@@ -185,7 +191,7 @@ fn the_new_core_matches_the_old_one() {
     let mut bad = Vec::new();
     for part in models() {
         let name = part.name.clone();
-        let job = job(part);
+        let job = job(part, "classic");
         let triangles: Vec<Triangle> = job.parts[0].placed().collect();
         let Some((old, old_ms)) = old(&job, &triangles) else {
             return;

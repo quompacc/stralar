@@ -114,6 +114,11 @@ impl Region {
         Self(simplify_paths(&self.0, detail, true))
     }
 
+    pub fn contains(&self, [x, y]: Spot) -> bool {
+        let p = PointD { x, y };
+        self.0.iter().map(|l| winds(l, &p)).sum::<i32>() != 0
+    }
+
     /// Die einzelnen Stücke, jedes mit seinen Löchern.
     pub fn islands(&self) -> Vec<Region> {
         let (outer, holes): (Vec<_>, Vec<_>) = self.0.iter().partition(|p| area(p) > 0.0);

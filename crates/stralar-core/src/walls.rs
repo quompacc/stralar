@@ -1,72 +1,115 @@
 use crate::region::{Region, Spot};
+use crate::thin::far;
 
-/// Eine geschlossene Wandbahn, Mitte der Raupe.
+/// Eine Wandbahn, Mitte der Raupe.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wall {
     pub points: Vec<Spot>,
-    /// 0 ist die Außenwand.
+    /// Breite an jedem Punkt.
+    pub widths: Vec<f64>,
+    /// 0 liegt außen.
     pub index: usize,
-    pub width: f64,
+    pub closed: bool,
 }
 
 impl Wall {
-    pub fn length(&self) -> f64 {
-        around(&self.points).map(|(a, b)| far(a, b)).sum()
-    }
-}
-
-fn far(a: Spot, b: Spot) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
-}
-
-fn around(p: &[Spot]) -> impl Iterator<Item = (Spot, Spot)> + '_ {
-    p.iter()
-        .zip(p.iter().cycle().skip(1))
-        .map(|(a, b)| (*a, *b))
-}
-
-/// Mittlere Breite der Fläche in einem Ring. Ist sie schmaler als die Bahn,
-/// lägen Hin- und Rückweg übereinander.
-fn width_inside(p: &[Spot]) -> f64 {
-    let (mut cross, mut length) = (0.0, 0.0);
-    for (a, b) in around(p) {
-        cross += a[0] * b[1] - b[0] * a[1];
-        length += far(a, b);
-    }
-    if length > 0.0 {
-        cross.abs() / length
-    } else {
-        0.0
-    }
-}
-
-/// Wände von außen nach innen.
-pub fn walls(region: &Region, count: usize, outer: f64, inner: f64) -> Vec<Wall> {
-    let mut out = Vec::new();
-    for index in 0..count {
-        let (width, inset) = if index == 0 {
-            (outer, outer / 2.0)
-        } else {
-            (inner, outer + inner * (index as f64 - 0.5))
-        };
-        let line = region.grown(-inset);
-        if line.is_empty() {
-            break;
+    fn ring(points: Vec<Spot>, index: usize, width: f64) -> Self {
+        Self {
+            widths: vec![width; points.len()],
+            points,
+            index,
+            closed: true,
         }
-        out.extend(
-            line.loops()
-                .filter(|l| l.len() >= 3 && width_inside(l) >= width)
-                .map(|points| Wall {
-                    points,
-                    index,
-                    width,
-                }),
-        );
     }
-    out
+
+    /// Die geraden Stücke, je mit Breite am Anfang und am Ende.
+    pub fn pieces(&self) -> impl Iterator<Item = ([Spot; 2], [f64; 2])> + '_ {
+        let n = self.points.len();
+        (0..if self.closed { n } else { n.max(1) - 1 }).map(move |i| {
+            let k = (i + 1) % n;
+            (
+                [self.points[i], self.points[k]],
+                [self.widths[i], self.widths[k]],
+            )
+        })
+    }
+
+    pub fn length(&self) -> f64 {
+        self.pieces().map(|([a, b], _)| far(a, b)).sum()
+    }
+
+    /// Bedeckte Fläche.
+    pub fn area(&self) -> f64 {
+        self.pieces()
+            .map(|([a, b], [v, w])| far(a, b) * (v + w) / 2.0)
+            .sum()
+    }
 }
 
-/// Stellen im Wandband, die keine Wand erreicht.
+/// Die Wände einer Schicht und was sie innen frei lassen.
+#[derive(Debug, Clone, Default)]
+pub struct Walls {
+    pub walls: Vec<Wall>,
+    /// Bereich für die Füllung. Er reicht ein Stück in die innerste Wand.
+    pub inside: Region,
+}
+
+/// Maße der Wände.
+#[derive(Debug, Clone, Copy)]
+pub struct Shell {
+    pub count: usize,
+    pub outer: f64,
+    pub inner: f64,
+    /// So weit reicht die Füllung in die Wand, in Millimetern.
+    pub overlap: f64,
+}
+
+impl Shell {
+    pub fn width(&self, index: usize) -> f64 {
+        if index == 0 { self.outer } else { self.inner }
+    }
+
+    pub fn band(&self) -> f64 {
+        (0..self.count).map(|i| self.width(i)).sum()
+    }
+}
+
+/// Ringe um `width` / 2 innerhalb des Randes. Ohne solche, die so schmal sind,
+/// dass Hin- und Rückweg übereinanderlägen.
+pub(crate) fn rings(region: &Region, inset: f64, index: usize, width: f64) -> Vec<Wall> {
+    region
+        .grown(-inset)
+        .loops()
+        .map(|l| Wall::ring(l, index, width))
+        .filter(|w| width_inside(w) >= width)
+        .collect()
+}
+
+/// Mittlere Breite der Fläche in einem Ring.
+fn width_inside(w: &Wall) -> f64 {
+    let double: f64 = w
+        .pieces()
+        .map(|([a, b], _)| a[0] * b[1] - b[0] * a[1])
+        .sum();
+    double.abs() / w.length().max(1e-9)
+}
+
+/// Wände mit fester Breite. Schmale Stellen bleiben für [`thin_gaps`] übrig.
+pub fn fixed(region: &Region, shell: &Shell) -> Walls {
+    let mut walls = Vec::new();
+    let mut edge = 0.0;
+    for i in 0..shell.count {
+        let width = shell.width(i);
+        walls.extend(rings(region, edge + width / 2.0, i, width));
+        edge += width;
+    }
+    Walls {
+        walls,
+        inside: region.grown(-(edge - shell.overlap).max(0.0)),
+    }
+}
+
+/// Stellen im Wandband, die keine Wand fester Breite erreicht.
 pub fn thin_gaps(region: &Region, count: usize, width: f64, keep_all: bool) -> Region {
     if region.is_empty() || count == 0 {
         return Region::default();
@@ -94,19 +137,30 @@ mod tests {
     use super::*;
     use crate::region::square;
 
+    fn shell(count: usize) -> Shell {
+        Shell {
+            count,
+            outer: 0.4,
+            inner: 0.5,
+            overlap: 0.0,
+        }
+    }
+
     #[test]
     fn walls_step_inwards() {
-        let w = walls(&square(0.0, 0.0, 10.0), 3, 0.4, 0.5);
-        assert_eq!(w.iter().map(|w| w.index).collect::<Vec<_>>(), [0, 1, 2]);
-        for (w, side) in w.iter().zip([9.6, 8.7, 7.7]) {
+        let w = fixed(&square(0.0, 0.0, 10.0), &shell(3));
+        let index: Vec<_> = w.walls.iter().map(|w| w.index).collect();
+        assert_eq!(index, [0, 1, 2]);
+        for (w, side) in w.walls.iter().zip([9.6, 8.7, 7.7]) {
             assert!((w.length() - 4.0 * side).abs() < 1e-3, "{}", w.length());
         }
+        assert!((w.inside.area() - 7.2 * 7.2).abs() < 1e-3);
     }
 
     #[test]
     fn a_narrow_rib_becomes_a_gap_instead_of_a_double_wall() {
         let rib = Region::new([vec![[0.0, 0.0], [20.0, 0.0], [20.0, 0.6], [0.0, 0.6]]]);
-        assert!(walls(&rib, 2, 0.4, 0.4).is_empty());
+        assert!(fixed(&rib, &shell(2)).walls.is_empty());
         assert!(thin_gaps(&rib, 2, 0.4, false).area() > 11.0);
         assert!(thin_gaps(&square(0.0, 0.0, 10.0), 2, 0.4, false).is_empty());
     }

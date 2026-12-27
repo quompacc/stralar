@@ -25,6 +25,16 @@ impl Surfaces {
             &self.bridge,
         ]
     }
+
+    pub(crate) fn parts_mut(&mut self) -> [&mut Region; 5] {
+        [
+            &mut self.top,
+            &mut self.bottom,
+            &mut self.solid,
+            &mut self.sparse,
+            &mut self.bridge,
+        ]
+    }
 }
 
 /// So weit reicht volle Fläche an Absätzen unter das Teil darüber, in Bahnbreiten.
@@ -32,15 +42,15 @@ const FOUNDATION: f64 = 3.0;
 /// Schmalere Überhänge sind Absätze, keine Brücken, in Bahnbreiten.
 const BRIDGE: f64 = 3.0;
 
+/// `outlines` sind die Umrisse der Schichten, `inside` ihr Inneres ohne Wände.
 pub fn surfaces(
     outlines: &[Region],
+    inside: &[Region],
     p: &Params,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Vec<Surfaces>> {
     let n = outlines.len();
     let w = p.line_width;
-    let inset = (p.wall_band() - w * p.overlap).max(0.0);
-    let inside = crate::parallel(n, stop, |i| outlines[i].grown(-inset))?;
     let free = |i: usize, other: Option<usize>| match other.and_then(|o| inside.get(o)) {
         Some(o) => inside[i].minus(o),
         None => inside[i].clone(),
@@ -68,7 +78,10 @@ pub fn surfaces(
         let mut solid = shell.plus(&step);
         let mut bridge = Region::default();
         if p.bottom_layers > 0 && i > 0 {
-            let wide = below[i].without_narrow(BRIDGE * w);
+            // Auf der Wand darunter liegt nichts frei. Die Brücke darf sie aber
+            // mitnehmen, dort findet sie Halt
+            let open = inside[i].minus(&outlines[i - 1]);
+            let wide = open.without_narrow(BRIDGE * w);
             if !wide.is_empty() {
                 bridge = short(below[i].within(&wide.grown(BRIDGE * w)), p.longest_bridge);
                 solid = solid.minus(&bridge);
@@ -147,9 +160,15 @@ fn small_to_solid(all: &mut [Surfaces], p: &Params) {
 mod tests {
     use super::*;
     use crate::region::square;
+    use crate::walls::fixed;
+
+    fn inside(outlines: &[Region], p: &Params) -> Vec<Region> {
+        let shell = p.shell(false);
+        outlines.iter().map(|o| fixed(o, &shell).inside).collect()
+    }
 
     fn run(outlines: &[Region], p: &Params) -> Vec<Surfaces> {
-        surfaces(outlines, p, &|| false).unwrap()
+        surfaces(outlines, &inside(outlines, p), p, &|| false).unwrap()
     }
 
     #[test]
@@ -174,11 +193,11 @@ mod tests {
             smallest_sparse: 15.0,
             ..Params::default()
         };
-        let inset = p.wall_band() - 0.4 * p.overlap;
+        let insides = inside(&o, &p);
         for (i, s) in run(&o, &p).iter().enumerate() {
             let sum: f64 = s.parts().iter().map(|r| r.area()).sum();
             let once = Region::all(s.parts()).area();
-            let inside = o[i].grown(-inset).area();
+            let inside = insides[i].area();
             assert!((sum - inside).abs() < 0.05, "layer {i}: {sum} {inside}");
             assert!((once - inside).abs() < 0.05, "layer {i}: {once} {inside}");
             assert_eq!(!s.bridge.is_empty(), i == 20, "layer {i}");

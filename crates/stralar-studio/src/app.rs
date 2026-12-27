@@ -7,9 +7,11 @@ use crate::icons::Icon;
 use crate::state::{Ask, Page, State, Tool};
 use crate::theme::{Theme, rgb};
 use crate::ui::{Key, Rect, Ui, rect};
-use crate::view_simple::color;
+use crate::view_side::color;
 use crate::widgets::mix;
-use crate::{view_expert, view_filament, view_preview, view_simple, view_top};
+use crate::{
+    view_expert, view_filament, view_parts, view_preview, view_side, view_simple, view_top,
+};
 use std::sync::Arc;
 use stralar_engine::Sliced;
 use stralar_gcode::Kind;
@@ -143,6 +145,8 @@ impl App {
             move |s: &mut State| s.start(wake.clone())
         };
         let body = rect(0.0, view_top::TOP, w, h - view_top::TOP);
+        let (area, side) = view_side::split(body);
+        self.area = area;
         match s.page {
             Page::Filament(slot) => {
                 view_filament::page(ui, s, slot);
@@ -151,30 +155,24 @@ impl App {
                 }
             }
             Page::Preview => {
-                let side = 320.0;
-                self.area = rect(0.0, body.y, w - side, body.h);
-                view_preview::legend(ui, s, self.area);
-                view_preview::sliders(ui, s, self.area);
-                view_top::views(ui, s, self.area);
-                view_preview::panel(ui, s, rect(w - side, body.y, side, body.h), clock);
+                view_preview::legend(ui, s, area);
+                view_preview::sliders(ui, s, area);
+                view_top::views(ui, s, area);
+                view_preview::panel(ui, s, side, clock);
             }
             Page::Prepare => {
                 if s.expert {
-                    let side = view_expert::WIDTH;
-                    self.area = rect(side, body.y, w - side, body.h);
-                    view_expert::panel(ui, s, rect(0.0, body.y, side, body.h), &run);
-                    view_expert::parts(ui, s, self.area);
+                    view_expert::panel(ui, s, side, &run);
                 } else {
-                    let side = 360.0;
-                    self.area = rect(0.0, body.y, w - side, body.h);
-                    view_simple::panel(ui, s, rect(w - side, body.y, side, body.h), &run);
+                    view_simple::panel(ui, s, side, &run);
                 }
+                view_parts::card(ui, s, area);
                 if s.parts.is_empty() {
-                    empty(ui, s, self.area);
+                    empty(ui, s, area);
                 } else {
-                    view_top::tools(ui, s, self.area);
+                    view_top::tools(ui, s, area);
                 }
-                view_top::views(ui, s, self.area);
+                view_top::views(ui, s, area);
             }
         }
         view_top::top(ui, s);

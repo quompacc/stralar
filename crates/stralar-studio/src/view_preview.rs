@@ -6,7 +6,7 @@ use crate::icons::Icon;
 use crate::state::{Ask, State};
 use crate::theme::{Color, rgb};
 use crate::ui::{Rect, Ui, rect};
-use crate::view_simple::{color, slot_name};
+use crate::view_side::{self, PAD, color, slot_name};
 use crate::widgets::ui_id;
 use stralar_engine::Sliced;
 use stralar_gcode::Kind;
@@ -191,10 +191,19 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
         return;
     };
     let t = ui.theme;
-    ui.fill(r, 0.0, t.surface);
-    ui.fill(rect(r.x, r.y, 1.0, r.h), 0.0, t.border);
-    let (x, w) = (r.x + 20.0, r.w - 40.0);
-    let mut y = r.y + 20.0;
+    let good = sliced.problems.is_empty();
+    let body = view_side::frame(ui, r);
+    let body = view_side::setup(ui, s, body);
+    let check = if good {
+        76.0
+    } else {
+        28.0 + sliced.problems.len().min(5) as f32 * 64.0
+    };
+    let height = 186.0 + sliced.usage.len() as f32 * 34.0 + check;
+    let up = ui.scroll(ui_id("result"), body, height);
+    ui.push_clip(body);
+    let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
+    let mut y = body.y + 10.0 - up;
     let total: Option<f64> = sliced.usage.iter().map(|u| u.grams).sum();
     let done = now.map(|(h, m)| {
         let end = u64::from(h * 60 + m) + (sliced.seconds / 60.0).ceil() as u64;
@@ -247,7 +256,6 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
         ui.text(card.right() - 14.0 - aw, cy, 13.0, Regular, t.dim, &amount);
     }
     y = card.bottom() + 16.0;
-    let good = sliced.problems.is_empty();
     if good {
         let c = rect(x, y, w, 76.0);
         ui.panel(c, 14.0, t.raised, t.border);
@@ -273,8 +281,8 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
             y += ui.paragraph(x + 28.0, y, w - 28.0, 13.5, Regular, t.text, &text) + 8.0;
         }
     }
-    let b = rect(r.x + 20.0, r.bottom() - 66.0, w, 48.0);
-    ui.fill(rect(r.x, r.bottom() - 84.0, r.w, 1.0), 0.0, t.border);
+    ui.pop_clip();
+    let b = view_side::main_button(r);
     if ui.button(b, Some(Icon::Save), "Als G-Code sichern", true, good) {
         s.ask = Some(Ask::Save);
     }

@@ -4,6 +4,7 @@ use crate::font::Weight::{Bold, Medium, Regular};
 use crate::icons::Icon;
 use crate::state::{Page, State};
 use crate::ui::{Rect, Ui, rect};
+use crate::view_side::{self, PAD};
 use crate::view_top::TOP;
 use crate::widgets::ui_id;
 use stralar_data::{Filament, FilamentLibrary};
@@ -72,13 +73,12 @@ pub fn matching(s: &State) -> Vec<usize> {
 
 pub fn page(ui: &mut Ui, s: &mut State, slot: usize) {
     let t = ui.theme;
-    let area = rect(0.0, TOP, ui.size[0], ui.size[1] - TOP);
-    ui.fill(area, 0.0, t.background);
-    let left = rect(0.0, area.y, 220.0, area.h);
-    ui.fill(left, 0.0, t.surface);
-    ui.fill(rect(left.right() - 1.0, left.y, 1.0, left.h), 0.0, t.border);
+    let body = rect(0.0, TOP, ui.size[0], ui.size[1] - TOP);
+    ui.fill(body, 0.0, t.background);
+    let (area, side) = view_side::split(body);
+    let mid = rect(area.x + 16.0, area.y + 16.0, area.w - 32.0, area.h - 16.0);
     if ui.button(
-        rect(14.0, left.y + 16.0, 191.0, 44.0),
+        rect(mid.x, mid.y, 116.0, 44.0),
         Some(Icon::Back),
         "Zurück",
         false,
@@ -86,44 +86,46 @@ pub fn page(ui: &mut Ui, s: &mut State, slot: usize) {
     ) {
         s.page = Page::Prepare;
     }
+    let down = groups(ui, s, rect(mid.x, mid.y + 56.0, mid.w, 0.0));
+    list(ui, s, mid, down + 12.0);
+    detail(ui, s, side, slot);
+}
+
+/// Materialgruppen, bei wenig Platz in mehreren Zeilen. Gibt das untere Ende zurück.
+fn groups(ui: &mut Ui, s: &mut State, r: Rect) -> f32 {
+    let t = ui.theme;
     let now = s.material.clone().unwrap_or_else(|| "Alle".into());
-    for (i, (name, _)) in GROUPS.iter().enumerate() {
-        let c = rect(14.0, left.y + 76.0 + i as f32 * 42.0, 191.0, 40.0);
+    let (mut x, mut y) = (r.x, r.y);
+    for (name, _) in &GROUPS {
+        let w = ui.width(name, 14.0, Bold) + 28.0;
+        if x + w > r.right() {
+            x = r.x;
+            y += 42.0;
+        }
+        let c = rect(x, y, w, 36.0);
         let on = now == *name;
         if on || ui.hovers(c) {
             ui.fill(c, 9.0, if on { t.selected } else { t.raised });
         }
-        ui.text(
-            c.x + 12.0,
-            c.y + 20.0,
-            14.0,
-            if on { Bold } else { Regular },
-            t.text,
-            name,
-        );
+        let (weight, ink) = if on { (Bold, t.text) } else { (Medium, t.dim) };
+        ui.centered(c, 14.0, weight, ink, name);
         if ui.pressed(c) {
             s.material = Some((*name).to_owned());
             ui.scrolls.insert(ui_id("filaments"), 0.0);
         }
+        x += w + 6.0;
     }
-    let right = rect(area.right() - 340.0, area.y, 340.0, area.h);
-    let mid = rect(
-        left.right() + 20.0,
-        area.y + 16.0,
-        right.x - left.right() - 40.0,
-        area.h - 32.0,
-    );
-    list(ui, s, mid);
-    detail(ui, s, right, slot);
+    y + 36.0
 }
 
-fn list(ui: &mut Ui, s: &mut State, r: Rect) {
+/// Suche oben neben „Zurück“, die Liste ab `top`.
+fn list(ui: &mut Ui, s: &mut State, r: Rect, top: f32) {
     let t = ui.theme;
     const LINE: f32 = 58.0;
     let search = s.filament_search.clone();
     if let Some(text) = ui.field(
         ui_id("filament search"),
-        rect(r.x, r.y, r.w, 44.0),
+        rect(r.x + 126.0, r.y, r.w - 126.0, 44.0),
         &search,
         "",
         false,
@@ -133,7 +135,7 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect) {
         ui.scrolls.insert(ui_id("filaments"), 0.0);
     }
     let all = matching(s);
-    let body = rect(r.x, r.y + 60.0, r.w, r.h - 60.0);
+    let body = rect(r.x, top, r.w, r.bottom() - top);
     let up = ui.scroll(ui_id("filaments"), body, all.len() as f32 * LINE);
     ui.push_clip(body);
     if all.is_empty() {
@@ -206,9 +208,8 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect) {
 
 fn detail(ui: &mut Ui, s: &mut State, r: Rect, slot: usize) {
     let t = ui.theme;
-    ui.fill(r, 0.0, t.surface);
-    ui.fill(rect(r.x, r.y, 1.0, r.h), 0.0, t.border);
-    let (x, w) = (r.x + 20.0, r.w - 40.0);
+    view_side::frame(ui, r);
+    let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
     let Some(i) = s.candidate else { return };
     let f = &FilamentLibrary::get().filaments[i];
     let v = f.for_printer(&s.printer.id);
@@ -268,7 +269,7 @@ fn detail(ui: &mut Ui, s: &mut State, r: Rect, slot: usize) {
         }
     }
     if ui.button(
-        rect(x, r.bottom() - 66.0, w, 48.0),
+        view_side::main_button(r),
         None,
         &format!("Für Platz {} nehmen", slot + 1),
         true,

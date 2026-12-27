@@ -39,11 +39,14 @@ pub fn top(ui: &mut Ui, s: &mut State) {
         Some(_) => s.message = Some("Erst die Vorschau berechnen".into()),
         None => {}
     }
-    if let Some(m) = ui.segments(
-        rect(w - 176.0, 10.0, 160.0, 44.0),
-        &["Einfach", "Profi"],
-        Some(usize::from(s.expert)),
-    ) {
+    // Gilt nur für die Einstellungen, steht deshalb nur dort
+    if s.page == Page::Prepare
+        && let Some(m) = ui.segments(
+            rect(w - 180.0, 10.0, 160.0, 44.0),
+            &["Einfach", "Profi"],
+            Some(usize::from(s.expert)),
+        )
+    {
         s.expert = m == 1;
     }
 }

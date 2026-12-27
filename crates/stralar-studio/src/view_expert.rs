@@ -1,50 +1,54 @@
-//! Die Profi-Ansicht: alle Einstellungen des alten Stralar, nach Reitern.
+//! Die Profi-Ansicht: alle Einstellungen, nach Reitern.
 
 use crate::font::Weight::{Bold, Medium, Regular};
 use crate::icons::Icon;
 use crate::state::{Page, State, compatible};
 use crate::ui::{Rect, Ui, id, rect};
-use crate::view_simple::{calculate, color, printer_pick, slot_name, with_nozzle};
+use crate::view_side::{self, PAD, calculate, color, slot_name, with_nozzle};
 use crate::widgets::{Choice, choices, ui_id};
 use serde_json::json;
 use stralar_data::{Field, Group, Kind, Place, Plate, printers, tabs};
 
-pub const WIDTH: f32 = 500.0;
-const SIDE: f32 = 136.0;
-const LINE: f32 = 46.0;
+const LINE: f32 = 44.0;
+const TAB: f32 = 34.0;
 
 pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     let t = ui.theme;
-    ui.fill(r, 0.0, t.surface);
-    ui.fill(rect(r.right() - 1.0, r.y, 1.0, r.h), 0.0, t.border);
-    head(ui, s, rect(r.x + 16.0, r.y + 14.0, r.w - 32.0, 0.0));
-    let top = r.y + 136.0;
-    ui.fill(rect(r.x, top - 1.0, r.w, 1.0), 0.0, t.border);
-    let foot = 84.0;
-    side(ui, s, rect(r.x, top, SIDE, r.bottom() - top - foot));
-    let body = rect(r.x + SIDE, top, r.w - SIDE - 1.0, r.bottom() - top - foot);
+    let body = view_side::frame(ui, r);
+    let body = view_side::setup(ui, s, body);
+    let w = r.w - 2.0 * PAD;
+    let mut y = body.y + 10.0;
+    view_side::label(ui, r.x + PAD, y, "Qualität");
+    y += 24.0;
+    profile(ui, s, rect(r.x + PAD, y, w, 48.0));
+    y += 58.0;
+    find(ui, s, rect(r.x + PAD, y, w, 40.0));
+    y += 50.0;
+    tab_bar(ui, s, rect(r.x + PAD, y, w, 2.0 * TAB));
+    y += 2.0 * TAB + 8.0;
+    ui.fill(rect(r.x, y - 1.0, r.w, 1.0), 0.0, t.border);
+    let rest = rect(r.x, y, r.w, body.bottom() - y);
     if s.search.trim().is_empty() && s.tab == 0 {
-        machine(ui, s, body);
+        machine(ui, s, rest);
     } else {
-        fields(ui, s, body);
+        fields(ui, s, rest);
     }
-    calculate(ui, s, rect(r.x, r.bottom() - foot, r.w - 1.0, foot), wake);
+    calculate(ui, s, r, wake);
     ui.block(r);
 }
 
-fn head(ui: &mut Ui, s: &mut State, r: Rect) {
+fn profile(ui: &mut Ui, s: &mut State, r: Rect) {
     let list = compatible(s.printer);
     let names: Vec<String> = list.iter().map(|p| p.title()).collect();
     let now = list.iter().position(|p| p.id == s.process.id);
-    let n = s.settings.changes();
-    let note = match n {
+    let note = match s.settings.changes() {
         0 => "Unverändert".to_owned(),
         1 => "1 Wert geändert".to_owned(),
         n => format!("{n} Werte geändert"),
     };
     if let Some(i) = ui.pick(
         ui_id("process"),
-        rect(r.x, r.y, r.w - 174.0, 56.0),
+        r,
         &s.process.title(),
         &note,
         None,
@@ -53,21 +57,27 @@ fn head(ui: &mut Ui, s: &mut State, r: Rect) {
     ) {
         s.set_process(list[i]);
     }
+}
+
+/// Suche und Zurücksetzen.
+fn find(ui: &mut Ui, s: &mut State, r: Rect) {
+    let n = s.settings.changes();
     let undo = n == 0 && s.before_reset.is_some();
     let (icon, text) = if undo {
         (Icon::Back, "Zurückholen")
     } else {
         (Icon::Reset, "Zurücksetzen")
     };
-    let place = rect(r.right() - 164.0, r.y + 6.0, 164.0, 44.0);
+    let place = rect(r.right() - 150.0, r.y, 150.0, r.h);
     if ui.button(place, Some(icon), text, false, n > 0 || undo) {
         s.reset_or_bring_back();
         ui.edit = None;
     }
+    let field = rect(r.x, r.y, r.w - 160.0, r.h);
     let search = s.search.clone();
     if let Some(text) = ui.field(
         ui_id("search"),
-        rect(r.x, r.y + 66.0, r.w, 42.0),
+        field,
         &search,
         "",
         false,
@@ -78,7 +88,7 @@ fn head(ui: &mut Ui, s: &mut State, r: Rect) {
     }
     if !s.search.is_empty()
         && ui.icon_button(
-            rect(r.right() - 38.0, r.y + 71.0, 32.0, 32.0),
+            rect(field.right() - 36.0, r.y + 4.0, 32.0, 32.0),
             Icon::Close,
             ui.theme.dim,
         )
@@ -88,25 +98,24 @@ fn head(ui: &mut Ui, s: &mut State, r: Rect) {
     }
 }
 
-fn side(ui: &mut Ui, s: &mut State, r: Rect) {
+fn tab_bar(ui: &mut Ui, s: &mut State, r: Rect) {
     let t = ui.theme;
-    ui.fill(rect(r.right() - 1.0, r.y, 1.0, r.h), 0.0, t.border);
     let searching = !s.search.trim().is_empty();
     let names = std::iter::once("Drucker").chain(tabs().iter().map(|t| t.name.as_str()));
+    let w = r.w / 4.0;
     for (i, name) in names.enumerate() {
-        let c = rect(r.x + 8.0, r.y + 14.0 + i as f32 * 42.0, r.w - 17.0, 40.0);
+        let c = rect(
+            r.x + (i % 4) as f32 * w + 1.0,
+            r.y + (i / 4) as f32 * TAB + 1.0,
+            w - 2.0,
+            TAB - 2.0,
+        );
         let on = !searching && s.tab == i;
         if on || ui.hovers(c) {
             ui.fill(c, 9.0, if on { t.selected } else { t.raised });
         }
-        ui.text(
-            c.x + 12.0,
-            c.y + 20.0,
-            14.0,
-            if on { Bold } else { Regular },
-            if on { t.text } else { t.dim },
-            name,
-        );
+        let (weight, ink) = if on { (Bold, t.text) } else { (Medium, t.dim) };
+        ui.centered(c, 14.0, weight, ink, name);
         let changed = i > 0
             && tabs()[i - 1]
                 .groups
@@ -114,7 +123,7 @@ fn side(ui: &mut Ui, s: &mut State, r: Rect) {
                 .flat_map(|g| &g.fields)
                 .any(|f| s.settings.is_changed(f.place, &f.key));
         if changed {
-            ui.fill(rect(c.right() - 16.0, c.y + 17.0, 7.0, 7.0), 3.5, t.warning);
+            ui.fill(rect(c.right() - 9.0, c.y + 4.0, 6.0, 6.0), 3.0, t.warning);
         }
         if ui.pressed(c) {
             s.tab = i;
@@ -125,20 +134,17 @@ fn side(ui: &mut Ui, s: &mut State, r: Rect) {
     }
 }
 
-/// Drucker, Düse, Platte und Materialplätze.
+/// Düse, Platte und Materialplätze.
 fn machine(ui: &mut Ui, s: &mut State, r: Rect) {
     let t = ui.theme;
-    let up = ui.scroll(ui_id("machine"), r, 420.0 + s.slots.len() as f32 * 58.0);
+    let up = ui.scroll(ui_id("machine"), r, 190.0 + s.slots.len() as f32 * 58.0);
     ui.push_clip(r);
-    let (x, w) = (r.x + 16.0, r.w - 32.0);
+    let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
     let mut y = r.y + 16.0 - up;
     let label = |ui: &mut Ui, y: &mut f32, text: &str| {
-        ui.text(x, *y + 9.0, 13.0, Medium, t.dim, text);
+        view_side::label(ui, x, *y, text);
         *y += 24.0;
     };
-    label(ui, &mut y, "Drucker");
-    printer_pick(ui, s, rect(x, y, w, 56.0));
-    y += 70.0;
     label(ui, &mut y, "Düse");
     let sizes: Vec<f32> = printers()
         .iter()
@@ -289,21 +295,22 @@ fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
     ui.push_clip(r);
     let mut y = r.y + 10.0 - up;
     if groups.is_empty() {
-        ui.text(
-            r.x + 16.0,
-            y + 24.0,
-            14.0,
-            Regular,
-            t.dim,
-            "Nichts gefunden",
-        );
+        ui.text(r.x + PAD, y + 24.0, 14.0, Regular, t.dim, "Nichts gefunden");
     }
     for (name, list) in groups {
-        ui.text_in(r.x + 16.0, y + 24.0, r.w - 32.0, 15.0, Bold, t.text, &name);
+        ui.text_in(
+            r.x + PAD,
+            y + 24.0,
+            r.w - 2.0 * PAD,
+            15.0,
+            Bold,
+            t.text,
+            &name,
+        );
         y += 44.0;
         for f in list {
             if y > r.y - LINE && y < r.bottom() {
-                field(ui, s, f, rect(r.x + 16.0, y, r.w - 34.0, LINE));
+                field(ui, s, f, rect(r.x + PAD, y, r.w - 2.0 * PAD, LINE));
             }
             y += LINE;
         }
@@ -424,72 +431,4 @@ fn field(ui: &mut Ui, s: &mut State, f: &'static Field, r: Rect) {
             }
         }
     }
-}
-
-/// Karte mit den Teilen, rechts über der Ansicht.
-pub fn parts(ui: &mut Ui, s: &mut State, area: Rect) {
-    if s.parts.is_empty() {
-        return;
-    }
-    let t = ui.theme;
-    let shown = s.parts.len().min(8);
-    let r = rect(
-        area.right() - 276.0,
-        area.y + 16.0,
-        260.0,
-        48.0 + shown as f32 * 54.0,
-    );
-    ui.panel(r, 14.0, t.surface, t.border);
-    ui.text(r.x + 14.0, r.y + 23.0, 14.0, Bold, t.text, "Auf der Platte");
-    let list = rect(r.x, r.y + 42.0, r.w, shown as f32 * 54.0);
-    let up = ui.scroll(ui_id("parts"), list, s.parts.len() as f32 * 54.0);
-    ui.push_clip(list);
-    let mut gone = None;
-    for i in 0..s.parts.len() {
-        let c = rect(r.x + 8.0, list.y + i as f32 * 54.0 - up, r.w - 16.0, 50.0);
-        let on = s.selected == Some(i);
-        if on || ui.hovers(c) {
-            ui.fill(c, 10.0, if on { t.selected } else { t.raised });
-        }
-        let good = s.on_plate(&s.parts[i]);
-        let size = s.parts[i].size();
-        let note = if good {
-            format!("{:.0} × {:.0} × {:.0} mm", size[0], size[1], size[2])
-        } else {
-            "Ragt über die Platte".into()
-        };
-        let name = s.parts[i].name.clone();
-        ui.text_in(
-            c.x + 10.0,
-            c.y + 17.0,
-            c.w - 56.0,
-            14.0,
-            Medium,
-            t.text,
-            &name,
-        );
-        ui.text_in(
-            c.x + 10.0,
-            c.y + 35.0,
-            c.w - 56.0,
-            12.5,
-            Regular,
-            if good { t.dim } else { t.error },
-            &note,
-        );
-        if ui.icon_button(
-            rect(c.right() - 40.0, c.y + 9.0, 32.0, 32.0),
-            Icon::Trash,
-            t.dim,
-        ) {
-            gone = Some(i);
-        } else if ui.pressed(c) {
-            s.selected = Some(i);
-        }
-    }
-    ui.pop_clip();
-    if let Some(i) = gone {
-        s.remove(i);
-    }
-    ui.block(r);
 }

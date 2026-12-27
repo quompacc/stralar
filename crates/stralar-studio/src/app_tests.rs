@@ -156,7 +156,7 @@ fn every_page_draws_and_reacts() {
         b.app.state.look_at_parts();
         b.app.state.set(Place::Support, "enabled", true.into());
         b.picture(&format!("{look}-einfach"));
-        b.click(1180.0, 210.0);
+        b.click(1200.0, 130.0);
         assert!(b.app.ui.popup.is_some(), "the material list opens");
         b.picture(&format!("{look}-material"));
         b.click(300.0, 780.0);
@@ -191,7 +191,7 @@ fn a_setting_can_be_typed_found_and_reset() {
     };
     b.app.state.expert = true;
     b.frame();
-    b.click(200.0, 150.0);
+    b.click(1000.0, 284.0);
     b.write("Schichthöhe");
     assert_eq!(b.app.state.search, "Schichthöhe");
     let f = tabs()
@@ -201,7 +201,7 @@ fn a_setting_can_be_typed_found_and_reset() {
         .find(|f| f.key == "layerHeight")
         .unwrap();
     // Erstes Treffer-Feld: rechts in der ersten Zeile unter der Überschrift
-    b.click(430.0, 64.0 + 136.0 + 10.0 + 44.0 + 23.0);
+    b.click(1300.0, 390.0 + 10.0 + 44.0 + 22.0);
     b.write("0,16");
     b.app.ui.input.keys.push(Key::Enter);
     b.frame();
@@ -219,7 +219,7 @@ fn a_part_can_be_picked_moved_and_removed() {
     b.app.state.selected = None;
     b.app.state.look_at_parts();
     b.frame();
-    let middle = [500.0, 64.0 + 398.0];
+    let middle = [470.0, 64.0 + 398.0];
     b.app.ui.input.mouse = middle;
     b.app.ui.input.pressed = true;
     b.app.ui.input.down = true;
@@ -239,4 +239,33 @@ fn a_part_can_be_picked_moved_and_removed() {
     b.app.ui.input.keys.push(Key::Delete);
     b.frame();
     assert!(b.app.state.parts.is_empty());
+}
+
+/// Drucker, Material und die Ansicht bleiben beim Wechsel an ihrem Ort.
+#[test]
+fn everything_stays_in_its_place() {
+    let Some(mut b) = Bench::new(DARK) else {
+        return;
+    };
+    b.app.state.add(table());
+    b.frame();
+    let area = b.app.area;
+    assert_eq!(area.x, 0.0, "the sidebar is on the right");
+    for expert in [false, true] {
+        b.app.state.expert = expert;
+        b.frame();
+        assert_eq!(b.app.area, area);
+        for (x, name) in [(1000.0, "printer"), (1200.0, "material")] {
+            b.click(x, 130.0);
+            assert_eq!(
+                b.app.ui.popup.map(|p| p.0),
+                Some(crate::widgets::ui_id(name))
+            );
+            b.click(500.0, 830.0);
+            assert!(b.app.ui.popup.is_none());
+        }
+    }
+    b.app.state.page = Page::Filament(0);
+    b.frame();
+    assert_eq!(b.app.area, area);
 }

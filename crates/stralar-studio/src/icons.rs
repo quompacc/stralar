@@ -10,7 +10,6 @@ pub enum Icon {
     Copy,
     Trash,
     Down,
-    Right,
     Back,
     Search,
     Check,
@@ -39,7 +38,6 @@ fn path(icon: Icon) -> &'static str {
             "M4 7 L20 7 M9 7 L9 4 L15 4 L15 7 M6 7 L7 20 L17 20 L18 7 M10 11 L10 16 M14 11 L14 16"
         }
         Icon::Down => "M6 9 L12 15 L18 9",
-        Icon::Right => "M9 6 L15 12 L9 18",
         Icon::Back => "M20 12 L4 12 M10 6 L4 12 L10 18",
         Icon::Search => "O11 11 7 M16 16 L20.500 20.5",
         Icon::Check => "M5 13 L9.500 17.5 L19 7",

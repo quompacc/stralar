@@ -2,15 +2,13 @@ use crate::Watch;
 use crate::adaptive::adaptive;
 use crate::adhesion::{on_raft, surround};
 use crate::cut::Cut;
-use crate::infill::{Fill, Line, fill};
-use crate::iron::iron;
 use crate::marks::SeamMarks;
 use crate::order::Kind;
-use crate::params::{Params, Pattern};
+use crate::params::Params;
 use crate::region::Region;
 use crate::round::wider_holes;
-use crate::sparse::{Filling, combine, sparse};
-use crate::strips::strips;
+use crate::share::{Layer, Share, lengthwise};
+use crate::sparse::{combine, sparse};
 use crate::support::{SupportLayer, support};
 use crate::surfaces::{Surfaces, surfaces};
 use crate::vase::mark;
@@ -22,31 +20,24 @@ pub struct LayerPlan {
     pub z: f64,
     pub height: f64,
     pub outline: Region,
-    pub walls: Vec<Wall>,
+    /// Das Teil, nach Material. Ohne Bemalung ein einziger Eintrag.
+    pub shares: Vec<Share>,
     /// Die Wand steigt ohne Absatz, siehe [`crate::vase`].
     pub spiral: bool,
-    pub sparse: Vec<Filling>,
-    /// Boden und volle Schichten innen. Je Fläche eine Liste, deren Reihenfolge zählt.
-    pub solid: Vec<Vec<Line>>,
-    /// Schmale volle Stücke, längs gefüllt.
-    pub strips: Vec<Wall>,
-    /// Ebenso an der Oberseite.
-    pub top_strips: Vec<Wall>,
-    /// Oberseite, je Fläche eine Liste.
-    pub top: Vec<Vec<Line>>,
-    /// Wege zum Glätten, je Fläche eine Liste.
-    pub ironed: Vec<Vec<Line>>,
     /// Was oben sichtbar bleibt.
     pub visible: Region,
-    pub bridge: Vec<Line>,
-    /// Über Füllung gespannt.
-    pub inner: Vec<Line>,
-    pub gaps: Vec<Line>,
     pub support: SupportLayer,
     /// Wo die Naht hin soll und wo nicht.
     pub seam: SeamMarks,
     pub brim: Vec<Wall>,
     pub skirt: Vec<Wall>,
+}
+
+impl LayerPlan {
+    /// Alle Wände des Teils, gleich aus welchem Material.
+    pub fn walls(&self) -> impl Iterator<Item = &Wall> {
+        self.shares.iter().flat_map(|s| &s.walls)
+    }
 }
 
 /// Wie weit die Rechnung nach jedem Schritt etwa ist. Gemessen an echten Teilen.
@@ -131,7 +122,6 @@ pub fn plan(cuts: &[Cut], p: &Params, watch: Watch) -> Option<Vec<LayerPlan>> {
         // Auf einem Floß ist nichts am Teil mehr die erste Schicht
         let layer = i + p.adhesion.raft;
         let first = layer == 0;
-        let width = |kind: Kind| p.width(kind, layer);
         // Liegt eine Trennschicht dicht an, trägt sie wie ein Druckbett
         let held = touching(p, i, &below);
         let (mut outline, mut walls) = (outlines[i].clone(), rings[i].clone());
@@ -150,76 +140,27 @@ pub fn plan(cuts: &[Cut], p: &Params, watch: Watch) -> Option<Vec<LayerPlan>> {
                 *r = r.within(&real.inside);
             }
         }
-        let straight = p.angle_in(p.solid_angle, i);
-        let full = |r: &Region, pattern: Pattern, kind: Kind| -> Vec<Vec<Line>> {
-            let link = p.link;
-            let f = Fill::full(pattern, width(kind), straight);
-            if pattern == Pattern::Lines {
-                let lines = fill(r, &Fill { link, ..f });
-                return lines.into_iter().map(|l| vec![l]).collect();
-            }
-            let sheets = r.islands().into_iter();
-            sheets
-                .map(|r| fill(&r, &Fill { link, ..f }))
-                .filter(|l| !l.is_empty())
-                .collect()
-        };
-        let hidden = s.bottom.is_empty();
-        let mut narrow = Vec::new();
-        let mut wide = |r: &Region| {
-            let (rest, found) = strips(r, p.narrow, width(Kind::Solid));
-            narrow.extend(found);
-            rest
-        };
-        let solid = if hidden {
-            // Sieht niemand, also zählt nur der kürzeste Weg
-            full(&wide(&s.solid), Pattern::Lines, Kind::Solid)
-        } else if p.bottom_pattern == Pattern::Monotonic {
-            // Gleich gefüllte Flächen zusammen, dann gibt es an ihren Grenzen keine Naht
-            full(
-                &wide(&s.solid.plus(&s.bottom)),
-                Pattern::Monotonic,
-                Kind::Solid,
-            )
-        } else {
-            let mut solid = full(&s.bottom, p.bottom_pattern, Kind::Solid);
-            solid.extend(full(&wide(&s.solid), Pattern::Lines, Kind::Solid));
-            solid
-        };
-        // Sichtbares behält sein Muster, solange es als Fläche zu erkennen ist
-        let least = p.narrow.min(3.0 * width(Kind::Top));
-        let (top, top_strips) = strips(&s.top, least, width(Kind::Top));
         let gaps = if p.adaptive_walls || p.vase {
             Region::default()
         } else {
             thin_gaps(&outline, p.walls, p.line_width, p.thin_walls)
         };
-        // Quer zu den Linien darunter, auf die es sich legt
-        let inner = Fill {
-            link: p.link,
-            ..Fill::full(
-                Pattern::Lines,
-                width(Kind::InnerBridge),
-                p.angle_in(p.angle, i.saturating_sub(1)) + 45.0,
-            )
+        let how = Layer {
+            p,
+            outline: &outline,
+            above: outlines.get(i + 1),
+            index: i,
+            number: layer,
+            tint: p.tints.get(i),
         };
-        let ironed = p.iron.as_ref().map_or(Vec::new(), |how| {
-            iron(&s, &outline, outlines.get(i + 1), how, straight)
-        });
+        let sparse = sparse(&kinds, thick.get(i), cuts, p, [i, layer]);
+        let gaps = lengthwise(&gaps, p.line_width, p.link);
+        let shares = how.shares(walls, &s, sparse, gaps);
         LayerPlan {
             z: cuts[i].z,
             height: cuts[i].height,
-            walls,
-            sparse: sparse(&kinds, thick.get(i), cuts, p, [i, layer]),
-            ironed,
-            solid,
-            strips: narrow,
-            top: full(&top, p.top_pattern, Kind::Top),
-            top_strips,
+            shares,
             visible: s.top,
-            bridge: lengthwise(&s.bridge, p.line_width, p.link),
-            inner: fill(&s.inner, &inner),
-            gaps: lengthwise(&gaps, p.line_width, p.link),
             support: below[i].clone(),
             seam: p
                 .marks
@@ -245,52 +186,12 @@ fn touching<'a>(p: &Params, layer: usize, supports: &'a [SupportLayer]) -> Optio
     (!below.is_empty()).then_some(below)
 }
 
-/// Füllt jedes Stück entlang seiner längsten Ausdehnung.
-fn lengthwise(region: &Region, width: f64, link: f64) -> Vec<Line> {
-    region
-        .islands()
-        .iter()
-        .flat_map(|r| {
-            let f = Fill::full(Pattern::Lines, width, main_axis(r));
-            fill(r, &Fill { link, ..f })
-        })
-        .collect()
-}
-
-/// Richtung der größten Ausdehnung in Grad, gewichtet nach Länge der Ränder.
-fn main_axis(region: &Region) -> f64 {
-    let edges: Vec<([f64; 2], f64)> = region
-        .loops()
-        .flat_map(|l| {
-            (0..l.len())
-                .map(|i| {
-                    let (a, b) = (l[i], l[(i + 1) % l.len()]);
-                    let far = (a[0] - b[0]).hypot(a[1] - b[1]);
-                    ([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], far)
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let sum: f64 = edges.iter().map(|e| e.1).sum();
-    let middle = |k: usize| edges.iter().map(|e| e.0[k] * e.1).sum::<f64>() / sum;
-    let (mx, my) = (middle(0), middle(1));
-    let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
-    for ([x, y], w) in &edges {
-        let (dx, dy) = (x - mx, y - my);
-        xx += w * dx * dx;
-        xy += w * dx * dy;
-        yy += w * dy * dy;
-    }
-    (0.5 * (2.0 * xy).atan2(xx - yy)).to_degrees()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cut::cut;
     use crate::cut::tests::cuboid;
     use crate::heights;
-    use crate::region::square;
 
     fn cuts() -> Vec<Cut> {
         let mut t = cuboid([0.0, 0.0, 0.0], [8.0, 20.0, 5.0]);
@@ -305,18 +206,7 @@ mod tests {
         let a = plan(&cuts(), &p, Watch::idle()).unwrap();
         assert_eq!(a, plan(&cuts(), &p, Watch::idle()).unwrap());
         assert_eq!(a.len(), 40);
-        assert!(!a[25].bridge.is_empty() && a[24].bridge.is_empty());
-    }
-
-    #[test]
-    fn a_ring_is_filled_without_its_hole() {
-        let ring = square(0.0, 0.0, 20.0).minus(&square(5.0, 5.0, 10.0));
-        let length: f64 = lengthwise(&ring, 0.4, 0.0)
-            .iter()
-            .flat_map(|l| l.windows(2))
-            .map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]))
-            .sum();
-        assert!((length * 0.4 - ring.area()).abs() < 10.0, "{length}");
+        assert!(!a[25].shares[0].bridge.is_empty() && a[24].shares[0].bridge.is_empty());
     }
 
     #[test]

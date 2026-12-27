@@ -8,7 +8,7 @@ use crate::theme::{Color, rgb};
 use crate::ui::{Rect, Ui, rect};
 use crate::view_side::{self, PAD, color, slot_name};
 use crate::widgets::ui_id;
-use stralar_engine::Sliced;
+use stralar_engine::{Sliced, Slot};
 use stralar_gcode::Kind;
 
 pub fn kind_color(k: Kind) -> Color {
@@ -32,7 +32,8 @@ pub struct Paths {
     pub starts: Vec<u32>,
 }
 
-pub fn paths(s: &Sliced, hidden: &[Kind]) -> Paths {
+/// `slots` färbt nach Material statt nach Art.
+pub fn paths(s: &Sliced, hidden: &[Kind], slots: Option<&[Slot]>) -> Paths {
     let p = &s.program;
     let mut out = Paths {
         beads: Vec::new(),
@@ -46,7 +47,10 @@ pub fn paths(s: &Sliced, hidden: &[Kind]) -> Paths {
             {
                 continue;
             }
-            let c = kind_color(m.kind).map(|v| (v * 255.0) as u8);
+            let own = slots.filter(|_| prints);
+            let own = own.and_then(|s| s.get(usize::from(m.tool)));
+            let c = own.map_or(kind_color(m.kind), |s| color(s.color));
+            let c = c.map(|v| (v * 255.0) as u8);
             let size = if prints {
                 // Breite aus der geförderten Menge, so breit liegt die Bahn wirklich
                 let h = layer.height.clamp(0.04, 1.0);
@@ -94,15 +98,36 @@ pub fn legend(ui: &mut Ui, s: &mut State, area: Rect) {
             .any(|m| m.kind == k)
     };
     let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|k| used(*k)).collect();
-    let r = rect(
-        area.x + 16.0,
-        area.y + 16.0,
-        214.0,
-        kinds.len() as f32 * 36.0 + 12.0,
-    );
+    let several = sliced.usage.len() > 1;
+    let head = if several { 44.0 } else { 0.0 };
+    let rows = if several && s.by_material {
+        sliced.usage.len()
+    } else {
+        kinds.len()
+    };
+    let height = head + rows as f32 * 36.0 + 12.0;
+    let r = rect(area.x + 16.0, area.y + 16.0, 214.0, height);
     ui.panel(r, 14.0, t.surface, t.border);
+    if several {
+        let row = rect(r.x + 7.0, r.y + 7.0, r.w - 14.0, 38.0);
+        let now = Some(usize::from(s.by_material));
+        if let Some(i) = ui.segments(row, &["Art", "Material"], now) {
+            s.by_material = i == 1;
+        }
+    }
+    let list = r.y + 6.0 + head;
+    if several && s.by_material {
+        for (i, u) in sliced.usage.iter().enumerate() {
+            let y = list + i as f32 * 36.0 + 18.0;
+            let dot = rect(r.x + 16.0, y - 7.0, 14.0, 14.0);
+            ui.panel(dot, 4.0, color(s.slots[u.slot].color), t.border);
+            let name = slot_name(s, u.slot);
+            ui.text_in(r.x + 40.0, y, r.w - 52.0, 14.0, Regular, t.text, &name);
+        }
+        return ui.block(r);
+    }
     for (i, k) in kinds.into_iter().enumerate() {
-        let c = rect(r.x + 6.0, r.y + 6.0 + i as f32 * 36.0, r.w - 12.0, 36.0);
+        let c = rect(r.x + 6.0, list + i as f32 * 36.0, r.w - 12.0, 36.0);
         let off = s.hidden.contains(&k);
         if ui.hovers(c) {
             ui.fill(c, 9.0, t.raised);

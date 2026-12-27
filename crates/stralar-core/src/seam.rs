@@ -270,14 +270,17 @@ pub fn nearest(points: &[Spot], p: Spot) -> (usize, f64, f64, Spot) {
 /// Für jede Wand jeder Schicht der Ort der Naht. `None` heißt: egal, also am besten
 /// da, wo die Düse gerade ist. Innenwände sieht niemand, sie stehen immer auf `None`.
 pub fn seams(plans: &[LayerPlan], s: &Seam, watch: Watch) -> Option<Vec<Vec<Option<Spot>>>> {
-    let mut out: Vec<Vec<Option<Spot>>> = plans.iter().map(|l| vec![None; l.walls.len()]).collect();
+    let mut out: Vec<Vec<Option<Spot>>> = plans
+        .iter()
+        .map(|l| vec![None; l.walls().count()])
+        .collect();
     // Auf dem Bett und auf einem Floß hält jede Stelle
     let under = |i: usize| {
         let below = &plans[i.checked_sub(1)?].outline;
         (s.off_overhangs && !below.is_empty()).then_some(below)
     };
     let loops: Vec<Vec<(usize, Loop)>> = crate::parallel(plans.len(), watch, |i| {
-        let outer = plans[i].walls.iter().enumerate();
+        let outer = plans[i].walls().enumerate();
         outer
             .filter(|(_, w)| w.closed && w.index == 0)
             .map(|(k, w)| (k, Loop::new(w, under(i), &plans[i].seam)))
@@ -291,8 +294,9 @@ pub fn seams(plans: &[LayerPlan], s: &Seam, watch: Watch) -> Option<Vec<Vec<Opti
                     _ if l.wanted.is_some() => Some(l.own(under(i))),
                     SeamAt::Nearest => l.allowed.as_ref().map(|_| l.own(under(i))),
                     SeamAt::Random => {
-                        let p = anywhere(&plans[i].walls[*k], i, *k, under(i));
-                        l.near(p).map(|n| n.1)
+                        let w = plans[i].walls().nth(*k);
+                        let p = w.map(|w| anywhere(w, i, *k, under(i)));
+                        p.and_then(|p| l.near(p)).map(|n| n.1)
                     }
                     SeamAt::Sharpest => Some(l.own(under(i))),
                     _ => Some(l.back(under(i))),

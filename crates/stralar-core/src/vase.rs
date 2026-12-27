@@ -26,7 +26,10 @@ pub fn vase_fits<'a>(layers: impl IntoIterator<Item = &'a Region>) -> bool {
 pub fn mark(plans: &mut [LayerPlan], bottom: usize) {
     // Die erste Schicht liegt immer flach auf
     for l in plans.iter_mut().skip(bottom.max(1)) {
-        l.spiral = matches!(&l.walls[..], [w] if w.closed);
+        let mut walls = l.walls();
+        let one = walls.next().is_some_and(|w| w.closed) && walls.next().is_none();
+        drop(walls);
+        l.spiral = one;
     }
 }
 
@@ -45,7 +48,7 @@ impl<'a> Turn<'a> {
         plans[i].spiral.then(|| {
             let below = i.checked_sub(1).map(|i| &plans[i]);
             Self {
-                below: below.and_then(|l| l.walls.iter().find(|w| w.index == 0)),
+                below: below.and_then(|l| l.walls().find(|w| w.index == 0)),
                 first: below.is_none_or(|l| !l.spiral),
                 last: plans.get(i + 1).is_none_or(|l| !l.spiral),
             }

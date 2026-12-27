@@ -44,7 +44,7 @@ pub fn marks(painted: &Painted, layers: &[(f64, f64)]) -> Vec<Marks> {
         return Vec::new();
     }
     let planes: Vec<f64> = layers.iter().map(|(z, h)| z - h / 2.0).collect();
-    let [held, bare] = [&painted.held, &painted.bare].map(|t| shadows(t, &planes));
+    let [held, bare] = [&painted.held, &painted.bare].map(|t| exposed(t, &planes, false));
     let [here, never] = [&painted.seam, &painted.no_seam].map(|t| lines(t, &planes));
     let areas = held.into_iter().zip(bare);
     let seams = here.into_iter().zip(never);
@@ -63,24 +63,31 @@ fn span(t: &Triangle) -> [f64; 2] {
     [z[0].min(z[1]).min(z[2]), z[0].max(z[1]).max(z[2])]
 }
 
-/// Je Schicht der Schatten der Unterseiten, die zwischen dem Schnitt darunter und ihrem
-/// eigenen liegen: Genau dort steht diese Schicht über die vorige hinaus.
-fn shadows(triangles: &[Triangle], planes: &[f64]) -> Vec<Region> {
+/// Je Schicht der Schatten der Flächen, die sie frei lässt. Bei Unterseiten liegen sie
+/// zwischen dem Schnitt darunter und ihrem eigenen: Genau dort steht diese Schicht über die
+/// vorige hinaus. Bei Oberseiten (`up`) zwischen ihrem und dem darüber.
+pub(crate) fn exposed(triangles: &[Triangle], planes: &[f64], up: bool) -> Vec<Region> {
     let mut found: Vec<Vec<Vec<Spot>>> = vec![Vec::new(); planes.len()];
     for t in triangles {
         let [low, high] = span(t);
         let from = planes.partition_point(|z| *z < low);
-        for i in from..planes.len() {
-            let under = if i == 0 { f64::MIN } else { planes[i - 1] };
+        for i in from.saturating_sub(usize::from(up))..planes.len() {
+            let [under, over] = if up {
+                [planes[i], planes.get(i + 1).copied().unwrap_or(f64::MAX)]
+            } else {
+                [if i == 0 { f64::MIN } else { planes[i - 1] }, planes[i]]
+            };
             if under >= high {
                 break;
             }
             let mut piece: Vec<[f64; 3]> = t.iter().map(|p| p.map(f64::from)).collect();
             piece = half(&piece, under, 1.0);
-            piece = half(&piece, planes[i], -1.0);
+            piece = half(&piece, over, -1.0);
             let mut flat: Vec<Spot> = piece.iter().map(|p| [p[0], p[1]]).collect();
-            // Unterseiten laufen von oben gesehen andersherum
-            flat.reverse();
+            if !up {
+                // Unterseiten laufen von oben gesehen andersherum
+                flat.reverse();
+            }
             found[i].push(flat);
         }
     }
@@ -108,7 +115,7 @@ fn half(shape: &[[f64; 3]], z: f64, side: f64) -> Vec<[f64; 3]> {
 }
 
 /// Je Schicht die Schnittlinien.
-fn lines(triangles: &[Triangle], planes: &[f64]) -> Vec<Vec<[Spot; 2]>> {
+pub(crate) fn lines(triangles: &[Triangle], planes: &[f64]) -> Vec<Vec<[Spot; 2]>> {
     let mut out = vec![Vec::new(); planes.len()];
     for t in triangles {
         let [low, high] = span(t);

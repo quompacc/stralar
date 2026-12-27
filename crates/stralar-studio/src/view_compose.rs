@@ -3,6 +3,7 @@
 use crate::font::Weight::{Medium, Regular};
 use crate::state::State;
 use crate::ui::{Ui, rect};
+use crate::view_paint::inks;
 use crate::view_tools::{PANEL, number};
 use crate::widgets::{choices, ui_id};
 use stralar_mesh::Join;
@@ -55,7 +56,7 @@ pub fn join_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
 
 pub fn text_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
     let t = ui.theme;
-    let r = rect(x, y, PANEL, 142.0);
+    let r = rect(x, y, PANEL, 188.0);
     ui.panel(r, 12.0, t.surface, t.border);
     let l = &mut s.lettering;
     let row = rect(r.x + 7.0, r.y + 7.0, r.w - 14.0, 38.0);
@@ -89,11 +90,15 @@ pub fn text_panel(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
             };
         }
     }
-    let row = rect(r.x + 7.0, r.y + 96.0, 178.0, 38.0);
+    let row = rect(r.x + 7.0, r.y + 94.0, r.w - 14.0, 38.0);
+    if let Some(ink) = inks(ui, &s.slots, row, "Wie Teil", l.ink) {
+        l.ink = ink;
+    }
+    let row = rect(r.x + 7.0, r.y + 142.0, 178.0, 38.0);
     if let Some(i) = ui.segments(row, &["Erhaben", "Vertieft"], Some(usize::from(l.sunk))) {
         l.sunk = i == 1;
     }
-    let b = rect(r.right() - 161.0, r.y + 97.0, 154.0, 36.0);
+    let b = rect(r.right() - 161.0, r.y + 143.0, 154.0, 36.0);
     let (name, ready) = match l {
         _ if l.words.trim().is_empty() => ("Übernehmen", false),
         _ if l.on.is_none() => ("Teil anklicken", false),

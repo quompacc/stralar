@@ -136,7 +136,8 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 denselben Weg (`stamp.rs`). `touch.rs` rechnet nach dem Verfahren von Julian Smith: Rechenfehler
 verschieben höchstens einen Punkt, das Ergebnis bleibt immer dicht, auch bei genau aufeinander
 liegenden Flächen. Beide Netze müssen geschlossen sein, überzählige Flächen im Inneren fallen weg.
-Die Bemalung geht dabei verloren.
+Bemalung und Materialien kommen mit (`wear.rs`): Jedes neue Dreieck übernimmt, was vorher an seiner
+Stelle lag. Das gilt auch beim Schneiden.
 
 ## Fortschritt
 
@@ -153,7 +154,6 @@ Abschnitte (`plan.rs`, `order.rs`, `own.rs` in `engine`) sind an echten Teilen g
 - **Naht**: Sie liegt in der bemalten Stelle, in einer Ecke darin oder in ihrer Mitte. Das geht vor der
   gewählten Nahtposition. Bei „Ausgerichtet“ richtet sich der Rest der Wand danach. Ist eine ganze Wand
   verboten, zählt das Verbot dort nicht: Irgendwo muss sie anfangen.
-- Beim Schneiden eines Teils geht seine Bemalung verloren.
 
 ## Früherer Vergleich mit dem alten Kern
 
@@ -171,6 +171,12 @@ Bis Commit 890112e maß ein Test Umriss, Wände, Füllung, Stützen und Fahrwege
 - **Spülmenge**: Das neue Material verdünnt das alte in der Düse, der Rest nimmt also mit jeder Füllung um
   denselben Anteil ab. Gespült wird, bis er unter 1 % liegt. Der Wechsel von Schwarz zu Weiß
   braucht rund 600 mm³, der von Weiß zu Schwarz rund 300. Die Formel ist noch nicht am Drucker geprüft.
+- **Farben auf dem Teil** (`tint.rs`, `share.rs`): Gefärbt wird nur, was man sieht. Wände werden an der
+  Grenze der Farben geteilt, innen von Schicht zu Schicht versetzt, damit die Stücke ineinandergreifen.
+  Ober- und Unterseiten reichen 1 mm tief. Das Innere druckt das Material mit dem längsten Rand in dieser
+  Schicht, es ist ohnehin eingelegt. Eine sichtbare Oberseite geht an der Kante vor der Seitenfläche.
+  Stücke unter anderthalb Bahnbreiten bekommen keine eigene Farbe. Eine Brücke bleibt aus einem Material,
+  sonst fände sie in der Mitte keinen Halt. Stützen ohne eigenes Material nehmen, was die Schicht hat.
 - **Turm** (`tower.rs`): Seine Wände sind immer aus dem Material des Teils. PLA und PETG haften nicht
   aneinander, bei gemischten Wänden könnte er auseinanderfallen. Ohne Wechsel in der Schicht ist er fast
   leer, über dem letzten Wechsel hört er auf. Er steht auf dem nächsten freien Platz neben dem Teil.
@@ -178,7 +184,7 @@ Bis Commit 890112e maß ein Test Umriss, Wände, Füllung, Stützen und Fahrwege
   PVA, BVOH). Die Unterseite des Teils liegt dann auf und wird glatt.
 - **Entfernte Einstellungen**: „Turm ohne leere Schichten“ (der Kopf stieße beim Hinunterfahren ans Teil),
   „Trennschicht im Turm“, „Im Turm abkühlen“, „Tempo beim Anheben“ (ohne Wirkung) und die deckenden
-  Schichten (kommen mit dem Bemalen zurück).
+  Schichten (die Tiefe der Farbe ist fest).
 - **Vergleich mit Bambu Studio 2.9** (X1 Carbon, PLA, Trennschicht aus PETG, je zwei Wechsel): Baumtest
   19,7 statt 28,6 min, großer Tisch 56,9 statt 66,2 min. Der Unterschied kommt vor allem vom Turm.
 

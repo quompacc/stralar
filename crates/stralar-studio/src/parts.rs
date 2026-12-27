@@ -1,7 +1,7 @@
 //! Alles, was mit den Teilen auf der Platte geschieht, und der Weg zurück.
 
 use crate::arrange::{Area, arrange, overlap};
-use crate::state::{Page, State};
+use crate::state::{Page, State, Way};
 use std::path::PathBuf;
 use stralar_data::Place;
 use stralar_mesh::{Brush, Coat, Hit, Mark, Part, Point, load_stl};
@@ -255,9 +255,6 @@ impl State {
             Ok(h) => h,
             Err(e) => return self.message = Some(e.to_string()),
         };
-        let painted = [Coat::Support, Coat::Seam]
-            .iter()
-            .any(|c| part.is_painted(*c));
         self.remember();
         let [mut low, mut high] = halves;
         let mut fits = true;
@@ -281,9 +278,6 @@ impl State {
             self.look_at_parts();
         }
         self.parts_changed();
-        if painted {
-            self.message = Some("Bemalung ging beim Schneiden verloren".into());
-        }
         self.tell_room(fits);
     }
 
@@ -292,12 +286,20 @@ impl State {
         if !self.parts[i].can_paint(coat, hit.index) {
             return;
         }
+        let mark = match coat {
+            Coat::Color => self.ink.map(Mark::Color),
+            _ => self.brush,
+        };
+        let radius = self.brush_size / 2.0;
         self.remember_once("paint", i);
-        let (mark, radius) = (self.brush, self.brush_size / 2.0);
-        if self.brush_faces {
-            self.parts[i].flood(coat, hit.index, mark);
-        } else if !self.parts[i].dab(coat, at, look, Brush { radius, mark }) {
-            return;
+        match self.brush_way {
+            Way::Part if coat == Coat::Color => self.parts[i].color = self.ink,
+            Way::Brush => {
+                if !self.parts[i].dab(coat, at, look, Brush { radius, mark }) {
+                    return;
+                }
+            }
+            _ => self.parts[i].flood(coat, hit.index, mark),
         }
         self.paint_version += 1;
         let on = self.settings.is_on(Place::Support, "enabled");
@@ -306,16 +308,30 @@ impl State {
             self.settings.set(Place::Support, "type", "tree".into());
         }
         self.changed();
+        if let (Coat::Color, Some(k)) = (coat, self.ink) {
+            let [ink, own] = [usize::from(k), self.slot_of(&self.parts[i])];
+            let [ink, own] = [ink, own].map(|k| &self.slots[k]);
+            if !ink.sticks_to(own) {
+                let [a, b] = [ink, own].map(|s| &s.filament().material);
+                self.message = Some(format!("{a} hält nicht auf {b}"));
+            }
+        }
         if coat == Coat::Support && !on && mark == Some(Mark::Never) {
             self.message = Some("Wirkt erst mit eingeschalteten Stützen".into());
         }
     }
 
-    /// Nimmt die Bemalung von allen Teilen.
+    /// Nimmt die Bemalung von allen Teilen, bei Farben auch das eigene Material.
     pub fn wipe(&mut self, coat: Coat) {
-        if self.parts.iter().any(|p| p.is_painted(coat)) {
+        let own = |p: &Part| coat == Coat::Color && p.color.is_some();
+        if self.parts.iter().any(|p| p.is_painted(coat) || own(p)) {
             self.remember();
-            self.parts.iter_mut().for_each(|p| p.wipe(coat));
+            for p in &mut self.parts {
+                p.wipe(coat);
+                if coat == Coat::Color {
+                    p.color = None;
+                }
+            }
             self.paint_version += 1;
             self.changed();
         }

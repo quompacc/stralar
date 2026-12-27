@@ -12,6 +12,7 @@ mod split;
 mod stamp;
 mod stl;
 mod touch;
+mod wear;
 
 pub use join::{Join, JoinError};
 pub use paint::{Brush, Coat, Mark};

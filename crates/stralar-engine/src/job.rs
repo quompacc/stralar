@@ -13,6 +13,20 @@ impl Slot {
     pub fn filament(&self) -> &'static Filament {
         &FilamentLibrary::get().filaments[self.filament]
     }
+
+    /// Ob beide aneinander halten. PLA und PETG tun es nicht, wasserlösliches nirgends.
+    pub fn sticks_to(&self, other: &Slot) -> bool {
+        // Zusätze wie in „PLA-CF“ zählen nicht
+        let family = |s: &Slot| {
+            let name = s.filament().material.as_str();
+            name.split(['-', ' ']).next().unwrap_or(name)
+        };
+        let (a, b) = (family(self), family(other));
+        let pla = [a, b].contains(&"PLA");
+        let petg = ["PETG", "PCTG"].iter().any(|n| [a, b].contains(n));
+        let washes = ["PVA", "BVOH"].iter().any(|n| (a == *n) != (b == *n));
+        !(pla && petg || washes)
+    }
 }
 
 /// Alles, was ein Druck braucht.
@@ -23,7 +37,7 @@ pub struct Job {
     pub process: &'static Process,
     pub settings: Settings,
     pub slots: Vec<Slot>,
-    /// Platz, aus dem die Teile gedruckt werden.
+    /// Platz für alles, was kein eigenes Material hat.
     pub model_slot: usize,
     pub parts: Vec<Part>,
 }
@@ -35,11 +49,31 @@ pub fn paints_support(parts: &[Part]) -> bool {
 }
 
 impl Job {
-    /// Welche Plätze gebraucht werden, in der Reihenfolge der Werkzeuge. Das erste Werkzeug
-    /// druckt immer die Teile.
+    /// Platz für eine Farbe eines Teils.
+    pub fn slot_of(&self, color: Option<u8>) -> usize {
+        let own = color.map(usize::from).filter(|c| *c < self.slots.len());
+        own.unwrap_or(self.model_slot)
+    }
+
+    /// Aus welchen Plätzen die Teile gedruckt werden. Der gewählte steht vorn, wenn er
+    /// überhaupt vorkommt.
+    pub fn colors(&self) -> Vec<usize> {
+        let all = self.parts.iter().flat_map(|p| p.colors());
+        let mut out: Vec<usize> = all.map(|c| self.slot_of(c)).collect();
+        out.sort_unstable_by_key(|s| (*s != self.model_slot, *s));
+        out.dedup();
+        out
+    }
+
+    /// Der wichtigste Platz der Teile.
+    pub fn main_slot(&self) -> usize {
+        self.colors().first().copied().unwrap_or(self.model_slot)
+    }
+
+    /// Welche Plätze gebraucht werden, die der Teile zuerst.
     pub fn tool_order(&self) -> Vec<usize> {
         let s = &self.settings;
-        let mut order = vec![self.model_slot];
+        let mut order = self.colors();
         if s.is_on(Place::Support, "enabled") || paints_support(&self.parts) {
             for key in ["supportFilament", "supportInterfaceFilament"] {
                 let slot = s.number(Place::Process, key) as usize;
@@ -69,6 +103,9 @@ impl Job {
             if b.max[2] > bed.z {
                 return Some(format!("{} ist zu hoch für den Drucker", p.name));
             }
+        }
+        if self.settings.is_on(Place::Process, "spiralMode") && self.colors().len() > 1 {
+            return Some("Vase geht nur mit einem Material".into());
         }
         for slot in self.tool_order() {
             let f = self.slots[slot].filament();

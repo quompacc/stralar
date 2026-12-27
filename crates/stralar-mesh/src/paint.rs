@@ -1,4 +1,4 @@
-//! Aufgemalte Stellen: wo Stützen oder die Naht hin sollen und wo nicht.
+//! Aufgemalte Stellen: wo Stützen oder die Naht hin sollen und wo nicht, und Materialien.
 //!
 //! Das Netz bleibt, wie es ist. Nur berührte Dreiecke werden in kleinere Felder geteilt, damit
 //! der Rand der Bemalung dem Pinsel folgt.
@@ -8,17 +8,24 @@ use crate::{Point, Triangle};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-/// Wofür eine Bemalung gilt. Beide liegen unabhängig voneinander auf dem Teil.
+/// Wofür eine Bemalung gilt. Alle liegen unabhängig voneinander auf dem Teil.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Coat {
     Support,
     Seam,
+    Color,
+}
+
+impl Coat {
+    pub const ALL: [Coat; 3] = [Coat::Support, Coat::Seam, Coat::Color];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     Here,
     Never,
+    /// Nummer des Materials, nur bei [`Coat::Color`].
+    Color(u8),
 }
 
 /// Der Pinsel: eine Kugel auf der Oberfläche.
@@ -31,14 +38,14 @@ pub struct Brush {
 
 /// Ein Stück eines Dreiecks, in den Maßen des Netzes.
 #[derive(Debug, Clone, Copy)]
-struct Field {
-    at: Triangle,
-    mark: Option<Mark>,
+pub(crate) struct Field {
+    pub at: Triangle,
+    pub mark: Option<Mark>,
 }
 
 /// Bemalte Dreiecke und ihre Felder. Was fehlt, ist nicht bemalt.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Paint(Arc<BTreeMap<u32, Arc<[Field]>>>);
+pub(crate) struct Paint(pub Arc<BTreeMap<u32, Arc<[Field]>>>);
 
 /// Unterseiten sind Flächen, die mindestens so weit nach unten zeigen.
 const DOWN: f32 = -0.02;
@@ -48,7 +55,7 @@ const SMOOTH: f32 = 20.0;
 impl Part {
     /// Ob auf einer Fläche dieser Richtung gemalt werden kann. Stützen tragen nur Unterseiten.
     fn takes(coat: Coat, normal: Point) -> bool {
-        coat == Coat::Seam || normal[2] < DOWN
+        coat != Coat::Support || normal[2] < DOWN
     }
 
     /// Ob an der getroffenen Stelle gemalt werden kann.
@@ -147,6 +154,45 @@ impl Part {
             .map(move |f| place(&f.at))
     }
 
+    /// Die ganze Oberfläche nach Material, an ihrem Platz auf der Druckplatte. Was weder
+    /// bemalt ist noch zu einem Teil mit eigenem Material gehört, bekommt `None`.
+    pub fn colored(&self) -> impl Iterator<Item = (Option<u8>, Triangle)> + '_ {
+        let place = self.placing();
+        let paint = &self.paint[Coat::Color as usize].0;
+        self.mesh.iter().enumerate().flat_map(move |(i, t)| {
+            let own = match paint.get(&(i as u32)) {
+                Some(f) => f.to_vec(),
+                None => vec![Field { at: *t, mark: None }],
+            };
+            let place = &place;
+            let pieces = own.into_iter().map(move |f| match f.mark {
+                Some(Mark::Color(c)) => (Some(c), place(&f.at)),
+                _ => (self.color, place(&f.at)),
+            });
+            pieces.collect::<Vec<_>>()
+        })
+    }
+
+    /// Welche Materialien an der Oberfläche vorkommen, `None` wie bei [`Self::colored`].
+    pub fn colors(&self) -> Vec<Option<u8>> {
+        let paint = &self.paint[Coat::Color as usize].0;
+        let mut out = Vec::new();
+        if paint.len() < self.mesh.len() {
+            out.push(self.color);
+        }
+        for f in paint.values().flat_map(|f| f.iter()) {
+            let c = match f.mark {
+                Some(Mark::Color(c)) => Some(c),
+                _ => self.color,
+            };
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+
     pub fn is_painted(&self, coat: Coat) -> bool {
         !self.paint[coat as usize].0.is_empty()
     }
@@ -164,7 +210,12 @@ impl Part {
 }
 
 /// Merkt sich die Felder eines Dreiecks, wo möglich als eines.
-fn set(paint: &mut BTreeMap<u32, Arc<[Field]>>, i: usize, whole: Triangle, fields: Vec<Field>) {
+pub(crate) fn set(
+    paint: &mut BTreeMap<u32, Arc<[Field]>>,
+    i: usize,
+    whole: Triangle,
+    fields: Vec<Field>,
+) {
     let first = fields[0].mark;
     let key = i as u32;
     if fields.iter().any(|f| f.mark != first) {
@@ -234,7 +285,7 @@ fn spread(
     any
 }
 
-fn far(a: Point, b: Point) -> f32 {
+pub(crate) fn far(a: Point, b: Point) -> f32 {
     let d: Point = std::array::from_fn(|i| a[i] - b[i]);
     dot(d, d).sqrt()
 }
@@ -258,11 +309,11 @@ fn distance(p: Point, t: &Triangle) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Eine Platte 100 × 100 × 2 aus nur zwölf Dreiecken.
-    fn plate() -> Part {
+    pub fn plate() -> Part {
         let p = |i: usize| -> Point {
             std::array::from_fn(|k| {
                 if i >> k & 1 == 1 {
@@ -350,6 +401,32 @@ mod tests {
             !p.can_paint(Coat::Support, 2),
             "the painted side is on top now"
         );
+    }
+
+    #[test]
+    fn colours_cover_the_whole_surface_once() {
+        let mut p = plate();
+        assert_eq!(p.colors(), [None]);
+        let brush = Brush {
+            radius: 6.0,
+            mark: Some(Mark::Color(2)),
+        };
+        assert!(p.dab(Coat::Color, TOP, DOWNWARD, brush));
+        assert_eq!(p.colors(), [None, Some(2)]);
+        let area = |p: &Part, c| -> f32 {
+            let own = p.colored().filter(|f| f.0 == c);
+            own.map(|f| dot(cross(&f.1), cross(&f.1)).sqrt() / 2.0)
+                .sum()
+        };
+        let spot = std::f32::consts::PI * 36.0;
+        assert!((area(&p, Some(2)) - spot).abs() < 6.0);
+        assert!((area(&p, None) + area(&p, Some(2)) - 20_800.0).abs() < 1.0);
+        p.color = Some(1);
+        assert_eq!(p.colors(), [Some(1), Some(2)]);
+        for i in 0..12 {
+            p.flood(Coat::Color, i, Some(Mark::Color(2)));
+        }
+        assert_eq!(p.colors(), [Some(2)], "nothing of the part itself is left");
     }
 
     #[test]

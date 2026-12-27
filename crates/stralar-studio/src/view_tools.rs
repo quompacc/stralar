@@ -7,9 +7,9 @@ use crate::parts::{CUT_SIDES, Keep};
 use crate::state::{Ask, State, Tool};
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
-use crate::view_compose;
 use crate::widgets::ui_id;
-use stralar_mesh::{Coat, Mark};
+use crate::{view_compose, view_paint};
+use stralar_mesh::Coat;
 
 /// Was ein Eintrag der Leiste tut.
 #[derive(Clone, Copy, PartialEq)]
@@ -23,7 +23,7 @@ pub enum Do {
 }
 
 /// Erst die ganze Platte, dann alles für das ausgewählte Teil.
-pub const LIST: [(Icon, &str, Do); 15] = [
+pub const LIST: [(Icon, &str, Do); 16] = [
     (Icon::Plus, "Hinzufügen", Do::Open),
     (Icon::Arrange, "Anordnen", Do::Arrange),
     (Icon::Measure, "Messen", Do::Use(Tool::Measure)),
@@ -35,6 +35,11 @@ pub const LIST: [(Icon, &str, Do); 15] = [
     (Icon::Cut, "Schneiden", Do::Use(Tool::Cut)),
     (Icon::Join, "Kombinieren", Do::Use(Tool::Join)),
     (Icon::Text, "Text", Do::Use(Tool::Text)),
+    (
+        Icon::PaintColor,
+        "Farbe malen",
+        Do::Use(Tool::Paint(Coat::Color)),
+    ),
     (
         Icon::PaintSupport,
         "Stützen malen",
@@ -105,7 +110,12 @@ pub fn tools(ui: &mut Ui, s: &mut State, area: Rect) {
     };
     match (s.tool, s.selected) {
         (Tool::Measure, _) if !s.parts.is_empty() => measure_panel(ui, s, x, y),
-        (Tool::Paint(coat), _) if !s.parts.is_empty() => paint_panel(ui, s, coat, x, y),
+        (Tool::Paint(Coat::Color), _) if !s.parts.is_empty() => {
+            view_paint::color_panel(ui, s, x, y);
+        }
+        (Tool::Paint(coat), _) if !s.parts.is_empty() => {
+            view_paint::paint_panel(ui, s, coat, x, y);
+        }
         (Tool::Text, _) if !s.parts.is_empty() => view_compose::text_panel(ui, s, x, y),
         (Tool::Join, _) => view_compose::join_panel(ui, s, x, y),
         (_, Some(p)) => tool_panel(ui, s, p, x, y),
@@ -247,38 +257,6 @@ fn cut_panel(ui: &mut Ui, s: &mut State, p: usize, r: Rect) {
     if ui.button(b, None, "Schneiden", true, true) {
         s.cut(p);
     }
-}
-
-fn paint_panel(ui: &mut Ui, s: &mut State, coat: Coat, x: f32, y: f32) {
-    let t = ui.theme;
-    let r = rect(x, y, PANEL, 94.0);
-    ui.panel(r, 12.0, t.surface, t.border);
-    let marks = [Some(Mark::Here), Some(Mark::Never), None];
-    let names = match coat {
-        Coat::Support => ["Stützen", "Keine", "Radieren"],
-        Coat::Seam => ["Hierhin", "Nicht hier", "Radieren"],
-    };
-    let chosen = marks.iter().position(|m| *m == s.brush);
-    let row = rect(r.x + 7.0, r.y + 6.0, r.w - 14.0, 38.0);
-    if let Some(i) = ui.segments(row, &names, chosen) {
-        s.brush = marks[i];
-    }
-    let how = rect(r.x + 7.0, r.y + 50.0, 154.0, 38.0);
-    if let Some(i) = ui.segments(how, &["Pinsel", "Fläche"], Some(usize::from(s.brush_faces))) {
-        s.brush_faces = i == 1;
-    }
-    if !s.brush_faces {
-        let f = rect(r.x + 169.0, r.y + 52.0, 80.0, 34.0);
-        if let Some(v) = number(ui, "brush", f, s.brush_size, "mm") {
-            s.brush_size = v.clamp(0.5, 100.0);
-        }
-    }
-    let any = s.parts.iter().any(|p| p.is_painted(coat));
-    let b = rect(r.right() - 97.0, r.y + 51.0, 90.0, 36.0);
-    if ui.button(b, None, "Alles weg", false, any) {
-        s.wipe(coat);
-    }
-    ui.block(r);
 }
 
 fn measure_panel(ui: &mut Ui, s: &State, x: f32, y: f32) {

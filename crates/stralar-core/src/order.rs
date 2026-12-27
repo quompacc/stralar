@@ -12,6 +12,7 @@ use crate::params::Params;
 use crate::plan::LayerPlan;
 use crate::region::{Region, Spot};
 use crate::seam::{nearest, seams, turn};
+use crate::share::Share;
 use crate::thin::far;
 use crate::tower::{changes, tower};
 use crate::travel::Ways;
@@ -110,8 +111,20 @@ pub fn order(plans: &[LayerPlan], p: &Params, watch: Watch) -> Result<Vec<Vec<St
         let l = &plans[i];
         let work = |tool: &usize| {
             let supports = places(&l.support.area, supports(l, *tool, p, i));
-            let own = (*tool == p.tools.model).then(|| parts(l, &seams[i], p, i));
-            let parts = own.map_or(Vec::new(), |g| places(&l.outline, g));
+            // Die Nähte stehen in der Reihenfolge aller Wände der Schicht
+            let mut from = 0;
+            let mut own = Vec::new();
+            for s in &l.shares {
+                if s.tool == *tool {
+                    own = parts(s, &seams[i][from..], p, i);
+                }
+                from += s.walls.len();
+            }
+            let parts = if own.is_empty() {
+                Vec::new()
+            } else {
+                places(&l.outline, own)
+            };
             (*tool, [supports, parts])
         };
         turns[i].iter().map(work).collect::<Vec<_>>()
@@ -235,7 +248,7 @@ fn loose(kind: Kind, lines: &[Line], width: f64, flow: f64) -> impl Iterator<Ite
 }
 
 /// Was zum Teil gehört, in Druckreihenfolge.
-fn parts<'a>(l: &'a LayerPlan, seams: &[Option<Spot>], p: &Params, layer: usize) -> Vec<Group<'a>> {
+fn parts<'a>(l: &'a Share, seams: &[Option<Spot>], p: &Params, layer: usize) -> Vec<Group<'a>> {
     let make = Lines { p, layer };
     let walls = Group {
         kind: Kind::OuterWall,
@@ -270,7 +283,7 @@ fn parts<'a>(l: &'a LayerPlan, seams: &[Option<Spot>], p: &Params, layer: usize)
 fn supports<'a>(l: &'a LayerPlan, tool: usize, p: &Params, layer: usize) -> Vec<Group<'a>> {
     let (s, t) = (&l.support, &p.tools);
     [
-        (Kind::Support, t.support, &s.walls, &s.lines),
+        (Kind::Support, t.support_in(l), &s.walls, &s.lines),
         (
             Kind::Interface,
             t.interface_in(l),
@@ -386,7 +399,7 @@ struct Hand<'a> {
 
 impl Hand<'_> {
     fn layer(&mut self, l: &LayerPlan, places: [Vec<Place>; 2]) {
-        if self.tool == self.p.tools.model {
+        if self.tool == self.p.tools.base_in(l) {
             for (walls, kind) in [(&l.skirt, Kind::Skirt), (&l.brim, Kind::Brim)] {
                 for w in walls {
                     self.wall(w, *self.at, kind);

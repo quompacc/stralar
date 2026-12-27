@@ -139,19 +139,19 @@ fn parts_are_joined_where_they_stand() {
     let mut a = Part::new("Platte".into(), block([0.0; 3], [40.0, 40.0, 10.0]));
     let mut b = Part::new("Stift".into(), block([0.0; 3], [6.0, 6.0, 30.0]));
     (a.at, b.at) = ([100.0, 100.0], [110.0, 90.0]);
-    let c = a.join(&b, Join::Both).unwrap();
+    let c = a.join(&b, Join::Both, 0).unwrap();
     assert_eq!(c.size(), [40.0, 40.0, 30.0]);
     assert_eq!((c.at, c.lift, &*c.name), ([100.0, 100.0], 0.0, "Platte"));
     // Über dem Teil: Es bleibt ein Loch bis auf 4 mm
     b.lift = 4.0;
-    let d = a.join(&b, Join::Less).unwrap();
+    let d = a.join(&b, Join::Less, 0).unwrap();
     let mesh: Vec<Triangle> = d.placed().collect();
     near(volume(&mesh), 16000.0 - 36.0 * 6.0);
-    assert_eq!(b.join(&a, Join::Less).unwrap().lift, 10.0);
-    assert_eq!(a.join(&a, Join::Less).unwrap_err(), JoinError::Empty);
+    assert_eq!(b.join(&a, Join::Less, 0).unwrap().lift, 10.0);
+    assert_eq!(a.join(&a, Join::Less, 0).unwrap_err(), JoinError::Empty);
     let open = Part::new("Blatt".into(), block([0.0; 3], [5.0; 3])[..9].to_vec());
     assert_eq!(
-        a.join(&open, Join::Both).unwrap_err(),
+        a.join(&open, Join::Both, 0).unwrap_err(),
         JoinError::Open("Blatt".into())
     );
 }

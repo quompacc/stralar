@@ -21,6 +21,7 @@ mod ui;
 mod view_compose;
 mod view_expert;
 mod view_filament;
+mod view_paint;
 mod view_parts;
 mod view_preview;
 mod view_side;

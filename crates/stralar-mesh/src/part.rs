@@ -55,7 +55,9 @@ pub struct Part {
     /// So hoch schwebt es über dem Bett, in mm. Zum Verrechnen mit anderen Teilen.
     pub lift: f32,
     bounds: Bounds,
-    pub(crate) paint: [Paint; 2],
+    /// Material des ganzen Teils. `None` ist das für alle gewählte.
+    pub color: Option<u8>,
+    pub(crate) paint: [Paint; 3],
 }
 
 const UPRIGHT: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -79,6 +81,7 @@ impl Part {
             at: [0.0; 2],
             lift: 0.0,
             bounds: b,
+            color: None,
             paint: Default::default(),
         };
         part.measure();
@@ -132,6 +135,10 @@ impl Part {
     /// Die Richtung des Netzes, die gerade nach unten zeigt.
     pub(crate) fn down(&self) -> Point {
         self.unturn([0.0, 0.0, -1.0])
+    }
+
+    pub(crate) fn is_mirrored(&self) -> bool {
+        self.mirrored
     }
 
     /// Maße, so wie das Teil gerade steht.

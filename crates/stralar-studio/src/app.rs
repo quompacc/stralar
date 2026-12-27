@@ -23,8 +23,16 @@ use stralar_mesh::{Coat, Mark, Part, Triangle};
 struct Shown {
     sliced: Arc<Sliced>,
     hidden: Vec<Kind>,
+    by_material: bool,
     beads: Option<Beads>,
     starts: Vec<u32>,
+}
+
+/// Farbe einer bemalten Stelle: fest oder die eines Materialplatzes.
+#[derive(Clone, Copy)]
+enum Shade {
+    Fixed(Color),
+    Slot(u8),
 }
 
 /// Woran sich die Schnittlinie erkennen lässt: Teile, Teil, Achse, Stelle und Ort.
@@ -42,7 +50,7 @@ pub struct App {
     meshes: Vec<Mesh>,
     meshes_version: Option<u64>,
     /// Bemalte Stellen: Teil, Netz und Farbe.
-    painted: Vec<(usize, Mesh, Color)>,
+    painted: Vec<(usize, Mesh, Shade)>,
     painted_version: Option<(u64, u64, Tool)>,
     shown: Option<Shown>,
     seam: Option<(CutAt, Option<Beads>)>,
@@ -132,7 +140,7 @@ impl App {
                     .map(|b| (b, 0..shown_until(&shown.starts, s.layer, s.within)));
             } else {
                 for (i, (p, mesh)) in s.parts.iter().zip(&self.meshes).enumerate() {
-                    let own = color(s.slots[s.model_slot].color);
+                    let own = color(s.slots[s.slot_of(p)].color);
                     let c = if !s.on_plate(p) {
                         FORBIDDEN
                     } else if s.selected == Some(i) {
@@ -146,10 +154,22 @@ impl App {
                 }
                 for (i, mesh, c) in &self.painted {
                     let at = s.parts[*i].at;
-                    scene.parts.push((mesh, [at[0], at[1], 0.0], *c));
+                    let c = match c {
+                        Shade::Fixed(c) => *c,
+                        Shade::Slot(k) => s
+                            .slots
+                            .get(usize::from(*k))
+                            .map_or(FORBIDDEN, |s| color(s.color)),
+                    };
+                    scene.parts.push((mesh, [at[0], at[1], 0.0], c));
                 }
                 if let Some((l, Some(mesh))) = &self.text {
-                    let [r, g, b, _] = if l.sunk { t.warning } else { t.success };
+                    let own = l.ink.and_then(|k| s.slots.get(usize::from(k)));
+                    let [r, g, b, _] = match own {
+                        Some(slot) => color(slot.color),
+                        None if l.sunk => t.warning,
+                        None => t.success,
+                    };
                     scene.parts.push((mesh, [0.0; 3], [r, g, b, 0.35]));
                 }
                 if let Some((_, Some(b))) = &self.seam {
@@ -263,15 +283,18 @@ impl App {
         match &self.state.sliced {
             None => self.shown = None,
             Some(s) => {
-                let old = self
-                    .shown
-                    .as_ref()
-                    .is_some_and(|o| Arc::ptr_eq(&o.sliced, s) && o.hidden == self.state.hidden);
+                let old = self.shown.as_ref().is_some_and(|o| {
+                    Arc::ptr_eq(&o.sliced, s)
+                        && o.hidden == self.state.hidden
+                        && o.by_material == self.state.by_material
+                });
                 if !old {
-                    let p = view_preview::paths(s, &self.state.hidden);
+                    let slots = self.state.by_material.then_some(&self.state.slots[..]);
+                    let p = view_preview::paths(s, &self.state.hidden, slots);
                     self.shown = Some(Shown {
                         sliced: s.clone(),
                         hidden: self.state.hidden.clone(),
+                        by_material: self.state.by_material,
                         beads: gfx.load_beads(&p.beads),
                         starts: p.starts,
                     });
@@ -281,10 +304,17 @@ impl App {
     }
 }
 
-/// Beim Malen ist nur die eigene Bemalung zu sehen, sonst alles.
-fn painted(s: &State, gfx: &Gfx) -> Vec<(usize, Mesh, Color)> {
+/// Beim Malen sind nur die eigene Bemalung und die Materialien zu sehen, sonst alles.
+fn painted(s: &State, gfx: &Gfx) -> Vec<(usize, Mesh, Shade)> {
     let mut out = Vec::new();
     for (i, p) in s.parts.iter().map(at_origin).enumerate() {
+        for k in 0..s.slots.len() as u8 {
+            // Tiefer als Stützen und Naht, die liegen darüber
+            let v = vertices(p.painted(Coat::Color, Mark::Color(k)), PAINT / 2.0);
+            if !v.is_empty() {
+                out.push((i, gfx.load_mesh(&v), Shade::Slot(k)));
+            }
+        }
         for coat in [Coat::Support, Coat::Seam] {
             if matches!(s.tool, Tool::Paint(c) if c != coat) {
                 continue;
@@ -295,10 +325,10 @@ fn painted(s: &State, gfx: &Gfx) -> Vec<(usize, Mesh, Color)> {
                     let color = match (coat, mark) {
                         (_, Mark::Never) => FORBIDDEN,
                         (Coat::Support, _) => view_preview::kind_color(Kind::Support),
-                        (Coat::Seam, _) => SEAM,
+                        _ => SEAM,
                     };
                     let [r, g, b, _] = color;
-                    out.push((i, gfx.load_mesh(&v), [r, g, b, 0.35]));
+                    out.push((i, gfx.load_mesh(&v), Shade::Fixed([r, g, b, 0.35])));
                 }
             }
         }
@@ -397,3 +427,7 @@ fn empty(ui: &mut Ui, s: &mut State, area: Rect) {
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "color_tests.rs"]
+mod color_tests;

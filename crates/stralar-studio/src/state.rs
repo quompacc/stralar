@@ -34,6 +34,14 @@ pub enum Tool {
     Text,
 }
 
+/// Wie viel ein Klick beim Malen erfasst. Ganze Teile gibt es nur bei Farben.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Brush,
+    Face,
+    Part,
+}
+
 pub enum Work {
     Idle,
     Running {
@@ -75,8 +83,9 @@ pub struct State {
     pub brush: Option<Mark>,
     /// Durchmesser in mm.
     pub brush_size: f32,
-    /// Ganze Flächen bemalen statt mit dem Pinsel.
-    pub brush_faces: bool,
+    pub brush_way: Way,
+    /// Materialplatz beim Malen mit Farben, `None` wischt weg.
+    pub ink: Option<u8>,
     /// Womit und wie das ausgewählte Teil verrechnet wird.
     pub partner: Option<usize>,
     pub join_how: Join,
@@ -90,6 +99,8 @@ pub struct State {
     pub layer: usize,
     pub within: f32,
     pub hidden: Vec<Kind>,
+    /// Die Vorschau zeigt Materialien statt der Art der Bahnen.
+    pub by_material: bool,
     /// Reiter der Profi-Ansicht, 0 ist Drucker und Material.
     pub tab: usize,
     pub search: String,
@@ -149,7 +160,8 @@ impl State {
             cut_keep: Keep::Both,
             brush: Some(Mark::Here),
             brush_size: 6.0,
-            brush_faces: false,
+            brush_way: Way::Brush,
+            ink: Some(2),
             partner: None,
             join_how: Join::Both,
             lettering: Lettering::default(),
@@ -165,6 +177,7 @@ impl State {
             layer: 0,
             within: 1.0,
             hidden: vec![Kind::Travel],
+            by_material: false,
             tab: 0,
             search: String::new(),
             filament_search: String::new(),
@@ -178,6 +191,13 @@ impl State {
         };
         s.look(Side::Free);
         s
+    }
+
+    /// Materialplatz, aus dem ein Teil ohne Bemalung gedruckt wird.
+    pub fn slot_of(&self, p: &Part) -> usize {
+        let own = p.color.map(usize::from);
+        own.filter(|k| *k < self.slots.len())
+            .unwrap_or(self.model_slot)
     }
 
     /// Jede Änderung macht eine fertige Berechnung ungültig.
@@ -403,6 +423,7 @@ impl State {
             Ok(s) => {
                 self.layer = s.program.layers.len().saturating_sub(1);
                 self.within = 1.0;
+                self.by_material = self.job().colors().len() > 1;
                 self.sliced = Some(Arc::new(s));
                 self.page = Page::Preview;
             }

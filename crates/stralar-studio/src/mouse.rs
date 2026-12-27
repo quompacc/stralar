@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::camera::{add, cross, dot, sub};
-use crate::state::{Page, State, Tool};
+use crate::state::{Page, State, Tool, Way};
 use crate::ui::{Key, Rect, rect};
 use stralar_mesh::{Coat, Hit, Point, Spot};
 
@@ -224,7 +224,7 @@ impl App {
         let wide = self.brush_width(m).unwrap_or(f32::MAX);
         // Bei schnellen Zügen dazwischen auch, sonst bleiben Lücken
         let steps = (moved[0].hypot(moved[1]) / (wide / 4.0).max(2.0)).ceil();
-        let steps = if self.state.brush_faces {
+        let steps = if self.state.brush_way != Way::Brush {
             1.0
         } else {
             steps.clamp(1.0, 12.0)
@@ -251,7 +251,8 @@ impl App {
     /// Zeigt den Pinsel unter der Maus.
     pub(crate) fn show_brush(&mut self) {
         let m = self.ui.input.mouse;
-        let painting = matches!(self.state.tool, Tool::Paint(_)) && !self.state.brush_faces;
+        let painting =
+            matches!(self.state.tool, Tool::Paint(_)) && self.state.brush_way == Way::Brush;
         if !painting || !self.area.has(m) || self.ui.popup.is_some() {
             return;
         }

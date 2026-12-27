@@ -1,22 +1,22 @@
 //! Bedient die Oberfläche ohne Fenster und prüft, was dabei herauskommt.
 
 use super::*;
-use crate::state::Work;
+use crate::state::{Way, Work};
 use crate::theme::{DARK, LIGHT};
 use std::path::Path;
 use stralar_data::{Place, tabs};
 
 const SIZE: [u32; 2] = [1360, 860];
 
-struct Bench {
-    app: App,
+pub struct Bench {
+    pub app: App,
     gfx: Gfx,
     target: wgpu::Texture,
 }
 
 impl Bench {
     /// `None` auf Rechnern ganz ohne Grafik.
-    fn new(theme: Theme) -> Option<Self> {
+    pub fn new(theme: Theme) -> Option<Self> {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -43,13 +43,13 @@ impl Bench {
         })
     }
 
-    fn frame(&mut self) {
+    pub fn frame(&mut self) {
         let view = self.target.create_view(&Default::default());
         self.app
             .frame(&mut self.gfx, &view, SIZE, Some((14, 20)), &|| ());
     }
 
-    fn click(&mut self, x: f32, y: f32) {
+    pub fn click(&mut self, x: f32, y: f32) {
         self.app.ui.input.mouse = [x, y];
         self.app.ui.input.pressed = true;
         self.app.ui.input.down = true;
@@ -60,7 +60,7 @@ impl Bench {
     }
 
     /// Klickt ein Werkzeug links oben an.
-    fn tool(&mut self, name: &str) {
+    pub fn tool(&mut self, name: &str) {
         let i = crate::view_tools::LIST.iter().position(|t| t.1 == name);
         self.click(80.0, 104.0 + 36.0 * i.expect("a tool") as f32);
     }
@@ -70,7 +70,7 @@ impl Bench {
         self.frame();
     }
 
-    fn wait(&mut self) {
+    pub fn wait(&mut self) {
         while matches!(self.app.state.work, Work::Running { .. }) {
             self.app.state.collect();
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -78,7 +78,7 @@ impl Bench {
     }
 
     /// Schreibt das Bild als PPM, wenn `STRALAR_BILDER` auf einen Ordner zeigt.
-    fn picture(&mut self, name: &str) {
+    pub fn picture(&mut self, name: &str) {
         self.app.ui.input.mouse = [-1.0; 2];
         self.frame();
         let Some(folder) = std::env::var_os("STRALAR_BILDER") else {
@@ -126,7 +126,7 @@ impl Bench {
 }
 
 /// Ein Tisch: vier Beine und eine Platte, braucht also Stützen.
-fn table() -> Part {
+pub fn table() -> Part {
     let mut mesh = Vec::new();
     let mut cuboid = |a: [f32; 3], b: [f32; 3]| {
         let p = |i: usize| -> [f32; 3] {
@@ -396,11 +396,11 @@ fn supports_and_seams_can_be_painted() {
 
         b.app.state.look_at_parts();
         b.tool("Naht malen");
-        b.app.state.brush_faces = true;
+        b.app.state.brush_way = Way::Face;
         let [x, y] = at(&b, [0.0, -20.0, 27.0]);
         b.click(x, y);
         assert!(is_painted(&b, Coat::Seam));
-        b.app.state.brush_faces = false;
+        b.app.state.brush_way = Way::Brush;
         b.app.state.brush = Some(Mark::Never);
         let [x, y] = at(&b, [10.0, -20.0, 27.0]);
         b.click(x, y);
@@ -476,7 +476,7 @@ fn text_and_joining_work_from_the_window() {
         b.click(x, y);
         assert!(b.app.state.lettering.on.is_some());
         b.picture(&format!("{look}-text"));
-        b.click(480.0, 195.0);
+        b.click(480.0, 241.0);
         assert!(b.app.state.parts[0].triangles() > own);
         assert!((b.app.state.parts[0].size()[2] - 31.0).abs() < 1e-3);
         b.picture(&format!("{look}-text-fertig"));
@@ -486,7 +486,7 @@ fn text_and_joining_work_from_the_window() {
         b.click(x, y);
         b.picture(&format!("{look}-text-kante"));
         let before = b.app.state.parts[0].triangles();
-        b.click(480.0, 195.0);
+        b.click(480.0, 241.0);
         assert!(b.app.state.parts[0].triangles() > before);
         assert_eq!(b.app.state.parts[0].size()[1].round(), 40.0);
         // Ein zweites Teil hinein, beide überlappen sich

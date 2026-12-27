@@ -44,18 +44,18 @@ fn nothing_is_lost_and_everything_connects() {
         let mut at = [0.0; 2];
         for (l, steps) in plans.iter().zip(&steps) {
             let line = |l: &Line| l.windows(2).map(|w| far(w[0], w[1])).sum::<f64>();
-            let s = &l.support;
-            let lines = [&l.gaps, &l.bridge, &l.inner, &s.lines, &s.dense_lines];
+            let (s, o) = (&l.support, &l.shares[0]);
+            let lines = [&o.gaps, &o.bridge, &o.inner, &s.lines, &s.dense_lines];
             let lines = lines.into_iter().chain(
-                l.sparse
+                o.sparse
                     .iter()
                     .map(|f| &f.lines)
-                    .chain(l.solid.iter().chain(&l.top)),
+                    .chain(o.solid.iter().chain(&o.top)),
             );
             let rings = [
-                &l.walls,
-                &l.strips,
-                &l.top_strips,
+                &o.walls,
+                &o.strips,
+                &o.top_strips,
                 &l.skirt,
                 &l.brim,
                 &s.walls,
@@ -139,7 +139,7 @@ fn a_sloped_seam_adds_up_to_one_full_wall() {
                 .map(|w| far(w[0].at, w[1].at) * (w[0].flow + w[1].flow) / 2.0)
                 .sum()
         };
-        let outer = plans[i].walls.iter().filter(|w| w.index == 0);
+        let outer = plans[i].walls().filter(|w| w.index == 0);
         let want: f64 = outer.map(|w| w.length()).sum();
         assert!((made(Kind::OuterWall) - want).abs() < 0.15, "layer {i}");
         for s in l {
@@ -155,7 +155,7 @@ fn a_sloped_seam_adds_up_to_one_full_wall() {
 fn two_materials() -> Params {
     Params {
         tools: Tools {
-            interface: 1,
+            interface: Some(1),
             ..Tools::default()
         },
         tower: Some(Tower {
@@ -240,7 +240,7 @@ fn a_full_bed_has_no_room_for_a_tower() {
     }
     assert!(matches!(on_bed(&p), Err(Halt::NoRoom)));
     // Ohne Wechsel braucht es keinen
-    p.tools.interface = 0;
+    p.tools.interface = None;
     assert!(on_bed(&p).is_ok());
 }
 
@@ -263,10 +263,10 @@ fn a_tight_interface_carries_like_a_bed() {
             .sum()
     };
     let (loose, _) = run_with(0.2);
-    assert!(loose[24].support.dense.is_empty() && line(&loose[25].bridge) > 100.0);
+    assert!(loose[24].support.dense.is_empty() && line(&loose[25].shares[0].bridge) > 100.0);
     let (tight, steps) = run_with(0.0);
     assert!(tight[24].support.dense.area() > 100.0);
-    assert!(line(&tight[25].bridge) < 0.2 * line(&loose[25].bridge));
+    assert!(line(&tight[25].shares[0].bridge) < 0.2 * line(&loose[25].shares[0].bridge));
     let air = |s: &Step| s.path.beads.iter().filter(|b| b.over == 5).count();
     assert!(steps[25].iter().map(air).sum::<usize>() < 4);
 }
@@ -407,7 +407,7 @@ fn thin_layers_keep_supports_apart_and_covers_thick() {
     let full = plans
         .iter()
         .rev()
-        .take_while(|l| l.sparse.is_empty())
+        .take_while(|l| l.shares[0].sparse.is_empty())
         .count();
     assert!((7..=9).contains(&full), "{full}");
 }

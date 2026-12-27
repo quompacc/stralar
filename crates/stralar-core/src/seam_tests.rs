@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::region::square;
+use crate::share::Share;
 
 fn layers(shape: impl Fn(usize) -> Region) -> Vec<LayerPlan> {
     (0..30)
@@ -9,7 +10,10 @@ fn layers(shape: impl Fn(usize) -> Region) -> Vec<LayerPlan> {
             let outline = shape(i);
             let ring = outline.grown(-0.2);
             LayerPlan {
-                walls: ring.loops().map(|l| Wall::ring(l, 0, 0.4)).collect(),
+                shares: vec![Share {
+                    walls: ring.loops().map(|l| Wall::ring(l, 0, 0.4)).collect(),
+                    ..Share::default()
+                }],
                 outline,
                 ..LayerPlan::default()
             }

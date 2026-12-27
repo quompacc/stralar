@@ -3,7 +3,7 @@
 use crate::font::Fonts;
 use crate::state::State;
 use stralar_engine::{Rings, letters};
-use stralar_mesh::{Coat, Join, Part, Spot};
+use stralar_mesh::{Join, Part, Spot};
 
 /// Was das Werkzeug „Text“ schreiben soll, Maße in mm.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,6 +13,8 @@ pub struct Lettering {
     pub size: f32,
     pub deep: f32,
     pub sunk: bool,
+    /// Eigener Materialplatz, `None` ist der des Teils.
+    pub ink: Option<u8>,
     /// Teil und Stelle darauf.
     pub on: Option<(usize, Spot)>,
     /// Drehung in Grad.
@@ -26,6 +28,7 @@ impl Default for Lettering {
             size: 10.0,
             deep: 1.0,
             sunk: false,
+            ink: None,
             on: None,
             angle: 0.0,
         }
@@ -45,10 +48,6 @@ impl Lettering {
     }
 }
 
-fn is_painted(p: &Part) -> bool {
-    [Coat::Support, Coat::Seam].iter().any(|c| p.is_painted(*c))
-}
-
 impl State {
     /// Schreibt den Text auf das Teil.
     pub fn write(&mut self) {
@@ -56,7 +55,7 @@ impl State {
             return;
         };
         let t = &self.lettering;
-        match self.parts[i].stamped(&rings, spot, t.deep, t.sunk) {
+        match self.parts[i].stamped(&rings, spot, t.deep, t.sunk, t.ink) {
             Ok(new) => self.replace(i, None, new),
             Err(e) => self.message = Some(e.to_string()),
         }
@@ -83,7 +82,7 @@ impl State {
         let (Some(a), Some(b)) = (self.selected, self.partner()) else {
             return;
         };
-        match self.parts[a].join(&self.parts[b], self.join_how) {
+        match self.parts[a].join(&self.parts[b], self.join_how, self.model_slot as u8) {
             Ok(mut new) => {
                 // Fällt unten etwas weg, soll der Rest trotzdem auf der Platte stehen
                 if self.parts[a].lift == 0.0 || self.join_how == Join::Both {
@@ -97,10 +96,6 @@ impl State {
 
     /// Setzt `new` an die Stelle von Teil `i`, `used` ist darin aufgegangen.
     fn replace(&mut self, i: usize, used: Option<usize>, new: Part) {
-        let painted = [Some(i), used]
-            .iter()
-            .flatten()
-            .any(|k| is_painted(&self.parts[*k]));
         self.remember();
         self.parts[i] = new;
         self.selected = Some(i);
@@ -110,9 +105,6 @@ impl State {
         }
         self.partner = None;
         self.parts_changed();
-        if painted {
-            self.message = Some("Bemalung ging dabei verloren".into());
-        }
     }
 }
 

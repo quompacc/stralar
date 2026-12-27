@@ -11,6 +11,7 @@ pub enum Icon {
     Cut,
     Measure,
     Arrange,
+    PaintColor,
     PaintSupport,
     PaintSeam,
     Join,
@@ -52,6 +53,9 @@ fn path(icon: Icon) -> &'static str {
         }
         Icon::Arrange => {
             "M4 4 L10.500 4 L10.500 12 L4 12 L4 4 M13.500 4 L20 4 L20 8 L13.500 8 L13.500 4 M4 15 L10.500 15 L10.500 20 L4 20 L4 15 M13.500 11 L20 11 L20 20 L13.500 20 L13.500 11"
+        }
+        Icon::PaintColor => {
+            "M12 3 L17 10 L18.500 14 L17.500 17.500 L15 20 L12 20.700 L9 20 L6.500 17.500 L5.500 14 L7 10 L12 3 M9 14.500 L10 17 L12 18"
         }
         Icon::PaintSupport => {
             "M3 5 L21 5 L21 9 L3 9 L3 5 M7 9 L7 13 L12 16 L12 21 M17 9 L17 13 L12 16 M8 21 L16 21"

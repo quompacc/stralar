@@ -1,13 +1,16 @@
 //! Mehrere Materialien: wer was druckt, und in welcher Folge je Schicht.
 
 use crate::plan::LayerPlan;
+use crate::share::Share;
 
 /// Welches Material was druckt. Die Nummern vergibt der Aufrufer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tools {
     pub model: usize,
-    pub support: usize,
-    pub interface: usize,
+    /// `None` nimmt, was in der Schicht ohnehin gebraucht wird.
+    pub support: Option<usize>,
+    /// `None` ist dasselbe wie die Stütze darunter.
+    pub interface: Option<usize>,
     /// Nur die Lage direkt am Teil ist aus dem Material der Trennschicht.
     pub contact_only: bool,
     /// Eine Schicht mit dem Material anfangen, mit dem die vorige aufhört, und die
@@ -19,8 +22,8 @@ impl Default for Tools {
     fn default() -> Self {
         Self {
             model: 0,
-            support: 0,
-            interface: 0,
+            support: None,
+            interface: None,
             contact_only: false,
             save_changes: true,
         }
@@ -28,6 +31,20 @@ impl Default for Tools {
 }
 
 impl Tools {
+    /// Material für alles, was nicht das Teil selbst ist: Rand, Umrandung und Stützen ohne
+    /// eigenes Material.
+    pub(crate) fn base_in(&self, l: &LayerPlan) -> usize {
+        let has = |t: usize| l.shares.iter().any(|s| s.tool == t);
+        match l.shares.first() {
+            Some(s) if !has(self.model) => s.tool,
+            _ => self.model,
+        }
+    }
+
+    pub(crate) fn support_in(&self, l: &LayerPlan) -> usize {
+        self.support.unwrap_or_else(|| self.base_in(l))
+    }
+
     /// Material der Trennschicht in dieser Schicht.
     ///
     /// Eine Lage kostet zwei Wechsel, zwei Lagen auch: Die eine hört damit auf, die nächste
@@ -39,26 +56,32 @@ impl Tools {
             (_, true) => 1,
             _ => usize::MAX,
         };
-        if l.support.level.is_some_and(|n| n <= last) {
-            self.interface
-        } else {
-            self.support
-        }
+        let own = self.interface;
+        own.filter(|_| l.support.level.is_some_and(|n| n <= last))
+            .unwrap_or_else(|| self.support_in(l))
     }
 
     /// Die Materialien einer Schicht: erst Stützen, dann Trennschicht, dann das Teil.
     fn used(&self, l: &LayerPlan) -> Vec<usize> {
         let s = &l.support;
-        let own = !(l.outline.is_empty() && l.skirt.is_empty() && l.brim.is_empty());
+        let around = !(l.skirt.is_empty() && l.brim.is_empty());
+        let own = !l.outline.is_empty();
         let mut out = Vec::new();
         for (needed, tool) in [
-            (!(s.walls.is_empty() && s.lines.is_empty()), self.support),
+            (
+                !(s.walls.is_empty() && s.lines.is_empty()),
+                self.support_in(l),
+            ),
             (
                 !(s.dense_walls.is_empty() && s.dense_lines.is_empty()),
                 self.interface_in(l),
             ),
-            (own, self.model),
-        ] {
+            (own && l.shares.iter().all(Share::is_empty), self.model),
+            (around, self.base_in(l)),
+        ]
+        .into_iter()
+        .chain(l.shares.iter().map(|s| (!s.is_empty(), s.tool)))
+        {
             if needed && !out.contains(&tool) {
                 out.push(tool);
             }

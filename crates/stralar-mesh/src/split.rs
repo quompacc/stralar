@@ -55,6 +55,7 @@ impl Part {
             halves[0].push([a, b, c]);
             halves[1].push([a, c, b]);
         }
+        let coats = self.coated(None);
         let mut out = Vec::new();
         for half in halves {
             // Ohne die zu Strichen gewordenen Dreiecke
@@ -70,6 +71,11 @@ impl Part {
             let b = crate::Bounds::of(solid.iter().flatten().copied());
             let mut part = Part::new(self.name.clone(), solid);
             part.at = std::array::from_fn(|i| (b.min[i] + b.max[i]) / 2.0);
+            part.color = self.color;
+            // Erst übertragen, solange die Hälfte noch an ihrem alten Platz ist
+            part.lift = b.min[2];
+            part.wear(&coats);
+            part.lift = 0.0;
             out.push(part);
         }
         out.try_into().map_err(|_| SplitError::Beside)

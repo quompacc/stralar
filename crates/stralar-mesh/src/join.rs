@@ -3,6 +3,7 @@
 use crate::patch::{Corner, patch};
 use crate::solid::{Solid, Spot3, dot, minus};
 use crate::touch::{Stab, Touch};
+use crate::wear::Coated;
 use crate::{Bounds, Part, Triangle};
 use std::collections::BTreeMap;
 
@@ -36,17 +37,27 @@ impl std::fmt::Display for JoinError {
 impl Part {
     /// Rechnet dieses Teil mit einem anderen zusammen, so wie beide auf der Platte stehen.
     /// Das Ergebnis bleibt am selben Ort und behält den Namen dieses Teils.
-    pub fn join(&self, other: &Part, how: Join) -> Result<Part, JoinError> {
+    /// Teile ohne eigenes Material sind aus `base`.
+    pub fn join(&self, other: &Part, how: Join, base: u8) -> Result<Part, JoinError> {
         let b = Solid::new(other.placed()).ok_or_else(|| JoinError::Open(other.name.clone()))?;
-        self.join_solid(&b, how)
+        let mut old = self.coated(None);
+        let [a, c] = [self, other].map(|p| p.color.unwrap_or(base));
+        old.extend(other.coated((a != c).then_some(c)));
+        self.join_solid(&b, how, &old)
     }
 
     /// Wie [`Part::join`], mit einem geschlossenen Netz an seinem Platz auf der Platte.
-    pub(crate) fn join_mesh(&self, mesh: Vec<Triangle>, how: Join) -> Result<Part, JoinError> {
-        self.join_solid(&Solid::new(mesh).ok_or(JoinError::Empty)?, how)
+    /// `old` ist die Bemalung, die das Ergebnis übernimmt.
+    pub(crate) fn join_mesh(
+        &self,
+        mesh: Vec<Triangle>,
+        how: Join,
+        old: &[Coated],
+    ) -> Result<Part, JoinError> {
+        self.join_solid(&Solid::new(mesh).ok_or(JoinError::Empty)?, how, old)
     }
 
-    fn join_solid(&self, b: &Solid, how: Join) -> Result<Part, JoinError> {
+    fn join_solid(&self, b: &Solid, how: Join, old: &[Coated]) -> Result<Part, JoinError> {
         let a = Solid::new(self.placed()).ok_or_else(|| JoinError::Open(self.name.clone()))?;
         let mesh = join(&a, b, how);
         if mesh.is_empty() {
@@ -56,6 +67,8 @@ impl Part {
         let mut part = Part::new(self.name.clone(), mesh);
         part.at = std::array::from_fn(|i| (place.min[i] + place.max[i]) / 2.0);
         part.lift = place.min[2].max(0.0);
+        part.color = self.color;
+        part.wear(old);
         Ok(part)
     }
 }

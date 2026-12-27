@@ -8,7 +8,7 @@ use crate::params::packed;
 use crate::run::{Error, Progress, Sliced, finish, machine};
 use crate::values::{Extent, values, variant};
 use stralar_core::{
-    Halt, Painted, Watch, cut, fine_heights, heights, marks, order, plan, vase_fits,
+    Faces, Halt, Painted, Watch, cut, fine_heights, heights, marks, order, plan, tints, vase_fits,
 };
 use stralar_data::Place::Process;
 use stralar_gcode::{Kind, Values, Writer, arcs, fill_in, seconds};
@@ -67,6 +67,22 @@ fn painted(job: &Job) -> Painted {
     }
 }
 
+/// Die Außenflächen aller Teile nach Material, leer bei nur einem.
+fn faces(job: &Job) -> Faces {
+    let slots = job.colors();
+    if slots.len() < 2 {
+        return Faces::new();
+    }
+    let mut out: Faces = slots.into_iter().map(|s| (s, Vec::new())).collect();
+    for (color, t) in job.parts.iter().flat_map(|p| p.colored()) {
+        let slot = job.slot_of(color);
+        if let Some(f) = out.iter_mut().find(|f| f.0 == slot) {
+            f.1.push(t);
+        }
+    }
+    out
+}
+
 /// Bewegungen jeder Schicht, gekühlt.
 fn layers(job: &Job, progress: &Progress) -> Result<Vec<Layer>, Error> {
     let stop = || progress.is_cancelled();
@@ -83,6 +99,7 @@ fn layers(job: &Job, progress: &Progress) -> Result<Vec<Layer>, Error> {
         heights(top, first, height)
     };
     p.marks = marks(&painted(job), &heights);
+    p.tints = tints(&faces(job), &heights, watch.part(0.0, 0.0)).ok_or(Error::Cancelled)?;
     let cuts = cut(&triangles, &heights, watch.part(0.0, CUT)).ok_or(Error::Cancelled)?;
     if p.vase && !vase_fits(cuts.iter().map(|c| &c.region)) {
         return Err(Error::Obstacle(
@@ -101,7 +118,7 @@ fn layers(job: &Job, progress: &Progress) -> Result<Vec<Layer>, Error> {
     let slots = 0..job.slots.len();
     let cooling: Vec<_> = slots.map(|s| Cooling::new(job, variant(job, s))).collect();
     let first = steps.iter().flatten().next();
-    let mut head = Head::new(job, first.map_or(job.model_slot, |s| s.tool));
+    let mut head = Head::new(job, first.map_or(job.main_slot(), |s| s.tool));
     let mut out = Vec::with_capacity(steps.len());
     for (i, (l, steps)) in plans.iter().zip(&steps).enumerate() {
         if stop() {
@@ -163,7 +180,7 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
     let start = layers[0].sections[0].tool;
     let mut f = variant(job, start);
     // Das Teil steht auf dem Bett, also gilt seine Temperatur
-    let bed = variant(job, job.model_slot)
+    let bed = variant(job, job.main_slot())
         .bed(job.plate)
         .ok_or_else(|| Error::Obstacle("Filament passt nicht zur Platte".into()))?;
     let extent = Extent {

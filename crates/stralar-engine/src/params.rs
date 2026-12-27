@@ -279,11 +279,10 @@ impl Job {
             let n = self.settings.number(Process, key) as usize;
             n.checked_sub(1).filter(|n| *n < self.slots.len())
         };
-        let support = slot("supportFilament").unwrap_or(self.model_slot);
         Tools {
-            model: self.model_slot,
-            support,
-            interface: slot("supportInterfaceFilament").unwrap_or(support),
+            model: self.main_slot(),
+            support: slot("supportFilament"),
+            interface: slot("supportInterfaceFilament"),
             contact_only: self.settings.is_on(Process, "supportInterfaceContactOnly"),
             save_changes: self.settings.get(Process, "toolBatching").as_str() != Some("disabled"),
         }
@@ -336,21 +335,17 @@ impl Job {
         }
     }
 
-    /// Die Trennschicht ist aus einem Material, das am Teil nicht haftet.
+    /// Die Trennschicht ist aus einem Material, das an keinem der Teile haftet.
     fn parts_easily(&self) -> bool {
         let t = self.tools();
-        // Zusätze wie in „PLA-CF" zählen nicht
-        let family = |slot: usize| {
-            let name = self.slots[slot].filament().material.as_str();
-            name.split(['-', ' ']).next().unwrap_or(name)
+        let Some(interface) = t.interface.or(t.support) else {
+            return false;
         };
-        let petg = |name: &str| ["PETG", "PCTG"].contains(&name);
-        let (a, b) = (family(t.model), family(t.interface));
-        t.interface != t.model
-            && (variant(self, t.interface).for_support
-                || a == "PLA" && petg(b)
-                || b == "PLA" && petg(a)
-                || ["PVA", "BVOH"].contains(&b))
+        let own = &self.slots[interface];
+        self.colors().into_iter().all(|slot| {
+            interface != slot
+                && (variant(self, interface).for_support || !own.sticks_to(&self.slots[slot]))
+        })
     }
 
     fn support(&self) -> Option<Support> {

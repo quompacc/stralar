@@ -1,7 +1,9 @@
 //! Setzt Schrift und andere flache Formen auf die Oberfläche eines Teils.
 
+use crate::paint::{Coat, Mark};
 use crate::part::{cross3, dot};
 use crate::patch::{Corner, patch};
+use crate::wear::Coated;
 use crate::{Join, JoinError, Part, Point, Triangle};
 
 /// Wo etwas auf einem Teil sitzt, an seinem Platz auf der Druckplatte.
@@ -85,16 +87,28 @@ impl Part {
         solid(rings, |p, top| spot.place(p, if top { to } else { from }))
     }
 
-    /// Schreibt die Form erhaben auf das Teil oder vertieft hinein.
+    /// Schreibt die Form erhaben auf das Teil oder vertieft hinein, auf Wunsch aus einem
+    /// eigenen Material.
     pub fn stamped(
         &self,
         rings: &[Vec<[f64; 2]>],
         spot: Spot,
         deep: f32,
         sunk: bool,
+        color: Option<u8>,
     ) -> Result<Part, JoinError> {
         let how = if sunk { Join::Less } else { Join::Both };
-        self.join_mesh(self.stamp(rings, spot, deep, sunk), how)
+        let body = self.stamp(rings, spot, deep, sunk);
+        let mut old = self.coated(None);
+        if let Some(c) = color {
+            old.extend(body.iter().map(|[a, b, c2]| Coated {
+                coat: Coat::Color,
+                mark: Mark::Color(c),
+                // Vertieft bleibt die Rückseite der Form stehen
+                face: if sunk { [*a, *c2, *b] } else { [*a, *b, *c2] },
+            }));
+        }
+        self.join_mesh(body, how, &old)
     }
 }
 
@@ -164,9 +178,9 @@ mod tests {
         ] {
             for angle in [0.0, 30.0, 90.0] {
                 let spot = Spot { at, out, angle };
-                let up = p.stamped(&letter(), spot, 1.5, false).unwrap();
+                let up = p.stamped(&letter(), spot, 1.5, false, None).unwrap();
                 assert!((volume(&up) - own - 1.5 * area).abs() < 0.5, "{spot:?}");
-                let down = p.stamped(&letter(), spot, 1.5, true).unwrap();
+                let down = p.stamped(&letter(), spot, 1.5, true, None).unwrap();
                 assert!((own - volume(&down) - 1.5 * area).abs() < 0.5, "{spot:?}");
             }
         }
@@ -196,10 +210,10 @@ mod tests {
             angle: 0.0,
         };
         // Am Rand des Buchstabens weicht die Wand 0,6 mm zurück
-        let up = p.stamped(&letter(), spot, 1.0, false).unwrap();
+        let up = p.stamped(&letter(), spot, 1.0, false, None).unwrap();
         assert!((up.size()[1] - p.size()[1] - 1.0).abs() < 0.05);
         assert!(volume(&up) - volume(&p) > 24.0);
-        let down = p.stamped(&letter(), spot, 0.5, true).unwrap();
+        let down = p.stamped(&letter(), spot, 0.5, true, None).unwrap();
         assert!(volume(&p) - volume(&down) > 0.5 * 24.0);
     }
 }

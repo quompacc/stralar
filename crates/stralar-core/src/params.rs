@@ -6,6 +6,7 @@ use crate::order::Kind;
 use crate::seam::Seam;
 use crate::sparse::Zones;
 use crate::support::Support;
+use crate::tint::Tint;
 use crate::tools::Tools;
 use crate::tower::Tower;
 use crate::walls::Shell;
@@ -104,6 +105,8 @@ pub struct Params {
     pub support: Option<Support>,
     /// Bemalung je Schicht, leer ohne.
     pub marks: Vec<Marks>,
+    /// Materialien der Außenflächen je Schicht, leer bei nur einem.
+    pub tints: Vec<Tint>,
     pub adhesion: Adhesion,
     pub seam: Seam,
     pub tools: Tools,
@@ -164,6 +167,7 @@ impl Default for Params {
             link: 2.5,
             support: None,
             marks: Vec::new(),
+            tints: Vec::new(),
             adhesion: Adhesion::default(),
             seam: Seam::default(),
             tools: Tools::default(),

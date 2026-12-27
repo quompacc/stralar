@@ -202,7 +202,7 @@ fn a_setting_can_be_typed_found_and_reset() {
     };
     b.app.state.expert = true;
     b.frame();
-    b.click(1000.0, 284.0);
+    b.click(1000.0, 348.0);
     b.write("Schichthöhe");
     assert_eq!(b.app.state.search, "Schichthöhe");
     let f = tabs()
@@ -212,7 +212,7 @@ fn a_setting_can_be_typed_found_and_reset() {
         .find(|f| f.key == "layerHeight")
         .unwrap();
     // Erstes Treffer-Feld: rechts in der ersten Zeile unter der Überschrift
-    b.click(1300.0, 390.0 + 10.0 + 44.0 + 22.0);
+    b.click(1300.0, 454.0 + 10.0 + 44.0 + 22.0);
     b.write("0,16");
     b.app.ui.input.keys.push(Key::Enter);
     b.frame();
@@ -434,7 +434,7 @@ fn the_simple_view_chooses_the_infill() {
         v.as_str().unwrap().to_owned()
     };
     // Mittlere Kachel der unteren Reihe
-    b.click(1150.0, 500.0);
+    b.click(1150.0, 564.0);
     assert_eq!(now(&b), "gyroid");
     b.app.state.reset_or_bring_back();
     assert_ne!(now(&b), "gyroid");
@@ -532,5 +532,41 @@ fn nothing_overlaps_in_the_smallest_window() {
         let panel = edge + 8.0 + crate::view_tools::height(tool);
         assert!(panel <= area.bottom() - 60.0, "above the views");
         assert!(edge - area.y > 200.0, "room for some parts");
+    }
+}
+
+#[test]
+fn the_build_plate_is_chosen_at_the_top_of_both_views() {
+    use stralar_data::Plate;
+    for (expert, theme, look) in [(false, DARK, "dunkel"), (true, LIGHT, "hell")] {
+        let Some(mut b) = Bench::new(theme) else {
+            return;
+        };
+        b.app.state.expert = expert;
+        b.app.state.add(table());
+        b.frame();
+        b.app.state.start(|| ());
+        b.wait();
+        let heat = |b: &Bench| {
+            b.app
+                .state
+                .sliced
+                .as_ref()
+                .unwrap()
+                .gcode
+                .contains("G29.1 Z-0.04")
+        };
+        assert!(heat(&b), "the textured plate needs its own distance");
+        b.app.state.page = Page::Prepare;
+        b.app.state.device.out.cleared = true;
+        b.click(1150.0, 196.0);
+        b.picture(&format!("{look}-platte"));
+        // Zweite Zeile der offenen Liste
+        b.click(1150.0, 290.0);
+        assert_eq!(b.app.state.plate, Plate::Hot);
+        assert!(b.app.state.sliced.is_none() && !b.app.state.device.out.cleared);
+        b.app.state.start(|| ());
+        b.wait();
+        assert!(!heat(&b));
     }
 }

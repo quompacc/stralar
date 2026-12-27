@@ -7,7 +7,7 @@ use crate::ui::{Rect, Ui, id, rect};
 use crate::view_side::{self, PAD, calculate, color, slot_name, with_nozzle};
 use crate::widgets::{Choice, choices, ui_id};
 use serde_json::json;
-use stralar_data::{Field, Group, Kind, Place, Plate, printers, tabs};
+use stralar_data::{Field, Group, Kind, Place, printers, tabs};
 
 const LINE: f32 = 44.0;
 const TAB: f32 = 34.0;
@@ -134,10 +134,10 @@ fn tab_bar(ui: &mut Ui, s: &mut State, r: Rect) {
     }
 }
 
-/// Düse, Platte und Materialplätze.
+/// Düse und Materialplätze.
 fn machine(ui: &mut Ui, s: &mut State, r: Rect) {
     let t = ui.theme;
-    let up = ui.scroll(ui_id("machine"), r, 190.0 + s.slots.len() as f32 * 58.0);
+    let up = ui.scroll(ui_id("machine"), r, 104.0 + s.slots.len() as f32 * 58.0);
     ui.push_clip(r);
     let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
     let mut y = r.y + 16.0 - up;
@@ -166,22 +166,6 @@ fn machine(ui: &mut Ui, s: &mut State, r: Rect) {
         s.set_printer(p);
     }
     y += 60.0;
-    label(ui, &mut y, "Druckplatte");
-    let plates = Plate::ALL.map(Plate::name);
-    let now = Plate::ALL.iter().position(|p| *p == s.plate);
-    if let Some(i) = ui.pick(
-        ui_id("plate"),
-        rect(x, y, w, 46.0),
-        s.plate.name(),
-        "",
-        None,
-        &choices(plates),
-        now,
-    ) {
-        s.plate = Plate::ALL[i];
-        s.changed();
-    }
-    y += 62.0;
     label(ui, &mut y, "Materialplätze");
     for i in 0..s.slots.len() {
         let c = rect(x, y, w, 52.0);

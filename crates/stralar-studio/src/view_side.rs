@@ -1,19 +1,19 @@
 //! Die Seitenleiste: auf jeder Seite rechts, gleich breit und gleich aufgeteilt.
 //!
-//! Oben Drucker und Material, darunter der Inhalt der Seite, unten der eine große Knopf.
+//! Oben Drucker, Material und Druckplatte, darunter der Inhalt der Seite, unten der eine große Knopf.
 
 use crate::font::Weight::{Medium, Regular};
 use crate::state::{Page, State, Work};
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
 use crate::widgets::{Choice, choices, ui_id};
-use stralar_data::{Printer, printers};
+use stralar_data::{Plate, Printer, printers};
 
 pub const WIDTH: f32 = 420.0;
 pub const FOOT: f32 = 84.0;
 /// Abstand des Inhalts zum Rand der Leiste.
 pub const PAD: f32 = 20.0;
-const SETUP: f32 = 118.0;
+const SETUP: f32 = 182.0;
 
 /// Teilt das Fenster unter der Kopfzeile in Ansicht und Seitenleiste.
 pub fn split(body: Rect) -> (Rect, Rect) {
@@ -42,7 +42,7 @@ pub fn label(ui: &mut Ui, x: f32, y: f32, text: &str) {
     ui.text(x, y + 9.0, 13.0, Medium, c, text);
 }
 
-/// Drucker und Material. Gibt den Platz darunter zurück.
+/// Drucker, Material und Druckplatte. Gibt den Platz darunter zurück.
 pub fn setup(ui: &mut Ui, s: &mut State, r: Rect) -> Rect {
     let t = ui.theme;
     let (x, y) = (r.x + PAD, r.y + 16.0);
@@ -52,6 +52,7 @@ pub fn setup(ui: &mut Ui, s: &mut State, r: Rect) -> Rect {
     label(ui, x + left + 10.0, y, "Material");
     printer_pick(ui, s, rect(x, y + 24.0, left, 56.0));
     material_pick(ui, s, rect(x + left + 10.0, y + 24.0, right, 56.0));
+    plate_pick(ui, s, rect(x, y + 88.0, r.w - 2.0 * PAD, 56.0));
     ui.fill(rect(r.x, r.y + SETUP - 6.0, r.w, 1.0), 0.0, t.border);
     rect(r.x, r.y + SETUP, r.w, r.h - SETUP)
 }
@@ -118,6 +119,33 @@ fn material_pick(ui: &mut Ui, s: &mut State, r: Rect) {
             s.candidate = Some(s.slots[s.model_slot].filament);
             s.page = Page::Filament(s.model_slot);
         }
+    }
+}
+
+/// Die aufgelegte Platte. Mit ihr ändern sich Betttemperatur und Abstand der ersten Schicht.
+fn plate_pick(ui: &mut Ui, s: &mut State, r: Rect) {
+    let f = s.slots[s.model_slot].filament();
+    let v = f.for_printer(&s.printer.id);
+    let heat = |p: Plate| match v.and_then(|v| v.bed(p)) {
+        Some((first, _)) => format!("{first:.0} °C"),
+        None => format!("nicht für {}", f.material),
+    };
+    let names = Plate::ALL.map(|p| format!("{}, {}", p.name(), heat(p)));
+    let note = format!("Druckplatte, {}", heat(s.plate));
+    let now = Plate::ALL.iter().position(|p| *p == s.plate);
+    if let Some(i) = ui.pick(
+        ui_id("plate"),
+        r,
+        s.plate.name(),
+        &note,
+        None,
+        &choices(names.iter().map(String::as_str)),
+        now,
+    ) && Plate::ALL[i] != s.plate
+    {
+        s.plate = Plate::ALL[i];
+        s.device.out.cleared = false;
+        s.changed();
     }
 }
 

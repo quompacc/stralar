@@ -10,8 +10,8 @@
 - `data/` ist erzeugt (`tools/uebernehmen.py`), nie von Hand ändern.
 - Texte in der Oberfläche: deutsch, kurz, ohne Fachjargon. Symbole nie ohne Namen, außer
   Papierkorb, Schließen und Zurücksetzen direkt am Eintrag.
-- Alles hat seinen festen Ort (`view_side.rs`): Seitenleiste immer rechts und gleich breit, oben Drucker
-  und Material, unten der große Knopf. Links oben Werkzeuge, links unten Blickrichtungen, rechts oben
+- Alles hat seinen festen Ort (`view_side.rs`): Seitenleiste immer rechts und gleich breit, oben Drucker,
+  Material und Druckplatte, unten der große Knopf. Links oben Werkzeuge, links unten Blickrichtungen, rechts oben
   die Teile. Einfach und Profi haben dieselben Themen in derselben Reihenfolge.
 - Farben nur aus `theme.rs`, hell und dunkel prüfen.
 - Rust-Dateien höchstens 600 Zeilen (Test `tidy.rs`), ein Thema je Datei. Neue Abhängigkeiten vorher

@@ -23,7 +23,7 @@ impl Plate {
     pub fn name(self) -> &'static str {
         match self {
             Plate::Textured => "Strukturierte PEI-Platte",
-            Plate::Hot => "Hochtemperaturplatte",
+            Plate::Hot => "Glatte PEI-Platte",
             Plate::Engineering => "Engineering-Platte",
             Plate::Cool => "Kaltplatte",
             Plate::Supertack => "Supertack-Platte",

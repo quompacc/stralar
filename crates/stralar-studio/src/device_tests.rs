@@ -84,7 +84,7 @@ fn the_printer_page_shows_and_compares() {
         b.app.state.device.view = view("A1 mini", 0.6);
         b.picture(&format!("{look}-drucker-falsch"));
         assert_eq!(b.app.state.printer.model, "X1 Carbon");
-        b.click(1150.0, 368.0);
+        b.click(1150.0, 432.0);
         let want = with_nozzle("A1 mini", 0.6).unwrap();
         assert_eq!(b.app.state.printer.id, want.id);
     }
@@ -97,16 +97,16 @@ fn address_and_code_can_be_typed() {
     };
     b.app.state.page = Page::Device;
     b.frame();
-    b.click(1150.0, 272.0);
+    b.click(1150.0, 336.0);
     b.write("10.0.0.7");
-    b.click(1150.0, 350.0);
+    b.click(1150.0, 414.0);
     b.write("abc");
     b.write("d");
     let d = &b.app.state.device;
     assert_eq!((d.address.as_str(), d.code.as_str()), ("10.0.0.7", "abcd"));
     // Noch einmal hinein und eins löschen: Der alte Code ist ganz ausgewählt
     b.click(300.0, 500.0);
-    b.click(1150.0, 350.0);
+    b.click(1150.0, 414.0);
     b.write("neu");
     assert_eq!(b.app.state.device.code, "neu");
 }

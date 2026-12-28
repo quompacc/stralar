@@ -249,6 +249,9 @@ Bis Commit 890112e maß ein Test Umriss, Wände, Füllung, Stützen und Fahrwege
 - **Am X1 Carbon gedruckt** (27.12.2026): Dach und Kugel aus PLA auf zwei Lagen PETG ohne Luft, Bäume darunter. Die
   Unterseiten wurden glatt, PETG blieb nur in winzigen Resten. Bambu nimmt ebenfalls zwei Lagen, dort ist es die ganze
   Trennschicht. Hier liegt darunter noch eine dichte Lage aus dem Material der Stütze.
+- **3 + 2** (`settings.rs`): Mit eigenem Material für die Trennschicht steigt der Grundwert von „Schichten oben“ um zwei,
+  also drei Lagen aus dem Material der Stütze und zwei darüber aus dem anderen. Beim ersten Druck lag das PETG auf nur
+  einer, und das Dach wurde wellig. Ein Wechsel kommt dadurch nicht dazu. Am Drucker noch nicht geprüft.
 - **Aufsetzen nach dem Wechsel**: innen auf dem Turm, dann fast ohne Material zur Ecke. Beim ersten echten Druck mit
   PETG hingen Kringel über den Rand. Ob das reicht, muss der nächste Druck zeigen.
 - **Trennschicht ohne Luft**, wenn sich die Materialien nicht verbinden (PLA und PETG, Stützmaterial,

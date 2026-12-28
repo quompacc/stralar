@@ -125,11 +125,19 @@ impl Field {
     }
 }
 
+/// Dichte Schichten unter dem Teil.
+const ROOF: &str = "interfaceTopLayers";
+/// So viele kommen dazu, wenn die obersten aus einem eigenen Material sind. Ohne sie läge es auf
+/// einer einzigen Schicht, die zwischen den Ästen durchhängt, und das Teil darüber wird wellig.
+const ROOF_MORE: f64 = 2.0;
+
 /// Die Werte eines Drucks: Grundwert, darüber das Druckprofil, darüber die
 /// eigenen Änderungen.
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
     base: HashMap<(Place, String), Value>,
+    /// Grundwert für [`ROOF`], solange die Trennschicht kein eigenes Material hat.
+    roof: f64,
     changed: HashMap<(Place, String), Value>,
 }
 
@@ -157,9 +165,23 @@ impl Settings {
             self.base
                 .insert((Place::Support, key.clone()), value.clone());
         }
+        let roof = self.base.get(&(Place::Support, ROOF.to_owned()));
+        self.roof = roof.and_then(Value::as_f64).unwrap_or(0.0);
+        self.follow();
         let base = &self.base;
         self.changed
             .retain(|k, v| base.get(k).is_none_or(|b| !same(b, v)));
+    }
+
+    /// Passt Grundwerte an, die von anderen Einstellungen abhängen.
+    fn follow(&mut self) {
+        let own = self.number(Place::Process, "supportInterfaceFilament") > 0.0;
+        // Ohne „Wechsel sparen“ wäre auch das Dazugekommene aus dem anderen Material
+        let saves = self.get(Place::Process, "toolBatching") != "disabled";
+        let more = own && saves && self.roof > 0.0;
+        let roof = self.roof + if more { ROOF_MORE } else { 0.0 };
+        let roof = json!(roof as i64);
+        self.base.insert((Place::Support, ROOF.to_owned()), roof);
     }
 
     pub fn get(&self, place: Place, key: &str) -> &Value {
@@ -185,6 +207,7 @@ impl Settings {
         } else {
             self.changed.insert(k, value);
         }
+        self.follow();
     }
 
     pub fn is_changed(&self, place: Place, key: &str) -> bool {
@@ -193,10 +216,12 @@ impl Settings {
 
     pub fn reset(&mut self, place: Place, key: &str) {
         self.changed.remove(&(place, key.to_owned()));
+        self.follow();
     }
 
     pub fn reset_all(&mut self) {
         self.changed.clear();
+        self.follow();
     }
 
     pub fn changes(&self) -> usize {
@@ -219,7 +244,8 @@ impl Settings {
 
     /// Nimmt nur an, was es als Einstellung gibt.
     pub fn import(&mut self, saved: &Value) {
-        for f in fields() {
+        // Zweimal, weil manche Grundwerte von Einstellungen abhängen, die erst später kommen
+        for f in fields().chain(fields()) {
             let part = if f.place == Place::Process {
                 "process"
             } else {
@@ -314,5 +340,26 @@ mod tests {
         t.import(&s.export());
         assert_eq!(t.number(Place::Process, "wallCount"), 5.0);
         assert!(t.is_on(Place::Support, "enabled"));
+    }
+
+    #[test]
+    fn a_foreign_interface_lies_on_more_layers() {
+        let mut s = Settings::new(&processes()[0]);
+        let roof = |s: &Settings| s.number(Place::Support, ROOF);
+        let plain = roof(&s);
+        s.set(Place::Process, "supportInterfaceFilament", json!(2));
+        assert_eq!(roof(&s), plain + ROOF_MORE);
+        assert!(!s.is_changed(Place::Support, ROOF));
+        // Der eigene Wert gilt, auch wenn er sonst der Grundwert wäre, und kommt so wieder
+        s.set(Place::Support, ROOF, json!(plain));
+        let mut t = Settings::new(&processes()[0]);
+        t.import(&s.export());
+        assert_eq!(roof(&t), plain);
+        t.reset(Place::Support, ROOF);
+        assert_eq!(roof(&t), plain + ROOF_MORE);
+        t.set(Place::Process, "toolBatching", json!("disabled"));
+        assert_eq!(roof(&t), plain);
+        t.reset_all();
+        assert_eq!(roof(&t), plain);
     }
 }

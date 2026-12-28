@@ -266,12 +266,13 @@ beiden Hälften samt 1,5 mm Wand ganz im Teil liegt. Es gilt der dickste Stift (
 auseinander Platz haben. Die Stifte sind ein eigenes Teil, denn mit Zapfen könnte keine Hälfte auf der
 Schnittfläche liegen, und stehen aufrecht, damit sie rund sind. Löcher sind innen spitz, so gehen sie ohne
 Stützen. Ein Loch ist ringsum 0,1 mm weiter als der Stift, wie in Bambu Studio. Probiert am X1 Carbon, im
-Loch von 6,3 mm: 6,28 mm geht gerade so hinein, 6,38 mm nur mit Druck.
+Loch von 6,3 mm: 6,0 mm wackelt, 6,28 mm geht gerade so hinein, 6,38 mm nur mit Druck. Die jetzigen
+0,2 mm im Durchmesser liegen dazwischen und sind selbst noch nicht gedruckt.
 
 **Schwalbenschwanz** (`tail.rs`): Flanken mit 60° und viermal so breit wie hoch, wie in PrusaSlicer, Bambu
 Studio und OrcaSlicer. Bei einem stehenden Schnitt läuft die Leiste von unten nach oben, dann druckt sie sich
-ohne Überhang. Die Nut ist ringsum 0,15 mm weiter: Die sonst üblichen 0,1 mm klemmen nach Berichten von
-X1-Nutzern meist. Am Drucker noch nicht geprüft.
+ohne Überhang. Die Nut ist ringsum 0,15 mm weiter, ein üblicher Richtwert für PLA, das gleiten soll.
+Bambu Studio nimmt 0,1 mm in der Höhe und 0,05 mm je Flanke. Am Drucker noch nicht geprüft.
 
 Die obere Hälfte kommt mit der Schnittfläche nach oben, wenn sie auch auf ihrer anderen Seite steht.
 

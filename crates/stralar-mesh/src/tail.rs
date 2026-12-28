@@ -13,8 +13,8 @@ const RATIO: f32 = 4.0;
 /// Höchste und niedrigste Leiste, in mm.
 const HIGHEST: f32 = 10.0;
 const LOWEST: f32 = 1.5;
-/// Ringsum ist die Nut so viel weiter, in mm. Andere Programme nehmen 0,1; an Druckern wie dem
-/// X1 Carbon klemmt das meist, und 0,15 gleitet.
+/// Ringsum ist die Nut so viel weiter, in mm. Üblicher Richtwert für PLA, das gleiten soll. Bambu
+/// Studio nimmt 0,1 in der Höhe und 0,05 je Flanke; für lange Flächen ist das knapp.
 const PLAY: f32 = 0.15;
 /// So viel Teil bleibt neben und über der Nut stehen, in mm.
 const WALL: f32 = 2.0;

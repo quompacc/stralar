@@ -266,8 +266,9 @@ Wand ganz im Teil liegt, und nimmt den dicksten Stift (3 bis 8 mm), von dem zwei
 haben. Beide Hälften bekommen Löcher, die Stifte sind ein eigenes Teil: Mit Zapfen könnte keine Hälfte auf
 der Schnittfläche liegen. Gedruckt werden sie aufrecht, damit sie rund sind und passen. Die obere Hälfte
 kommt mit den Löchern nach oben, wenn sie auch auf ihrer anderen Seite steht. Ein Loch ist ringsum
-0,15 mm weiter als der Stift, an der Schnittfläche etwas mehr, und innen spitz, damit es ohne Stützen geht.
-Die Passung ist am Drucker noch nicht geprüft.
+0,15 mm weiter als die Dicke des Stifts, an der Schnittfläche etwas mehr, und innen spitz, damit es ohne
+Stützen geht. Der Stift ist ringsum 0,19 mm dicker gezeichnet, denn gemessen kamen 6,0 mm mit 5,7 aus dem
+Drucker (Loch: 6,3 mit 6,2). Der Zuschlag ist noch nicht am Drucker geprüft.
 
 ## Eigene Filamente und Druckprofile
 

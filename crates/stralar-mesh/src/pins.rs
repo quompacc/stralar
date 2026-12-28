@@ -13,9 +13,12 @@ const SIZES: [f32; 5] = [8.0, 6.0, 5.0, 4.0, 3.0];
 const DEPTHS: [f32; 2] = [1.5, 1.0];
 /// Ein Stift ist höchstens so dick wie dieser Anteil der Schnittfläche breit ist.
 const SHARE: f32 = 0.25;
-/// So viel ist ein Loch ringsum weiter als der Stift, in mm. Der Stift soll sich von Hand
-/// einstecken lassen, und Löcher geraten beim Drucken etwas enger.
+/// So viel ist ein Loch ringsum weiter als die Dicke des Stifts, in mm.
 const PLAY: f32 = 0.15;
+/// So viel dicker als seine Dicke ist ein Stift ringsum gezeichnet, in mm. Enge Rundungen ziehen
+/// sich beim Drucken nach innen: Am X1 Carbon wurden aus 6,0 mm nur 5,7, aus einem Loch von
+/// 6,3 mm aber 6,2. Mit dem Zuschlag bleibt gut ein Zehntel Spiel.
+const THICKER: f32 = 0.19;
 /// So viel weitet sich ein Loch zur Schnittfläche hin, in mm. Die unterste Schicht drückt sich
 /// breit und machte es sonst eng, und überschüssiger Kleber hat Platz.
 const MOUTH: f32 = 0.4;
@@ -34,7 +37,7 @@ const MOST: usize = 4;
 /// So viel der Schnittfläche muss gegenüber eben sein, damit eine Hälfte auch dort sicher steht.
 const STANDS: f32 = 0.6;
 /// Ecken eines runden Lochs.
-const CORNERS: usize = 32;
+const CORNERS: usize = 64;
 /// Fase an den Enden eines Stifts, in mm.
 const BEVEL: f32 = 0.5;
 /// Ein Stift quer durch eine Schnittebene.
@@ -114,7 +117,8 @@ impl Pin {
                 })
                 .collect()
         };
-        let (full, thin) = (self.size / 2.0, self.size / 2.0 - BEVEL);
+        let full = self.size / 2.0 + THICKER;
+        let thin = full - BEVEL;
         let rings = [
             round(thin, 0.0),
             round(full, BEVEL),

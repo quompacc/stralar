@@ -81,8 +81,8 @@ fn pins_are_round_stand_upright_and_fit() {
     assert!(is_tight(&made) && volume(&made) > 0.0);
     let (size, pin) = (made.size(), pins[0]);
     assert!((size[2] - 2.0 * (pin.deep - SHORT)).abs() < 1e-3);
-    assert!((size[1] - pin.size).abs() < 1e-3);
-    assert!((size[0] - 2.0 * pin.size - 4.0).abs() < 1e-3);
+    assert!((size[1] - pin.size - 2.0 * THICKER).abs() < 1e-3);
+    assert!((size[0] - 2.0 * (pin.size + THICKER) - 4.0).abs() < 1e-3);
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn a_half_shows_its_holes_only_if_it_stands_on_its_other_side() {
         (before, foot(&high))
     };
     let (before, after) = half(block(&[square(0.0, 40.0)], 40.0));
-    assert!(before > 20 && after == 2, "{before} {after}");
+    assert!(before > 40 && after == 2, "{before} {after}");
     // Oben nur ein schmaler Zapfen: Darauf stünde es nicht
     let mut knob = block(&[square(0.0, 10.0)], 10.0);
     knob.lift = 40.0;

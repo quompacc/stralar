@@ -137,11 +137,15 @@ fn a_loose_sheet_inside_does_not_stop_the_cut() {
     let a = [[0.0, 0.0, 0.0], [40.0, 40.0, 0.0], [40.0, 40.0, 30.0]];
     let b = [[0.0, 0.0, 0.0], [40.0, 40.0, 30.0], [0.0, 0.0, 30.0]];
     // Einmal von Wand zu Wand, einmal endet sie mitten im Teil
-    for (flip, far) in [(false, 40.0), (true, 40.0), (false, 25.0), (true, 25.0)] {
+    let ways = [(false, 40.0), (true, 40.0), (false, 25.0), (true, 25.0)];
+    for ((flip, far), repaired) in ways.into_iter().flat_map(|w| [(w, false), (w, true)]) {
         let [a, b] = [a, b].map(|t| t.map(|p| p.map(|v| if v == 40.0 { far } else { v })));
         let mut mesh = solid.clone();
         let sheet = [a, b].map(|t| if flip { [t[0], t[2], t[1]] } else { t });
         mesh.extend(sheet);
+        if repaired {
+            crate::mend(&mut mesh);
+        }
         let [low, _] = Part::new("Klotz".into(), mesh).split(2, 12.0, &[]).unwrap();
         let [want, _] = whole.split(2, 12.0, &[]).unwrap();
         let lid = |p: &Part| -> f32 {

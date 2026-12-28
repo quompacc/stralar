@@ -4,7 +4,7 @@ use crate::arrange::{Area, GAP, arrange, overlap};
 use crate::state::{Page, State, Way};
 use std::path::PathBuf;
 use stralar_data::Place;
-use stralar_mesh::{Brush, Coat, Hit, Mark, Part, Point, load_3mf, load_stl};
+use stralar_mesh::{Brush, Coat, Hit, Mark, Mends, Part, Point, load_3mf, load_stl, mend};
 
 /// Wie viele Schritte sich zurücknehmen lassen.
 const STEPS: usize = 50;
@@ -90,8 +90,10 @@ impl State {
     /// Nimmt den Inhalt einer Datei auf. Was es ist, sagt der Inhalt, nicht die Endung.
     fn open(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
         if !bytes.starts_with(b"PK") {
-            let mesh = load_stl(bytes).map_err(|e| e.to_string())?;
+            let mut mesh = load_stl(bytes).map_err(|e| e.to_string())?;
+            let mends = mend(&mut mesh);
             self.add(Part::new(name.into(), mesh));
+            self.tell_mends(mends);
             return Ok(());
         }
         let mut found = load_3mf(bytes).map_err(|e| e.to_string())?;
@@ -111,7 +113,20 @@ impl State {
         if let (Some(what), None) = (lost, &self.message) {
             self.message = Some(format!("{what} aus der Datei nicht übernommen"));
         }
+        self.tell_mends(found.mends);
         Ok(())
+    }
+
+    /// Sagt, was am Netz nicht stimmte. Anderes ist wichtiger, wenn schon etwas dasteht.
+    fn tell_mends(&mut self, m: Mends) {
+        let text = match m {
+            Mends { open: 1.., .. } => "Das Netz ist undicht, bitte die Vorschau prüfen",
+            Mends { holes: 1, .. } => "Ein Loch im Netz geschlossen",
+            Mends { holes: 2.., .. } => "Löcher im Netz geschlossen, bitte die Vorschau prüfen",
+            Mends { turned: 1.., .. } => "Verdrehte Flächen im Netz berichtigt",
+            _ => return,
+        };
+        self.message.get_or_insert_with(|| text.into());
     }
 
     pub fn add(&mut self, part: Part) {
@@ -427,6 +442,25 @@ pub mod tests {
         assert!(s.open("Teil", b"PK\x03\x04 kein Archiv").is_err());
         assert!(s.open("Teil", b"irgendwas").is_err());
         assert!(s.parts.is_empty());
+    }
+
+    #[test]
+    fn a_leaky_file_is_repaired_and_said_so() {
+        let mut mesh: Vec<_> = block([20.0, 20.0, 10.0]).placed().collect();
+        mesh.remove(5);
+        let mut file = vec![0u8; 80];
+        file.extend((mesh.len() as u32).to_le_bytes());
+        for t in &mesh {
+            file.extend([0; 12]);
+            file.extend(t.iter().flatten().flat_map(|v| v.to_le_bytes()));
+            file.extend([0; 2]);
+        }
+        let mut s = State::new();
+        s.open("Teil", &file).unwrap();
+        assert_eq!(s.parts[0].triangles(), 12);
+        assert_eq!(s.message.as_deref(), Some("Ein Loch im Netz geschlossen"));
+        s.open("Teil", &file).unwrap();
+        assert_eq!(s.parts.len(), 2);
     }
 
     #[test]

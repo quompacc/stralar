@@ -4,6 +4,7 @@
 mod fill;
 mod join;
 mod lay;
+mod mend;
 mod package;
 mod paint;
 mod part;
@@ -18,6 +19,7 @@ mod touch;
 mod wear;
 
 pub use join::{Join, JoinError};
+pub use mend::{Mends, mend};
 pub use package::{Loaded, load_3mf};
 pub use paint::{Brush, Coat, Mark};
 pub use part::{Bounds, Hit, Part};

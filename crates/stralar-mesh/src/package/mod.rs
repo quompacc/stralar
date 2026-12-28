@@ -5,6 +5,7 @@ mod roles;
 mod xml;
 mod zip;
 
+use crate::mend::{Mends, mend};
 use crate::paint::{Coat, Field, Mark};
 use crate::stl::{LoadError, clean};
 use crate::{Join, Part, Triangle};
@@ -23,6 +24,7 @@ pub struct Loaded {
     pub paint_lost: bool,
     /// Ebenso Körper, die nur Einstellungen oder Stützen betreffen.
     pub helpers_lost: bool,
+    pub mends: Mends,
 }
 
 /// Tiefer verschachtelte Teile gibt es nicht. Ein Kreis würde sonst nie enden.
@@ -62,6 +64,7 @@ pub fn load_3mf(bytes: &[u8]) -> Result<Loaded, LoadError> {
         parts: Vec::new(),
         paint_lost: models.values().any(|m| m.painted),
         helpers_lost: false,
+        mends: Mends::default(),
     };
     for item in &main.items {
         let mut pieces = Vec::new();
@@ -72,7 +75,7 @@ pub fn load_3mf(bytes: &[u8]) -> Result<Loaded, LoadError> {
         let name = roles.name(item.object).map(str::to_owned);
         let name = name.or_else(|| models.get(file)?.objects.get(&item.object)?.name.clone());
         out.parts
-            .extend(assemble(name.unwrap_or_default(), pieces)?);
+            .extend(assemble(name.unwrap_or_default(), pieces, &mut out.mends)?);
     }
     several(&mut out.parts);
     if !out.parts.is_empty() {
@@ -151,16 +154,23 @@ impl Book<'_> {
 
 /// Setzt ein Teil aus seinen Stücken zusammen. Hat es mehrere Materialien, behält jedes
 /// Stück seines.
-fn assemble(name: String, pieces: Vec<Piece>) -> Result<Option<Part>, LoadError> {
+fn assemble(
+    name: String,
+    pieces: Vec<Piece>,
+    mends: &mut Mends,
+) -> Result<Option<Part>, LoadError> {
     let mut mesh = Vec::new();
     let mut colors: Vec<(Option<u8>, usize)> = Vec::new();
     let mut holes = Vec::new();
     for p in pieces {
-        let own = match clean(p.triangles) {
+        let mut own = match clean(p.triangles) {
             Ok(t) => t,
             Err(LoadError::Empty) => continue,
             Err(e) => return Err(e),
         };
+        if p.role != Role::Helper {
+            *mends = mends.plus(mend(&mut own));
+        }
         match p.role {
             Role::Solid(color) => {
                 colors.push((color, own.len()));

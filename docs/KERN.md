@@ -199,6 +199,10 @@ anderen suchen die Datei an anderer Stelle.
 - **Vor dem Hochladen und noch einmal direkt vor dem Start** müssen stimmen: Modell, Düse, Drucker frei,
   Karte da, Entwicklermodus an, benötigte Fächer voll. Die Oberfläche vergleicht dazu das Material im Fach
   und lässt sich bestätigen, dass die Platte leer ist.
+- **Abbrechen beim Heizen und Messen**: Der X1 Carbon beendet erst den laufenden Schritt. Das liegt wohl am
+  Drucker, in Foren steht dasselbe. Die Oberfläche sagt es deshalb dazu.
+- Die Meldungen mit `M1002` in den Abläufen bleiben stehen. Ohne sie weiß der Drucker nicht, dass er noch
+  misst, und nennt es schon Drucken.
 - Der Startbefehl geht höchstens einmal hinaus. Reißt die Verbindung vorher ab, verfällt er. Bleibt die
   Antwort aus, sagt das Programm, dass es das Ergebnis nicht kennt.
 - Paket (`parcel.rs`): 3MF mit G-Code, Prüfsumme, Vorschaubild und Angaben für das Display. Das Bild zeichnet

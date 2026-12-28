@@ -250,6 +250,12 @@ fn stopping_asks_first() {
         // Derselbe Platz heißt jetzt „Nein“: Ein Doppelklick bricht nichts ab
         b.click(860.0, 245.0);
         assert!(!b.app.state.device.sure && !b.app.state.device.is_asked());
+        b.app.state.device.pretend_stop();
+        set(&mut b, Activity::Preparing);
+        b.picture(&format!("{look}-bricht-ab"));
+        // Bis der Drucker reagiert, geht kein zweiter Befehl hinaus
+        b.click(860.0, 245.0);
+        assert!(!b.app.state.device.sure);
         set(&mut b, Activity::Paused);
         b.picture(&format!("{look}-angehalten"));
     }

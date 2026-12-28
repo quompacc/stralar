@@ -325,12 +325,12 @@ def orca(ordner, quelle=ORCA):
 
 
 def ablauf_text(text):
-    """Nur, was der Drucker braucht. Melodien, Statuszeilen und Bemerkungen gehören Bambu."""
+    """Nur, was der Drucker braucht, ohne Melodien und Bemerkungen. Die Meldungen mit M1002 bleiben:
+    Aus ihnen weiß der Drucker, in welcher Phase er ist, und zeigt es an."""
     out = []
     for zeile in text.splitlines():
         z = zeile.strip()
-        weg = (not z or z.startswith("M1006") or re.match(r";\s*=", z) or re.match(r";?\s*M1002 (gcode_claim_action|set_gcode_claim|set_filament_type)", z)
-               or re.match(r";(?!V)", z))
+        weg = (not z or z.startswith("M1006") or re.match(r";(?!V)", z))
         if not weg:
             out.append(z if z.startswith(";") else z.split(";")[0].rstrip())
     return "\n".join(out)

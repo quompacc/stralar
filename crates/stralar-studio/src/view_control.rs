@@ -39,6 +39,11 @@ pub fn controls(ui: &mut Ui, d: &mut Device, p: &Status, r: Rect) {
         );
         return;
     }
+    if d.is_stopping() {
+        let (y, ink) = (r.y + HIGH / 2.0, ui.theme.text);
+        let text = "Endet nach dem laufenden Schritt";
+        ui.text(r.x, y, 14.0, Medium, ink, text);
+    }
     if button(
         ui,
         "Abbrechen",

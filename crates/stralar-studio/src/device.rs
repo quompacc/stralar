@@ -150,6 +150,22 @@ impl Device {
             .is_some_and(|a| a.since.elapsed() < PATIENCE)
     }
 
+    /// Ob ein Abbruch unterwegs ist. Beim Heizen und Messen beendet der Drucker erst den
+    /// laufenden Schritt, das kann Minuten dauern.
+    pub fn is_stopping(&self) -> bool {
+        self.asked.as_ref().is_some_and(|a| a.what == Control::Stop)
+    }
+
+    /// Als wäre „Abbrechen“ gerade hinausgegangen.
+    #[cfg(test)]
+    pub fn pretend_stop(&mut self) {
+        self.asked = Some(Asked {
+            what: Control::Stop,
+            number: String::new(),
+            since: Instant::now(),
+        });
+    }
+
     /// Sieht nach, was aus dem letzten Befehl wurde.
     fn settle(&mut self) {
         let status = self.view.status.as_ref();

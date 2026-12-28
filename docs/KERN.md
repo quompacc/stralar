@@ -76,7 +76,7 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
   nicht. Je etwa vier laufen zügig zu einem Stamm zusammen, danach ruhiger. Wo Platz ist, entstehen so breite Bäume, neben
   dem Teil bleiben schlanke Stämme. Der größte Abstand zum Halt sank am Testteil von 2,2 auf 1,3 mm, an 90 % der Fläche
   sind es höchstens 0,6 mm. Verworfen: breite Kronen und feine Zweige mit Blättern. Beide trugen etwas dichter (0,8 und
-  1,0 mm), wuchsen aber schon Schichten vorher zu einer Platte zusammen. Am Drucker noch nicht geprüft.
+  1,0 mm), wuchsen aber schon Schichten vorher zu einer Platte zusammen. Am Drucker geprüft: Die Unterseite wurde glatt.
 - **Tempo bei Tausenden Zweigen**: Ein Dach von 180 × 180 mm braucht 14 s. Teuer war immer der Vergleich jedes Stücks mit
   jedem, deshalb kommen die Umrisskästen zuerst, und Wände werden Stück für Stück gerechnet.
 - **Fester Stand** (`tree.rs`, `standing` in `mod.rs`): Endet ein Stamm auf dem Teil, sucht er dort eine Stelle für
@@ -108,6 +108,11 @@ Ausgerichtet heißt: Die beste Ecke im ganzen Teil fängt an, eine Innenecke zä
 Außenecke. Von dort läuft die Naht Schicht für Schicht nach oben und unten zum nächsten Ort weiter.
 Die Wand hört 0,15 Bahnbreiten vor der Naht auf, damit dort kein Buckel entsteht. Bei der schrägen
 Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
+
+Ringe von Stützen machen es umgekehrt (`wandering` in `order.rs`): Der Anfang wandert in jeder Schicht um 0,382 des
+Umfangs, und das Ende fährt mit halbem Material 1 mm über den Anfang. Vorher begann jeder Ring dort, wo die Düse
+herkam, also immer an derselben Stelle. Nach dem Rückzug kommt das Material etwas verspätet, und im Druck hatten die Stämme
+deshalb senkrechte Schlitze. Am Drucker noch nicht geprüft.
 
 ## Reihenfolge und Fahrwege
 
@@ -259,7 +264,7 @@ Bis Commit 890112e maß ein Test Umriss, Wände, Füllung, Stützen und Fahrwege
   Trennschicht. Hier liegt darunter noch eine dichte Lage aus dem Material der Stütze.
 - **3 + 2** (`settings.rs`): Mit eigenem Material für die Trennschicht steigt der Grundwert von „Schichten oben“ um zwei,
   also drei Lagen aus dem Material der Stütze und zwei darüber aus dem anderen. Beim ersten Druck lag das PETG auf nur
-  einer, und das Dach wurde wellig. Ein Wechsel kommt dadurch nicht dazu. Am Drucker noch nicht geprüft.
+  einer, und das Dach wurde wellig. Ein Wechsel kommt dadurch nicht dazu. Am Drucker geprüft: Mit fünf Lagen ist es glatt.
 - **Aufsetzen nach dem Wechsel**: innen auf dem Turm, dann fast ohne Material zur Ecke. Beim ersten echten Druck mit
   PETG hingen Kringel über den Rand. Ob das reicht, muss der nächste Druck zeigen.
 - **Trennschicht ohne Luft**, wenn sich die Materialien nicht verbinden (PLA und PETG, Stützmaterial,

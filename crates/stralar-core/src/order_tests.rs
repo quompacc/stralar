@@ -64,7 +64,12 @@ fn nothing_is_lost_and_everything_connects() {
             let rings: Vec<&Wall> = rings.into_iter().flatten().collect();
             let want = lines.flatten().map(line).sum::<f64>()
                 + rings.iter().map(|w| w.length()).sum::<f64>();
-            let have: f64 = steps.iter().map(|s| length(&s.path)).sum();
+            // Ohne das Stück, das Ringe von Stützen über ihren Anfang fahren
+            let once = |p: &Path| {
+                let ways = p.beads.windows(2).filter(|w| w[1].flow != LAP_FLOW);
+                ways.map(|w| far(w[0].at, w[1].at)).sum::<f64>()
+            };
+            let have: f64 = steps.iter().map(|s| once(&s.path)).sum();
             // Jede geschlossene Wand endet ein Stück vor der Naht
             let gaps = rings.len() as f64 * SEAM_GAP * 0.8;
             assert!(have <= want + 1e-6 && have >= want - gaps, "{have} {want}");
@@ -410,4 +415,33 @@ fn thin_layers_keep_supports_apart_and_covers_thick() {
         .take_while(|l| l.shares[0].sparse.is_empty())
         .count();
     assert!((7..=9).contains(&full), "{full}");
+}
+
+/// Im Druck hatten Stämme senkrechte Schlitze, weil jeder Ring an derselben Stelle anfing.
+#[test]
+fn rings_of_supports_start_elsewhere_in_every_layer_and_overlap() {
+    let (_, steps) = run(&everything());
+    let rings = |l: usize| {
+        let paths = steps[l].iter().map(|s| &s.path);
+        let paths = paths.filter(|p| p.kind == Kind::Support && p.beads.last().unwrap().flow < 1.0);
+        paths.collect::<Vec<_>>()
+    };
+    let mut same = 0;
+    let mut all = 0;
+    for l in 2..18 {
+        for ring in rings(l) {
+            let start = ring.beads[0].at;
+            let lap = ring.beads.iter().filter(|b| b.flow < 1.0);
+            let lap: Vec<Spot> = lap.map(|b| b.at).collect();
+            assert!(far(lap[0], start) < 1e-6, "ring in layer {l} is open");
+            let over: f64 = lap.windows(2).map(|w| far(w[0], w[1])).sum();
+            assert!(over > 0.9 * LAP.min(length(ring) / 6.0), "{over}");
+            all += 1;
+            same += usize::from(rings(l - 1).iter().any(|r| far(r.beads[0].at, start) < 1.0));
+        }
+    }
+    assert!(
+        all > 30 && same * 20 < all,
+        "{same} of {all} start above another"
+    );
 }

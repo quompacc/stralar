@@ -71,6 +71,13 @@ pub enum Halt {
 /// So viel vor dem Schluss hört eine geschlossene Wand auf, in Bahnbreiten. Sonst
 /// drückt das doppelte Material an der Naht einen Buckel heraus.
 const SEAM_GAP: f64 = 0.15;
+/// So viele Millimeter fährt ein Ring einer Stütze noch einmal über seinen Anfang, mit so viel
+/// vom Material. Nach dem Rückzug kommt es dort verspätet.
+const LAP: f64 = 1.0;
+const LAP_FLOW: f64 = 0.5;
+/// Um diesen Anteil des Umfangs wandert der Anfang je Schicht. Mit dem Goldenen Schnitt liegt
+/// er nie bald wieder an derselben Stelle.
+const WANDER: f64 = 0.382;
 /// Öfter wird eine Runde nicht verbessert.
 const ROUNDS: usize = 12;
 
@@ -390,6 +397,23 @@ fn take<T>(list: &mut Vec<T>, away: impl Fn(&T) -> f64) -> Option<T> {
     Some(list.remove(best))
 }
 
+/// Ein geschlossener Ring einer Stütze. Lägen die Anfänge übereinander, bliebe dort im Stamm ein
+/// Schlitz: Wo unten etwas fehlt, hält auch der nächste Anfang nicht.
+fn wandering(mut ring: Vec<Bead>, layer: usize) -> Vec<Bead> {
+    ring.push(ring[0]);
+    let length: f64 = ring.windows(2).map(|w| far(w[0].at, w[1].at)).sum();
+    let start = (layer as f64 * WANDER).fract() * length;
+    let mut out = part(&ring, start, length);
+    out.extend(part(&ring, 0.0, start));
+    let lap = part(&out, 0.0, LAP.min(length / 4.0));
+    out.extend(lap.into_iter().map(|b| Bead {
+        flow: LAP_FLOW,
+        ..b
+    }));
+    out.dedup_by(|a, b| far(a.at, b.at) < 1e-6 && a.flow == b.flow);
+    out
+}
+
 /// Die Düse in einer Schicht.
 struct Hand<'a> {
     at: &'a mut Spot,
@@ -476,6 +500,9 @@ impl Hand<'_> {
                 beads.reverse();
             }
             return self.lay(kind, beads);
+        }
+        if matches!(kind, Kind::Support | Kind::Interface) {
+            return self.lay(kind, wandering(beads, self.layer));
         }
         let spiral = self.turn.filter(|_| kind == Kind::OuterWall);
         let near = if spiral.is_some() { *self.at } else { near };

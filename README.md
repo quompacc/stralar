@@ -5,7 +5,7 @@ Fenster mit `winit`, alles Sichtbare zeichnet das Programm selbst mit `wgpu`.
 
 Stand: am Anfang. Teile laden, bearbeiten, anordnen, berechnen, ansehen, prüfen und als G-Code sichern geht.
 Von Druckern im eigenen Netz zeigt es Zustand und Kamerabild. Senden geht an X1-Modelle, erprobt an
-einem X1 Carbon.
+einem X1 Carbon, und an einen Voron mit Klipper, dort noch nicht erprobt.
 
 ## Starten
 

@@ -218,17 +218,21 @@ impl App {
             s.page = Page::Prepare;
         }
         // Die Materialplätze richten sich nach dem Drucker, also gleich nach dem Start verbinden
+        s.follow_device();
         if s.device.wants_link() {
             s.device.connect(wake.clone());
         }
-        s.device.follow();
+        // Auch beim anderen Drucker kann noch etwas unterwegs sein
+        for d in [&mut s.parked, &mut s.device] {
+            d.follow();
+            if let Some(note) = d.note.take() {
+                s.message = Some(note);
+            }
+            if d.out.follow() {
+                s.message = Some("Der Druck beginnt".into());
+            }
+        }
         s.follow_stock();
-        if let Some(note) = s.device.note.take() {
-            s.message = Some(note);
-        }
-        if s.device.out.follow() {
-            s.message = Some("Der Druck beginnt".into());
-        }
         let run = {
             let wake = wake.clone();
             move |s: &mut State| s.start(wake.clone())

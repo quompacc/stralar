@@ -17,7 +17,8 @@ const WARNING: f32 = 28.0;
 pub fn height(s: &State) -> f32 {
     let Some(sliced) = &s.sliced else { return 0.0 };
     let hurdles = s.hurdles().len() as f32 * 28.0;
-    let switches = if hurdles > 0.0 { 0.0 } else { 3.0 * SWITCH };
+    let count = if s.printer.klipper { 1.0 } else { 3.0 };
+    let switches = if hurdles > 0.0 { 0.0 } else { count * SWITCH };
     let warning = if sliced.turns > 1 { WARNING } else { 0.0 };
     64.0 + sliced.usage.len() as f32 * ROW + warning + hurdles + switches + 16.0
 }
@@ -69,11 +70,20 @@ pub fn section(ui: &mut Ui, s: &mut State, r: Rect) {
         return;
     }
     let out = &mut s.device.out;
-    for (name, on) in [
+    // Der Voron vermisst die Platte in seinem Startmakro immer, und am Ende zieht er das
+    // Filament heraus
+    let klipper = s.printer.klipper;
+    let ready = if klipper {
+        "Platte leer, Filament geladen"
+    } else {
+        "Druckplatte ist leer"
+    };
+    let all = [
         ("Druckplatte vermessen", &mut out.level),
         ("Materialfluss einmessen", &mut out.flow),
-        ("Druckplatte ist leer", &mut out.cleared),
-    ] {
+        (ready, &mut out.cleared),
+    ];
+    for (name, on) in all.into_iter().skip(if klipper { 2 } else { 0 }) {
         let row = rect(r.x, y, r.w, SWITCH);
         ui.text(r.x, y + SWITCH / 2.0, 14.0, Medium, t.text, name);
         if ui.switch(row, *on) {

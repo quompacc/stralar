@@ -41,6 +41,11 @@ impl Identity {
         let serial = serial.to_owned();
         Self { serial, pin, model }
     }
+
+    /// Ein Drucker ohne Ausweis, erkannt an seiner Konfiguration.
+    pub fn named(model: Option<&'static str>) -> Self {
+        Self::new("", Pin([0; 32]), model)
+    }
 }
 
 impl std::fmt::Debug for Identity {

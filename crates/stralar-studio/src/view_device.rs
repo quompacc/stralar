@@ -123,7 +123,9 @@ fn overview(
     let x = area.x + (area.w - w) / 2.0;
     let over = high.map_or(0.0, |h| h + 14.0);
     let rows = p.trays.len().div_ceil(2).max(1) as f32;
-    let up = ui.scroll(ui_id("device"), area, over + 416.0 + rows * 74.0);
+    let klipper = d.klipper.is_some();
+    let below = if klipper { 90.0 } else { 74.0 * rows };
+    let up = ui.scroll(ui_id("device"), area, over + 416.0 + below);
     ui.push_clip(area);
     let mut y = area.y + 20.0 - up;
     if let (Some((sight, _)), Some(h)) = (camera, high) {
@@ -167,10 +169,17 @@ fn overview(
             ui.text(x + 20.0, y + 112.0, 13.0, Regular, t.dim, &facts);
             controls(ui, d, p, rect(x + 20.0, y + 142.0, w - 40.0, 0.0));
         }
-        None => ui.text(x + 20.0, y + 64.0, 14.0, Regular, t.dim, "Kein Druck läuft"),
+        None => {
+            let text = p.notice.as_deref().unwrap_or("Kein Druck läuft");
+            ui.text_in(x + 20.0, y + 64.0, w - 40.0, 14.0, Regular, t.dim, text);
+        }
     }
     warmth(ui, rect(x, now.bottom() + 14.0, w, 88.0), p);
     let y = now.bottom() + 134.0;
+    if klipper {
+        mainsail(ui, d, rect(x, y - 18.0, w, 76.0));
+        return ui.pop_clip();
+    }
     ui.text(x, y, 15.0, Bold, t.text, "Eingelegt");
     if p.trays.is_empty() {
         ui.text(x, y + 32.0, 14.0, Regular, t.dim, "Kein Filament erkannt");
@@ -186,6 +195,22 @@ fn overview(
         spool(ui, c, tray);
     }
     ui.pop_clip();
+}
+
+/// Der Weg zur ganzen Anzeige des Druckers: Bewegen, Vorheizen, Dateien, Makros.
+fn mainsail(ui: &mut Ui, d: &Device, r: Rect) {
+    let t = ui.theme;
+    ui.panel(r, 16.0, t.surface, t.border);
+    let b = rect(r.right() - 188.0, r.y + 18.0, 168.0, 40.0);
+    let (x, w) = (r.x + 20.0, b.x - r.x - 36.0);
+    ui.text_in(x, r.y + 28.0, w, 15.0, Bold, t.text, "Mainsail");
+    let text = "Bewegen, vorheizen, Dateien und Makros";
+    ui.text_in(x, r.y + 50.0, w, 13.0, Regular, t.dim, text);
+    if let Some(url) = d.website()
+        && ui.button(b, None, "Im Browser öffnen", false, true)
+    {
+        crate::system::browse(&url);
+    }
 }
 
 /// Das Kamerabild oder, warum keines da ist.
@@ -300,6 +325,9 @@ fn access(ui: &mut Ui, d: &mut Device, r: Rect) {
     if let Some(text) = ui.field(id, at(y + 60.0), &d.address, "", false, hint) {
         d.set_address(text);
     }
+    if d.klipper.is_some() {
+        return;
+    }
     label(ui, x, y + 116.0, "Zugangscode");
     let id = ui_id("device code");
     let edits = ui.edit.as_ref().is_some_and(|e| e.id == id);
@@ -335,7 +363,13 @@ fn fit(ui: &mut Ui, s: &mut State, r: Rect) -> f32 {
     ui.text(r.x, r.y + 28.0, 15.0, Bold, ink, title);
     let model = wrong.iter().find_map(|m| match m {
         Misfit::Model(m) => {
-            Some(m.map_or("Modell nicht erkannt".into(), |m| format!("Modell ist {m}")))
+            let klipper = s.device.klipper.is_some();
+            let unknown = if klipper {
+                "Bauraum oder Startmakro ist anders"
+            } else {
+                "Modell nicht erkannt"
+            };
+            Some(m.map_or(unknown.into(), |m| format!("Modell ist {m}")))
         }
         _ => None,
     });

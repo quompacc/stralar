@@ -43,6 +43,7 @@ fn view(model: &'static str, nozzle: f32) -> View {
                 tray("A3", None, "", None),
             ],
             trouble: false,
+            notice: None,
             locked: false,
             card: Some(true),
         }),
@@ -258,5 +259,55 @@ fn stopping_asks_first() {
         assert!(!b.app.state.device.sure);
         set(&mut b, Activity::Paused);
         b.picture(&format!("{look}-angehalten"));
+    }
+}
+
+#[test]
+fn each_printer_keeps_its_own_connection() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = ready(theme) else { return };
+        b.app.state.device.address = "10.0.0.7".into();
+        b.frame();
+        // Mit dem Voron ist vom Drucker von Bambu Lab nichts mehr zu sehen
+        let voron = with_nozzle("Voron 350", 0.4).unwrap();
+        b.app.state.set_printer(voron);
+        b.picture(&format!("{look}-voron-verbinden"));
+        assert_eq!(b.app.state.device.view.phase, Phase::Offline);
+        assert_eq!(b.app.state.device.address, "");
+        b.click(1150.0, 336.0);
+        b.write("10.0.0.9");
+        assert!(b.app.state.device.is_ready(), "no code needed");
+        assert!(b.app.state.place_text(0).ends_with('1'));
+        let mut v = view("X1 Carbon", 0.4);
+        v.identity = Some(Identity::named(Some("Voron 350")));
+        let status = v.status.as_mut().unwrap();
+        status.trays.clear();
+        status.chamber = None;
+        b.app.state.device.view = v.clone();
+        b.picture(&format!("{look}-voron-druckt"));
+        v.status.as_mut().unwrap().activity = Activity::Idle;
+        b.app.state.device.view = v;
+        b.app.state.start(|| ());
+        b.wait();
+        b.app.state.page = Page::Device;
+        b.picture(&format!("{look}-voron-senden"));
+        assert_eq!(b.app.state.hurdles(), [""; 0]);
+        assert!(b.app.state.may_print());
+        let picture = b.app.portrait(&mut b.gfx).unwrap();
+        let order = b.app.state.order(picture).unwrap();
+        assert_eq!(order.parcel.model, "Voron 350");
+        assert!(order.parcel.gcode.contains("PRINT_START"));
+        // Beide Adressen bleiben, auch über einen Neustart
+        let saved = b.app.state.export_devices();
+        assert_eq!(saved["adresse"], "10.0.0.7");
+        assert_eq!(saved["klipper"]["adresse"], "10.0.0.9");
+        let mut new = crate::state::State::new();
+        new.import_devices(&saved);
+        assert_eq!(new.export_devices(), saved);
+        let x1 = with_nozzle("X1 Carbon", 0.4).unwrap();
+        b.app.state.set_printer(x1);
+        b.frame();
+        assert_eq!(b.app.state.device.address, "10.0.0.7");
+        assert!(b.app.state.may_print() || b.app.state.sliced.is_none());
     }
 }

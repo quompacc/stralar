@@ -50,10 +50,15 @@ impl Link {
             return None;
         }
         let number = crate::link::number();
-        let order = json!({ "print": {
-            "sequence_id": number, "command": what.word(), "param": "",
-        } });
-        *outbox = Some((number.clone(), order.to_string()));
+        let order = if self.0.klipper.is_some() {
+            crate::klipper::path(what).to_owned()
+        } else {
+            let order = json!({ "print": {
+                "sequence_id": number, "command": what.word(), "param": "",
+            } });
+            order.to_string()
+        };
+        *outbox = Some((number.clone(), order));
         Some(number)
     }
 }

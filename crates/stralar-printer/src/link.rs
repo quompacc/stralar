@@ -1,6 +1,8 @@
 //! Hält die Verbindung zu einem Drucker und sammelt, was er meldet.
 
 use crate::cert::{Identity, Pin};
+use crate::http::Host;
+use crate::klipper::Shape;
 use crate::mqtt::{self, Packet};
 use crate::status::{Status, merge, read};
 use crate::tls::{Refusal, Stream, TICK, connect, place};
@@ -73,11 +75,13 @@ pub(crate) struct Shared {
     /// Ein Auftrag, der noch nicht hinausgegangen ist, hinter seiner Nummer.
     outbox: Mutex<Option<(String, String)>>,
     stop: AtomicBool,
+    /// Adresse und Bauart, wenn der Drucker mit Klipper läuft.
+    pub klipper: Option<(Host, Shape)>,
     tell: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Shared {
-    fn change(&self, f: impl FnOnce(&mut View)) {
+    pub fn change(&self, f: impl FnOnce(&mut View)) {
         f(&mut self.view.lock().unwrap_or_else(PoisonError::into_inner));
         self.tell_all();
     }
@@ -97,7 +101,7 @@ impl Shared {
         self.outbox.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn stopped(&self) -> bool {
+    pub fn stopped(&self) -> bool {
         self.stop.load(Relaxed)
     }
 }
@@ -107,7 +111,16 @@ pub struct Link(pub(crate) Arc<Shared>);
 
 impl Link {
     /// Verbindet im Hintergrund. `tell` meldet jede Änderung.
-    pub fn open(login: Login, tell: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn open(mut login: Login, tell: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::begin(None, tell, move |shared| talk(shared, &mut login))
+    }
+
+    /// Hält im Hintergrund, was `talk` aufbaut.
+    pub(crate) fn begin(
+        klipper: Option<(Host, Shape)>,
+        tell: impl Fn() + Send + Sync + 'static,
+        talk: impl FnMut(&Arc<Shared>) -> End + Send + 'static,
+    ) -> Self {
         let shared = Arc::new(Shared {
             view: Mutex::new(View {
                 phase: Phase::Connecting,
@@ -115,10 +128,11 @@ impl Link {
             }),
             outbox: Mutex::new(None),
             stop: AtomicBool::new(false),
+            klipper,
             tell: Box::new(tell),
         });
         let mine = shared.clone();
-        std::thread::spawn(move || keep(&mine, login));
+        std::thread::spawn(move || keep(&mine, talk));
         Self(shared)
     }
 
@@ -133,15 +147,15 @@ impl Drop for Link {
     }
 }
 
-enum End {
+pub(crate) enum End {
     Refused(&'static str),
     /// Einen Versuch später noch einmal wert.
     Lost,
 }
 
-fn keep(shared: &Shared, mut login: Login) {
+fn keep(shared: &Arc<Shared>, mut talk: impl FnMut(&Arc<Shared>) -> End) {
     while !shared.stopped() {
-        let end = talk(shared, &mut login);
+        let end = talk(shared);
         // Nach einer Pause kann am Drucker alles anders sein, ein alter Auftrag gilt nicht mehr
         let unsent = shared.outbox().take();
         // Alte Werte könnten für den falschen Zustand gehalten werden

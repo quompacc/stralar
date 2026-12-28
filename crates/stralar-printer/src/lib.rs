@@ -1,4 +1,4 @@
-//! Spricht mit Druckern von Bambu Lab im eigenen Netz.
+//! Spricht mit Druckern im eigenen Netz: von Bambu Lab und solchen mit Klipper (`klipper.rs`).
 //!
 //! Es liest den Zustand und das Kamerabild und kann einen Druck senden (`sending.rs`),
 //! anhalten und abbrechen (`control.rs`). Vor dem Start wird geprüft, ob er zum Drucker passt.
@@ -10,6 +10,8 @@ mod control;
 mod cover;
 mod fit;
 mod ftp;
+mod http;
+mod klipper;
 mod link;
 mod md5;
 mod mqtt;
@@ -27,6 +29,8 @@ pub use cert::{Identity, Pin};
 pub use control::Control;
 pub use cover::with_cover;
 pub use fit::{Misfit, can_send, misfits};
+pub use http::Host;
+pub use klipper::Shape;
 pub use link::{Answer, Link, Login, Phase, View};
 pub use parcel::{Parcel, Spool};
 pub use sending::{Order, Sending, Stage};

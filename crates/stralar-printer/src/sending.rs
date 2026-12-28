@@ -39,14 +39,18 @@ pub enum Stage {
     Failed(String),
 }
 
-struct Job {
+pub(crate) struct Job {
     stage: Mutex<Stage>,
     stop: AtomicBool,
     tell: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Job {
-    fn set(&self, stage: Stage) {
+    pub fn stopped(&self) -> bool {
+        self.stop.load(Relaxed)
+    }
+
+    pub fn set(&self, stage: Stage) {
         let mut now = self.stage.lock().unwrap_or_else(PoisonError::into_inner);
         if *now != stage {
             *now = stage;
@@ -69,15 +73,38 @@ impl Sending {
         order: Order,
         tell: impl Fn() + Send + Sync + 'static,
     ) -> Self {
+        let shared = link.0.clone();
+        let (address, code) = (address.to_owned(), code.to_owned());
+        Self::begin(tell, move |job| {
+            send(job, &shared, (&address, &code, known), &order)
+        })
+    }
+
+    /// Dasselbe für einen Drucker mit Klipper. `None`, wenn `link` zu einem anderen führt.
+    pub fn klipper(
+        link: &Link,
+        parcel: Parcel,
+        tell: impl Fn() + Send + Sync + 'static,
+    ) -> Option<Self> {
+        let shared = link.0.clone();
+        let (host, shape) = shared.klipper.clone()?;
+        Some(Self::begin(tell, move |job| {
+            crate::klipper::send(job, &shared, (&host, &shape), &parcel)
+        }))
+    }
+
+    fn begin(
+        tell: impl Fn() + Send + Sync + 'static,
+        work: impl FnOnce(&Job) -> Result<(), String> + Send + 'static,
+    ) -> Self {
         let job = Arc::new(Job {
             stage: Mutex::new(Stage::Uploading(0)),
             stop: AtomicBool::new(false),
             tell: Box::new(tell),
         });
-        let (mine, shared) = (job.clone(), link.0.clone());
-        let (address, code) = (address.to_owned(), code.to_owned());
+        let mine = job.clone();
         std::thread::spawn(move || {
-            let end = send(&mine, &shared, (&address, &code, known), &order);
+            let end = work(&mine);
             mine.set(end.map_or_else(Stage::Failed, |()| Stage::Started));
         });
         Self(job)
@@ -106,7 +133,7 @@ fn send(
         .parcel
         .pack()
         .ok_or("Das Paket ließ sich nicht packen")?;
-    let name = file_name(&order.parcel.name);
+    let name = file_name(&order.parcel.name, "gcode.3mf");
     let (host, port) = place(address);
     let each = |sent: usize| {
         job.set(Stage::Uploading((sent * 100 / file.len().max(1)) as u8));
@@ -221,7 +248,7 @@ fn command(order: &Order, file: &str, number: &str) -> String {
 }
 
 /// Nur Zeichen, die überall gehen. Die Endung hält fremde Dateien gleichen Namens heil.
-fn file_name(name: &str) -> String {
+pub(crate) fn file_name(name: &str, ending: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         match c {
@@ -237,7 +264,7 @@ fn file_name(name: &str) -> String {
         }
     }
     out.truncate(60);
-    format!("{out}_stralar.gcode.3mf")
+    format!("{out}_stralar.{ending}")
 }
 
 #[cfg(test)]
@@ -246,9 +273,9 @@ mod tests {
 
     #[test]
     fn names_are_harmless() {
-        assert_eq!(file_name("Große Tür"), "Grosse_Tuer_stralar.gcode.3mf");
+        assert_eq!(file_name("Große Tür", "gcode"), "Grosse_Tuer_stralar.gcode");
         assert_eq!(
-            file_name("../a\r\nDELE b"),
+            file_name("../a\r\nDELE b", "gcode.3mf"),
             "___a__DELE_b_stralar.gcode.3mf"
         );
     }

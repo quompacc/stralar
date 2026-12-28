@@ -54,6 +54,8 @@ pub struct Status {
     pub trays: Vec<Tray>,
     /// Der Drucker meldet einen Fehler.
     pub trouble: bool,
+    /// Was er dazu sagt.
+    pub notice: Option<String>,
     /// Aufträge nimmt er nur von Programmen des Herstellers an, der Entwicklermodus ist aus.
     pub locked: bool,
     /// Ob eine Speicherkarte steckt, falls er es sagt.
@@ -153,6 +155,7 @@ pub fn read(p: &Map<String, Value>) -> Status {
         nozzles: nozzles(p),
         trays: trays(get("ams"), get("vt_tray")),
         trouble: number(get("print_error")).is_some_and(|n| n != 0.0),
+        notice: None,
         locked: bits(get("fun")).is_some_and(|f| f & SIGNED != 0),
         card: get("sdcard").as_bool(),
     }

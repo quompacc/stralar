@@ -1,11 +1,13 @@
 //! Die Verbindung zum eigenen Drucker: Zugang, Zustand und ob ein Druck zu ihm passt.
 
 use crate::order::Outgoing;
+use crate::state::State;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use stralar_printer::{
-    Answer, Camera, Control, Link, Login, Order, Phase, Picture, Pin, Sending, Sight, View, host,
+    Answer, Camera, Control, Host, Link, Login, Order, Phase, Picture, Pin, Sending, Shape, Sight,
+    View, host,
 };
 
 /// Antwortet der Drucker so lange nicht, darf man es noch einmal versuchen.
@@ -24,6 +26,10 @@ pub struct Device {
     pub code: String,
     /// Der Drucker vom ersten Verbinden.
     known: Option<Pin>,
+    /// Bauart, wenn der Drucker mit Klipper läuft. Er hat weder Zugangscode noch Ausweis.
+    pub klipper: Option<Shape>,
+    /// Mit einem solchen stand schon eine Verbindung.
+    met: bool,
     link: Option<Link>,
     camera: Option<Camera>,
     pub view: View,
@@ -43,7 +49,12 @@ pub struct Device {
 
 impl Device {
     pub fn is_ready(&self) -> bool {
-        !self.address.trim().is_empty() && !self.code.is_empty()
+        !self.address.trim().is_empty() && (self.klipper.is_some() || !self.code.is_empty())
+    }
+
+    /// Die Adresse von Mainsail.
+    pub fn website(&self) -> Option<String> {
+        self.klipper.and_then(|_| Host::new(&self.address).url())
     }
 
     pub fn is_linked(&self) -> bool {
@@ -52,16 +63,20 @@ impl Device {
 
     /// Ein schon bekannter Drucker, der noch nicht verbunden ist.
     pub fn wants_link(&self) -> bool {
-        self.known.is_some() && !self.is_linked() && !self.rests && self.is_ready()
+        (self.known.is_some() || self.met) && !self.is_linked() && !self.rests && self.is_ready()
     }
 
     pub fn connect(&mut self, wake: impl Fn() + Send + Sync + 'static) {
-        let login = Login {
-            address: self.address.trim().to_owned(),
-            code: self.code.clone(),
-            known: self.known,
-        };
-        self.link = Some(Link::open(login, wake));
+        self.link = Some(if let Some(shape) = self.klipper {
+            Link::klipper(&self.address, shape, wake)
+        } else {
+            let login = Login {
+                address: self.address.trim().to_owned(),
+                code: self.code.clone(),
+                known: self.known,
+            };
+            Link::open(login, wake)
+        });
         self.follow();
     }
 
@@ -110,6 +125,7 @@ impl Device {
         self.disconnect();
         self.address = text;
         self.known = None;
+        self.met = false;
     }
 
     pub fn set_code(&mut self, text: String) {
@@ -119,13 +135,20 @@ impl Device {
 
     /// Vergisst den Drucker ganz.
     pub fn forget(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            klipper: self.klipper,
+            ..Self::default()
+        };
     }
 
     /// Schickt einen Druck los und startet ihn.
     pub fn send(&mut self, order: Order, wake: impl Fn() + Send + Sync + 'static) {
         self.out.wanted = false;
-        if let (Some(link), Some(known)) = (&self.link, self.known) {
+        if let (Some(link), Some(_)) = (&self.link, self.klipper) {
+            if let Some(sending) = Sending::klipper(link, order.parcel, wake) {
+                self.out.begin(sending);
+            }
+        } else if let (Some(link), Some(known)) = (&self.link, self.known) {
             let to = host(&self.address);
             let sending = Sending::open(link, to, &self.code, known, order, wake);
             self.out.begin(sending);
@@ -189,7 +212,11 @@ impl Device {
         self.view = link.view();
         self.settle();
         if let (Phase::Online, Some(id)) = (&self.view.phase, &self.view.identity) {
-            self.known = Some(id.pin);
+            if self.klipper.is_some() {
+                self.met = true;
+            } else {
+                self.known = Some(id.pin);
+            }
         }
         // Weitere Versuche gibt es dann nicht, der Knopf soll wieder „Verbinden“ heißen
         if matches!(self.view.phase, Phase::Refused(_)) {
@@ -202,7 +229,7 @@ impl Device {
         json!({
             "adresse": self.address.trim(), "code": self.code,
             "kennung": self.known.map(Pin::to_hex),
-            "vermessen": self.out.level, "fluss": self.out.flow,
+            "vermessen": self.out.level, "fluss": self.out.flow, "bekannt": self.met,
         })
     }
 
@@ -211,8 +238,50 @@ impl Device {
         self.address = text("adresse");
         self.code = text("code");
         self.known = Pin::from_hex(&text("kennung"));
+        self.met = v["bekannt"].as_bool().unwrap_or(false);
         self.out.level = v["vermessen"].as_bool().unwrap_or(true);
         self.out.flow = v["fluss"].as_bool().unwrap_or(true);
+    }
+}
+
+impl State {
+    /// Nimmt die Verbindung, die zum gewählten Drucker gehört. Die andere bleibt bestehen.
+    pub fn follow_device(&mut self) {
+        let shape = self.printer.klipper.then(|| {
+            let b = &self.printer.bed_size;
+            Shape {
+                model: &self.printer.model,
+                most: [b.x, b.y, b.z],
+            }
+        });
+        if self.device.klipper.is_some() != shape.is_some() {
+            self.device.close_camera();
+            std::mem::swap(&mut self.device, &mut self.parked);
+        }
+        self.device.klipper = shape;
+    }
+
+    pub fn export_devices(&mut self) -> Value {
+        self.follow_device();
+        let (own, other) = (self.device.export(), self.parked.export());
+        let (mut bambu, klipper) = if self.device.klipper.is_some() {
+            (other, own)
+        } else {
+            (own, other)
+        };
+        bambu["klipper"] = klipper;
+        bambu
+    }
+
+    pub fn import_devices(&mut self, v: &Value) {
+        self.follow_device();
+        let (bambu, klipper) = if self.device.klipper.is_some() {
+            (&mut self.parked, &mut self.device)
+        } else {
+            (&mut self.device, &mut self.parked)
+        };
+        bambu.import(v);
+        klipper.import(&v["klipper"]);
     }
 }
 
@@ -224,7 +293,7 @@ mod tests {
     fn a_known_printer_is_kept_until_the_address_changes() {
         let mut d = Device::default();
         let saved = json!({ "adresse": "10.0.0.7", "code": "x", "kennung": "ab".repeat(32),
-            "vermessen": false, "fluss": true });
+            "vermessen": false, "fluss": true, "bekannt": false });
         d.import(&saved);
         assert_eq!(d.export(), saved);
         assert!(d.wants_link());

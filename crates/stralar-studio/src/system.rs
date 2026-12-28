@@ -51,6 +51,20 @@ async fn follow(tell: &impl Fn(bool)) -> zbus::Result<()> {
 #[cfg(not(target_os = "linux"))]
 pub fn watch(_: impl Fn(bool) + Send + 'static) {}
 
+/// Öffnet eine Seite im Browser.
+pub fn browse(url: &str) {
+    let mut command = if cfg!(windows) {
+        std::process::Command::new("explorer")
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let url = url.to_owned();
+    // Wer es öffnet, soll danach nicht als Rest liegen bleiben
+    std::thread::spawn(move || command.arg(url).status());
+}
+
 /// Die Uhrzeit hier vor Ort.
 pub fn clock() -> Option<(u32, u32)> {
     let out = if cfg!(windows) {

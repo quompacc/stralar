@@ -11,7 +11,6 @@ use crate::view_side::{self, PAD, color, slot_name};
 use crate::widgets::ui_id;
 use stralar_engine::{Sliced, Slot};
 use stralar_gcode::Kind;
-use stralar_printer::can_send;
 
 pub fn kind_color(k: Kind) -> Color {
     rgb(match k {
@@ -335,7 +334,7 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
     ui.pop_clip();
     let b = view_side::main_button(r);
     // Wohin der Druck gehen kann, steht auf der Seite „Drucker“
-    let sends = can_send(&s.printer.model);
+    let sends = s.sends();
     let left = if sends { 128.0 } else { b.w };
     let name = if sends {
         "Sichern"

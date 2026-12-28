@@ -58,7 +58,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
         app.state.import(&v);
     }
     if let Some(v) = store::load(store::DEVICE) {
-        app.state.device.import(&v);
+        app.state.import_devices(&v);
     }
     let mut p = Program {
         app,
@@ -240,11 +240,11 @@ impl Program {
         self.redraw();
     }
 
-    fn save(&self) {
-        let s = &self.app.state;
+    fn save(&mut self) {
+        let s = &mut self.app.state;
         for (name, value) in [
             (store::STATE, s.export()),
-            (store::DEVICE, s.device.export()),
+            (store::DEVICE, s.export_devices()),
         ] {
             if let Err(e) = store::save(name, &value) {
                 eprintln!("stralar-studio: Einstellungen nicht gesichert: {e}");

@@ -14,7 +14,9 @@ fn same(a: &Tray, b: &Tray) -> bool {
 impl State {
     /// „A1“ oder „Außen“ wie am Drucker, sonst die Nummer.
     pub fn place(&self, i: usize) -> String {
-        let known = self.stock.get(i).map(|t| t.place.clone());
+        // Die Fächer gehören zum Drucker von Bambu Lab
+        let stock = self.stock.get(i).filter(|_| !self.printer.klipper);
+        let known = stock.map(|t| t.place.clone());
         known.unwrap_or_else(|| (i + 1).to_string())
     }
 
@@ -29,7 +31,7 @@ impl State {
     }
 
     pub fn is_empty(&self, i: usize) -> bool {
-        self.stock.get(i).is_some_and(|t| t.empty)
+        !self.printer.klipper && self.stock.get(i).is_some_and(|t| t.empty)
     }
 
     /// Übernimmt neu eingelegte Spulen. Ein von Hand gewähltes Filament bleibt, bis im Fach

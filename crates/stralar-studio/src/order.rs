@@ -79,14 +79,28 @@ impl State {
         status.trays.iter().find(|t| t.place == *place)
     }
 
+    /// Ob Stralar an den gewählten Drucker senden kann.
+    pub fn sends(&self) -> bool {
+        self.printer.klipper || can_send(&self.printer.model)
+    }
+
     /// Alles, was außer dem falschen Modell noch gegen den Druck spricht.
     pub fn hurdles(&self) -> Vec<String> {
         let Some(status) = &self.device.view.status else {
             return vec!["Kein Drucker verbunden".into()];
         };
         let mut out = Vec::new();
-        if !can_send(&self.printer.model) {
+        if !self.sends() {
             out.push(format!("Senden an {} geht noch nicht", self.printer.model));
+        }
+        if self.printer.klipper {
+            // Was eingelegt ist, weiß er nicht
+            if status.trouble {
+                out.push("Der Drucker meldet einen Fehler".into());
+            } else if !status.is_free() {
+                out.push("Der Drucker ist beschäftigt".into());
+            }
+            return out;
         }
         if status.locked {
             out.push("Am Drucker den Entwicklermodus einschalten".into());
@@ -135,11 +149,15 @@ impl State {
         let mut trays = vec![None; self.slots.len()];
         let mut spools = Vec::new();
         for u in &sliced.usage {
-            let tray = self.tray(u.slot)?;
-            trays[u.slot] = Some(tray.number);
+            let mut code = String::new();
+            if !self.printer.klipper {
+                let tray = self.tray(u.slot)?;
+                trays[u.slot] = Some(tray.number);
+                code.clone_from(&tray.code);
+            }
             spools.push(Spool {
                 slot: u.slot,
-                code: tray.code.clone(),
+                code,
                 material: self.slots[u.slot].filament().material.clone(),
                 color: self.slots[u.slot].color,
                 metres: u.millimetres / 1000.0,

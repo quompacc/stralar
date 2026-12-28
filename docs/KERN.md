@@ -188,7 +188,7 @@ deshalb senkrechte Schlitze. Auf dem X1 Carbon sind die Stämme seitdem geschlos
 ## Voron mit Klipper
 
 Der Voron-Nachbau (350 × 350, Höhe 290 mm, Düse 0,4 oder 0,8) steht in `tools/uebernehmen.py`. Grenzen und Ablauf kommen
-aus seiner `printer.cfg`, die Druckprofile von Orca. Bisher entsteht nur eine Datei für Mainsail, gesendet wird nichts.
+aus seiner `printer.cfg`, die Druckprofile von Orca. Senden und Zustand: „Drucker mit Klipper“ weiter unten.
 
 - **Start**: `PRINT_START` macht alles selbst, davor heizt nichts. Es zählt Filament fortlaufend (`M82`), sonst käme die
   zweite Linie doppelt so dick. Wo es vorn seine Linien zieht, ist die Platte gesperrt.
@@ -201,7 +201,7 @@ aus seiner `printer.cfg`, die Druckprofile von Orca. Bisher entsteht nur eine Da
 
 ## Verbindung zum Drucker
 
-`stralar-printer` spricht im eigenen Netz mit Druckern von Bambu Lab. Es liest
+`stralar-printer` spricht im eigenen Netz mit Druckern von Bambu Lab, mit Klipper siehe unten. Es liest
 Zustand und Kamerabild, schickt Drucke und greift in laufende ein. Hinaus gehen nur die Bitte um den
 Zustand, der Druckauftrag, Anhalten, Weiterdrucken und Abbrechen. Tests wachen darüber.
 
@@ -255,6 +255,25 @@ anderen suchen die Datei an anderer Stelle.
 
 Erster echter Druck am 27.12.2026 auf einem X1 Carbon, ein Material aus der Materialeinheit: Vorschaubild auf
 dem Display, 100 % erst mit dem Endablauf. Mehrere Materialien und die Außenspule sind nur nachgestellt geprüft.
+
+### Drucker mit Klipper
+
+`klipper.rs` fragt alle zwei Sekunden Moonraker, den Dienst hinter Mainsail. Die Seite „Drucker“ zeigt immer den
+gewählten Drucker. Beide Verbindungen bestehen nebeneinander (`State::device` und `parked`) und liegen beide in
+`verbindung.json`.
+
+- **Erkennen**: Eine Seriennummer gibt es nicht. Verglichen werden die Wege der drei Achsen, die Düse und ob
+  `PRINT_START` und `PRINT_END` da sind, alles aus der laufenden Konfiguration.
+- **Senden**: hochladen mit Prüfsumme, dann Konfiguration und Zustand frisch vom Drucker holen und erst danach starten,
+  höchstens einmal. Das Hochladen selbst startet nie.
+- **Eingreifen**: anhalten, weiterdrucken, abbrechen. Moonraker antwortet erst, wenn der laufende Schritt fertig ist,
+  deshalb wartet der Befehl nebenher und der Zustand läuft weiter.
+- **Restzeit** ist aus Fortschritt und bisheriger Druckzeit gerechnet, Klipper nennt keine.
+- **HTTP** (`http.rs`) unverschlüsselt, mehr bietet Moonraker im Heimnetz nicht. Verlangt er eine Anmeldung, bricht
+  die Verbindung mit einem Hinweis ab, statt ein Passwort offen zu schicken.
+- **Fehlt**: Kamera (am Voron ist keine eingerichtet), Vorheizen, Bewegen, Dateien und Makros. Dafür öffnet ein Knopf
+  Mainsail im Browser.
+- Zustand am echten Voron gelesen. Senden und Eingreifen nur an einem nachgestellten Drucker geprüft.
 
 ## 3MF-Dateien
 

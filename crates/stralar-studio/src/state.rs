@@ -127,6 +127,8 @@ pub struct State {
     pub candidate: Option<Pick>,
     pub shelf: Shelf,
     pub device: Device,
+    /// Die Verbindung zur anderen Art von Drucker.
+    pub parked: Device,
     pub message: Option<String>,
     pub ask: Option<Ask>,
     /// Breite zu Höhe der 3D-Ansicht.
@@ -209,6 +211,7 @@ impl State {
             candidate: None,
             shelf: Shelf::default(),
             device: Device::default(),
+            parked: Device::default(),
             message: None,
             ask: None,
             aspect: 1.3,

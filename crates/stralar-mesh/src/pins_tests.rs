@@ -74,17 +74,40 @@ fn every_face_of_the_cut_is_held() {
 }
 
 #[test]
-fn pins_fit_their_holes_and_lie_flat() {
+fn pins_are_round_stand_upright_and_fit() {
     let p = block(&[square(0.0, 40.0)], 40.0);
     let pins = p.pins(2, 20.0);
     let made = pins_part("Stifte".into(), &pins);
     assert!(is_tight(&made) && volume(&made) > 0.0);
     let (size, pin) = (made.size(), pins[0]);
-    assert!((size[0] - 2.0 * (pin.deep - SHORT)).abs() < 1e-3);
-    assert!((size[2] - pin.size * (1.0 + FLAT) / 2.0).abs() < 0.05);
-    // Eine ebene Fläche liegt auf
-    let flat = made.placed().filter(|t| t.iter().all(|p| p[2] < 1e-3));
-    assert!(flat.count() >= 2 * pins.len());
+    assert!((size[2] - 2.0 * (pin.deep - SHORT)).abs() < 1e-3);
+    assert!((size[1] - pin.size).abs() < 1e-3);
+    assert!((size[0] - 2.0 * pin.size - 4.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_half_shows_its_holes_only_if_it_stands_on_its_other_side() {
+    let half = |p: Part| {
+        let pins = p.pins(2, 20.0);
+        let [_, mut high] = p.split(2, 20.0, &pins).unwrap();
+        let foot = |p: &Part| {
+            let low = p.placed().filter(|t| t.iter().all(|q| q[2].abs() < 0.02));
+            low.count()
+        };
+        let before = foot(&high);
+        high.holes_up();
+        assert!(is_tight(&high));
+        (before, foot(&high))
+    };
+    let (before, after) = half(block(&[square(0.0, 40.0)], 40.0));
+    assert!(before > 20 && after == 2, "{before} {after}");
+    // Oben nur ein schmaler Zapfen: Darauf stünde es nicht
+    let mut knob = block(&[square(0.0, 10.0)], 10.0);
+    knob.lift = 40.0;
+    let hat = block(&[square(0.0, 40.0)], 40.0);
+    let hat = hat.join(&knob, crate::Join::Both, 0).unwrap();
+    let (before, after) = half(hat);
+    assert_eq!(before, after);
 }
 
 #[test]

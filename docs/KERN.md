@@ -264,7 +264,8 @@ Stelle lag. Das gilt auch beim Schneiden.
 `pins.rs` in `mesh` sucht in jeder Schnittfläche Stellen, an denen ein Loch in beiden Hälften samt 1,5 mm
 Wand ganz im Teil liegt, und nimmt den dicksten Stift (3 bis 8 mm), von dem zwei weit auseinander Platz
 haben. Beide Hälften bekommen Löcher, die Stifte sind ein eigenes Teil: Mit Zapfen könnte keine Hälfte auf
-der Schnittfläche liegen, und stehend gedruckt brächen sie an einer Schicht ab. Ein Loch ist ringsum
+der Schnittfläche liegen. Gedruckt werden sie aufrecht, damit sie rund sind und passen. Die obere Hälfte
+kommt mit den Löchern nach oben, wenn sie auch auf ihrer anderen Seite steht. Ein Loch ist ringsum
 0,15 mm weiter als der Stift, an der Schnittfläche etwas mehr, und innen spitz, damit es ohne Stützen geht.
 Die Passung ist am Drucker noch nicht geprüft.
 

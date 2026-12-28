@@ -1,7 +1,7 @@
 //! Stifte, die zwei Hälften nach einem Schnitt genau aufeinander halten.
 //!
 //! Beide Hälften bekommen Löcher an denselben Stellen. Die Stifte sind ein eigenes Teil und
-//! werden liegend gedruckt: So laufen die Bahnen längs, und sie brechen nicht an einer Schicht.
+//! stehen aufrecht: So werden sie ringsum rund und passen genau.
 
 use crate::{Part, Point, Triangle};
 
@@ -31,13 +31,12 @@ const ASIDE: f32 = 0.0137;
 const FAR: f32 = 60.0;
 /// Mehr Stifte bekommt keine Fläche.
 const MOST: usize = 4;
+/// So viel der Schnittfläche muss gegenüber eben sein, damit eine Hälfte auch dort sicher steht.
+const STANDS: f32 = 0.6;
 /// Ecken eines runden Lochs.
 const CORNERS: usize = 32;
 /// Fase an den Enden eines Stifts, in mm.
 const BEVEL: f32 = 0.5;
-/// Unten ist ein Stift flach, damit er liegt, bei diesem Anteil des Radius unter der Mitte.
-const FLAT: f32 = 0.8;
-
 /// Ein Stift quer durch eine Schnittebene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pin {
@@ -104,38 +103,32 @@ impl Pin {
         (0..CORNERS).map(|i| [place(i), place(i + 1)]).collect()
     }
 
-    /// Der Stift, liegend entlang der ersten Achse, seine Mitte bei `y`.
-    fn body(&self, y: f32) -> Vec<Triangle> {
-        let half = self.deep - SHORT;
-        let round = |r: f32| -> Vec<Spot> {
+    /// Der Stift, aufrecht mit seiner Mitte bei `x`.
+    fn body(&self, x: f32) -> Vec<Triangle> {
+        let high = 2.0 * (self.deep - SHORT);
+        let round = |r: f32, z: f32| -> Vec<Point> {
             (0..CORNERS)
                 .map(|i| {
                     let a = i as f32 / CORNERS as f32 * std::f32::consts::TAU;
-                    [r * a.cos(), (r * a.sin()).max(-FLAT * r)]
+                    [x + r * a.cos(), r * a.sin(), z]
                 })
                 .collect()
         };
-        let (full, thin) = (round(self.size / 2.0), round(self.size / 2.0 - BEVEL));
+        let (full, thin) = (self.size / 2.0, self.size / 2.0 - BEVEL);
         let rings = [
-            (-half, &thin),
-            (BEVEL - half, &full),
-            (half - BEVEL, &full),
-            (half, &thin),
+            round(thin, 0.0),
+            round(full, BEVEL),
+            round(full, high - BEVEL),
+            round(thin, high),
         ];
-        let at = |(x, ring): (f32, &Vec<Spot>), i: usize| {
-            let p = ring[i % CORNERS];
-            [x, y + p[0], p[1]]
-        };
         let mut out = Vec::new();
         for i in 0..CORNERS {
+            let k = (i + 1) % CORNERS;
             for w in rings.windows(2) {
-                let [a, b] = [at(w[0], i), at(w[0], i + 1)];
-                let [c, d] = [at(w[1], i), at(w[1], i + 1)];
-                out.extend([[a, b, d], [a, d, c]]);
+                out.extend([[w[0][i], w[0][k], w[1][k]], [w[0][i], w[1][k], w[1][i]]]);
             }
-            let (first, last) = (rings[0], rings[3]);
-            out.push([[-half, y, 0.0], at(first, i + 1), at(first, i)]);
-            out.push([[half, y, 0.0], at(last, i), at(last, i + 1)]);
+            out.push([[x, 0.0, 0.0], rings[0][k], rings[0][i]]);
+            out.push([[x, 0.0, high], rings[3][i], rings[3][k]]);
         }
         out
     }
@@ -143,14 +136,11 @@ impl Pin {
 
 /// Alle Stifte als ein Teil, nebeneinander auf dem Bett.
 pub fn pins_part(name: String, pins: &[Pin]) -> Part {
-    let mut y = 0.0;
+    let mut x = 0.0;
     let mut mesh = Vec::new();
     for p in pins {
-        // Verschieden dicke Stifte sollen alle aufliegen
-        let low = FLAT * p.size / 2.0;
-        let body = p.body(y + p.size / 2.0).into_iter();
-        mesh.extend(body.map(|t| t.map(|q| [q[0], q[1], q[2] + low])));
-        y += p.size + 4.0;
+        mesh.extend(p.body(x + p.size / 2.0));
+        x += p.size + 4.0;
     }
     Part::new(name, mesh)
 }
@@ -249,6 +239,20 @@ fn far(a: Spot, b: Spot) -> f32 {
 }
 
 impl Part {
+    /// Dreht das Teil auf den Kopf, wenn es oben fast so eben ist wie unten. Dann zeigen die
+    /// Löcher einer Schnittfläche nach oben. Alles andere steht auf dem Schnitt am besten.
+    pub fn holes_up(&mut self) {
+        let b = self.bounds();
+        let flat = |z: f32| -> f32 {
+            let there = |t: &Triangle| t.iter().all(|p| (p[2] - z).abs() < 0.02);
+            let area = |t: Triangle| crate::part::cross(&t)[2].abs() / 2.0;
+            self.placed().filter(there).map(area).sum()
+        };
+        if flat(b.max[2]) >= STANDS * flat(b.min[2]) {
+            self.turn(0, 180.0);
+        }
+    }
+
     /// Stellen für Stifte, wenn quer zur Achse bei `at` geschnitten wird. Jede Fläche des
     /// Schnitts bekommt ihre eigenen, möglichst weit auseinander. Leer, wo kein Platz ist.
     pub fn pins(&self, axis: usize, at: f32) -> Vec<Pin> {

@@ -96,6 +96,9 @@ impl State {
         };
         self.remember();
         let [mut low, mut high] = halves;
+        if self.cut_axis == 2 && loose.is_some() {
+            high.holes_up();
+        }
         let mut fits = true;
         if self.cut_keep == Keep::Both {
             let names = CUT_SIDES[self.cut_axis];

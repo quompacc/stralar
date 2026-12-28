@@ -13,6 +13,10 @@ const RISE: f64 = 0.0524;
 /// Beim Abstreifen fährt sie höchstens mit diesem Anteil des Leerfahrttempos.
 const WIPING: f64 = 0.8;
 
+/// So viele Millimeter streift sie ab, bevor es zum Wechsel oder vom Turm weg geht. Dort ist
+/// das Material frisch oder die Fahrt lang, und sonst bleibt ein Faden hängen.
+const LONG_WIPE: f64 = 5.0;
+
 /// Kürzere Stücke einer Bahn bremsen nur. Sie gehen im nächsten auf.
 const TINY: f64 = 0.01;
 
@@ -175,9 +179,10 @@ impl<'a> Head<'a> {
             if arrived {
                 let mut above = z + self.now.hop;
                 if change {
-                    self.pull(first);
-                    self.swap(step.tool);
+                    // Der Ablauf des Druckers rechnet mit genau diesem Rückzug
                     pulled = self.job.printer.exchange.retraction;
+                    self.pull(pulled, LONG_WIPE, first);
+                    self.swap(step.tool);
                     above = z + LIFT;
                 }
                 self.at = [start.at[0], start.at[1], above];
@@ -203,7 +208,9 @@ impl<'a> Head<'a> {
             let open = step.open || self.always || n == 0;
             let back = pulled > 0.0 && (arrived || open && length >= self.min_travel);
             if back && !arrived {
-                self.pull(first);
+                let leaves = before == Some(Kind::Tower) && step.path.kind != Kind::Tower;
+                let least = if leaves { LONG_WIPE } else { 0.0 };
+                self.pull(pulled, least, first);
                 way[0] = [self.at[0], self.at[1]];
             }
             let down = z - height * (1.0 - start.rise);
@@ -235,10 +242,12 @@ impl<'a> Head<'a> {
         self.at = to;
     }
 
-    /// Zieht das Filament zurück und streift die Düse dabei auf der letzten Bahn ab.
-    fn pull(&mut self, first: bool) {
+    /// Zieht das Filament um `length` zurück und streift die Düse dabei auf der letzten Bahn
+    /// ab, mindestens `least` weit, wenn das Material überhaupt abstreift.
+    fn pull(&mut self, length: f64, least: f64, first: bool) {
         let trail = std::mem::take(&mut self.trail);
-        let mut left = self.now.wipe;
+        let wipe = self.now.wipe;
+        let mut left = if wipe > 0.0 { wipe.max(least) } else { 0.0 };
         let mut parts: Vec<(Spot, f64)> = Vec::new();
         for w in trail.windows(2) {
             let d = far(w[0], w[1]);
@@ -254,10 +263,20 @@ impl<'a> Head<'a> {
         // Tempo so, dass das Filament mitkommt
         let per_mm = self.now.retraction / self.now.wipe.max(1e-9);
         let speed = (self.now.pace.travel * WIPING).min(self.now.retraction_speed / per_mm);
-        let mut rest = self.now.retraction;
+        let mut rest = length;
         for (to, go) in parts {
-            rest -= go * per_mm;
-            self.push([to[0], to[1], self.at[2]], -go * per_mm, speed, first);
+            let back = (go * per_mm).min(rest);
+            rest -= back;
+            // Ist alles zurück, geht es trocken weiter
+            let dry = go - back / per_mm;
+            if dry > TINY && back > 1e-6 {
+                let from = [self.at[0], self.at[1]];
+                let mid = along(from, to, 1.0 - dry / go);
+                self.push([mid[0], mid[1], self.at[2]], -back, speed, first);
+                self.push([to[0], to[1], self.at[2]], 0.0, speed, first);
+            } else {
+                self.push([to[0], to[1], self.at[2]], -back, speed, first);
+            }
         }
         if rest > 1e-6 {
             self.push(self.at, -rest, self.now.retraction_speed, first);

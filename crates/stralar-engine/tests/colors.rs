@@ -93,3 +93,31 @@ fn vase_and_supports_know_about_colours() {
     assert_eq!(s.usage.len(), 1);
     assert_eq!(s.usage[0].slot, 1);
 }
+
+/// Der Wechselablauf schiebt nachher so viel vor, wie vorher zurück sein soll. War es weniger,
+/// zog das Material vom Teil aus einen Faden.
+#[test]
+fn the_filament_is_fully_back_before_a_change() {
+    let job = pair();
+    let want = job.printer.exchange.retraction;
+    let s = run(&job);
+    let mut back = 0.0;
+    let mut changes = 0;
+    for line in s.gcode.lines() {
+        let word = |k: char| {
+            line.split(' ')
+                .find_map(|w| w.strip_prefix(k)?.parse::<f64>().ok())
+        };
+        if line.starts_with("M620 S") && !line.starts_with("M620 S255") {
+            // Der erste holt nur das Material zum Start
+            if back > 0.0 {
+                assert!((back - want).abs() < 0.01, "{back} instead of {want}");
+                changes += 1;
+            }
+            back = 0.0;
+        } else if let (true, Some(e)) = (line.starts_with('G'), word('E')) {
+            back = if e < 0.0 { back - e } else { 0.0 };
+        }
+    }
+    assert!(changes > 5, "{changes}");
+}

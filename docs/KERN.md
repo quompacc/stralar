@@ -266,7 +266,10 @@ Bis Commit 890112e maß ein Test Umriss, Wände, Füllung, Stützen und Fahrwege
   also drei Lagen aus dem Material der Stütze und zwei darüber aus dem anderen. Beim ersten Druck lag das PETG auf nur
   einer, und das Dach wurde wellig. Ein Wechsel kommt dadurch nicht dazu. Am Drucker geprüft: Mit fünf Lagen ist es glatt.
 - **Aufsetzen nach dem Wechsel**: innen auf dem Turm, dann fast ohne Material zur Ecke. Beim ersten echten Druck mit
-  PETG hingen Kringel über den Rand. Ob das reicht, muss der nächste Druck zeigen.
+  PETG hingen Kringel über den Rand. Beim nächsten blieben sie auf dem Turm und störten nicht.
+- **Rückzug vor dem Wechsel** (`pull` in `head.rs`): so weit, wie es der Ablauf des Druckers erwartet, beim X1 Carbon 2 mm.
+  Vorher waren es nur die 0,4 mm von PETG, und vom Ende der Trennschicht hing ein Faden. Dabei und beim Verlassen des
+  Turms streift die Düse 5 mm ab. Am Drucker noch nicht geprüft.
 - **Trennschicht ohne Luft**, wenn sich die Materialien nicht verbinden (PLA und PETG, Stützmaterial,
   PVA, BVOH). Die Unterseite des Teils liegt dann auf und wird glatt.
 - **Entfernte Einstellungen**: „Turm ohne leere Schichten“ (der Kopf stieße beim Hinunterfahren ans Teil),

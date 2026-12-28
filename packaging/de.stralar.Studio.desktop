@@ -1,10 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Stralar Studio
+GenericName=Slicer
 Comment=Modelle für den 3D-Drucker vorbereiten
 Exec=stralar-studio %F
 Icon=de.stralar.Studio
 Terminal=false
 Categories=Graphics;3DGraphics;Engineering;
-MimeType=model/stl;application/sla;
-StartupWMClass=stralar-studio
+Keywords=3D;Druck;Drucker;Slicer;STL;3MF;Bambu;
+MimeType=model/stl;application/sla;model/3mf;application/vnd.ms-package.3dmanufacturing-3dmodel+xml;application/vnd.ms-3mfdocument;
+StartupNotify=true
+StartupWMClass=de.stralar.Studio

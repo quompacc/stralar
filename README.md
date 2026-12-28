@@ -3,13 +3,15 @@
 Ein Slicer für 3D-Drucker als eigenständiges Programm in Rust. Kein Browser, kein Tauri:
 Fenster mit `winit`, alles Sichtbare zeichnet das Programm selbst mit `wgpu`.
 
-Stand: am Anfang. Teile laden, anordnen, berechnen, ansehen, prüfen und als G-Code sichern geht.
+Stand: am Anfang. Teile laden, bearbeiten, anordnen, berechnen, ansehen, prüfen und als G-Code sichern geht.
 Von Druckern im eigenen Netz zeigt es Zustand und Kamerabild. Senden geht an X1-Modelle, erprobt an
 einem X1 Carbon.
 
 ## Starten
 
     cargo run -p stralar-studio -- teil.stl
+
+Ein Paket für Void Linux, mit Eintrag im Startmenü, baut `packaging/void.sh` nach `target/paket`.
 
 ## Aufbau
 

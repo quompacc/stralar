@@ -2,6 +2,10 @@
 //!
 //! Die Wände des Turms druckt immer das Material des Teils. Zwei Materialien, die
 //! nicht aneinander haften, können ihn so nicht auseinanderfallen lassen.
+//!
+//! Was nicht aneinander haftet, bekommt außerdem je einen eigenen Streifen. Sonst läge das eine
+//! lose auf dem anderen und böge sich hoch. Wo sich beide doch berühren, liegen volle Lagen
+//! aufeinander, langsam gedruckt. So macht es auch Bambu Studio.
 
 use crate::bead::Bead;
 use crate::order::{Kind, Path};
@@ -20,6 +24,8 @@ pub struct Tower {
     /// So viel Material läuft je Wechsel in den Turm, in mm³. Der Platz im Feld ist die
     /// Nummer des Materials.
     pub prime: Vec<f64>,
+    /// Je Material eine Nummer. Gleiche haften aneinander.
+    pub family: Vec<usize>,
     /// Doppelt so dicht gefüllt, wo nichts gewechselt wird.
     pub ribs: bool,
     /// Die Düse streift zum Schluss noch einmal über das frische Material.
@@ -51,6 +57,8 @@ const GRID: f64 = 4.0;
 const OPEN: f64 = 6.0;
 /// So viele Schichten vor einem Wechsel wird die Füllung dichter, damit er aufliegt.
 const LEAD: usize = 3;
+/// So viele volle Lagen liegen unter einem Material, das am Turm nicht haftet.
+const FLOOR: usize = 4;
 /// Tiefe je Höhe, damit der Turm nicht kippt, und ihre Grenzen.
 const SLIM: f64 = 0.15;
 const DEPTH: (f64, f64) = (8.0, 40.0);
@@ -78,11 +86,18 @@ pub(crate) fn tower(
         let prime = t.prime.get(tool).copied().unwrap_or(0.0);
         (prime / (inner * t.line * height)).ceil().max(2.0) as usize
     };
-    let need = |i: usize| -> usize {
-        let one = |c: &usize| rows(*c, plans[i].height);
-        changes[i].iter().map(one).sum()
+    let family = |tool: usize| t.family.get(tool).copied().unwrap_or(0);
+    let families = strips(&changes, family(model), family);
+    // So viele Linien braucht jeder Streifen
+    let need = |f: &usize| -> usize {
+        let one = |i: usize| -> usize {
+            let own = changes[i].iter().filter(|c| family(**c) == *f);
+            own.map(|c| rows(*c, plans[i].height)).sum()
+        };
+        (0..=top).map(one).max().unwrap_or(0)
     };
-    let most = (0..=top).map(need).max().unwrap_or(0) as f64 * t.line;
+    let sizes: Vec<usize> = families.iter().map(need).collect();
+    let most = sizes.iter().sum::<usize>() as f64 * t.line;
     let depth = (plans[top].z * SLIM).clamp(DEPTH.0, DEPTH.1).max(most) + 2.0 * t.line;
     let (at, size) = place(plans, t, [t.width, depth])?;
     // Der Turm liegt quer, wenn er nur so passt. Gerechnet wird er immer längs
@@ -91,22 +106,19 @@ pub(crate) fn tower(
         let [x, y] = if turned { [y, x] } else { [x, y] };
         [at[0] + x, at[1] + y]
     };
-    let path = |spots: Vec<Spot>, flow: f64| {
-        let bead = |at| Bead {
-            flow,
-            ..Bead::plain(at, t.line)
-        };
-        Path {
-            kind: Kind::Tower,
-            beads: spots.into_iter().map(bead).collect(),
-        }
+    let path = |spots: Vec<Spot>, loose: bool| Path {
+        kind: if loose { Kind::LooseTower } else { Kind::Tower },
+        beads: spots
+            .into_iter()
+            .map(|at| Bead::plain(at, t.line))
+            .collect(),
     };
     let ring = |out: f64| {
         let (a, w, d) = (0.5 * t.line - out, t.width - 0.5 * t.line + out, depth);
         let d = d - 0.5 * t.line + out;
         path(
             vec![spot(a, a), spot(w, a), spot(w, d), spot(a, d), spot(a, a)],
-            1.0,
+            false,
         )
     };
     // Linien hin und her von `from` an, jede `gap` weiter
@@ -132,36 +144,16 @@ pub(crate) fn tower(
             })
             .collect()
     };
+    // Das Material für Wände und Füllung
+    let by = |i: usize| match turns[i].first() {
+        Some(first) if !turns[i].contains(&model) => *first,
+        _ => model,
+    };
     let slices = (0..=top).map(|i| {
         let mut slice = Slice {
-            by: if turns[i].contains(&model) {
-                model
-            } else {
-                turns[i].first().copied().unwrap_or(model)
-            },
+            by: by(i),
             ..Slice::default()
         };
-        let mut y = 1.5 * t.line;
-        for tool in &changes[i] {
-            let count = rows(*tool, plans[i].height);
-            let mut patch = path(rows_from(y, count, t.line), 1.0);
-            let light = |at| Bead {
-                flow: WIPING,
-                ..Bead::plain(at, t.line)
-            };
-            let landing = spot(LANDING * t.width, y + t.line);
-            let corner = patch.beads[0].at;
-            // Kurz vor der Ecke, denn zwischen zwei Punkten wird der Fluss gemittelt
-            let near = along(corner, minus(landing, corner), 0.05);
-            patch.beads.splice(0..0, [light(landing), light(near)]);
-            if t.iron {
-                let back = patch.beads.iter().rev().take(2 * WIPED);
-                let back: Vec<Bead> = back.map(|b| Bead { flow: WIPING, ..*b }).collect();
-                patch.beads.extend(back);
-            }
-            slice.patches.push(patch);
-            y += count as f64 * t.line;
-        }
         if turns[i].is_empty() {
             return slice;
         }
@@ -178,17 +170,82 @@ pub(crate) fn tower(
             (_, true) => OPEN / 2.0,
             _ => OPEN,
         };
-        // Von `y` bis zur Wand gegenüber
         let end = depth - 1.5 * t.line;
-        if i == 0 {
-            let count = ((end - y) / t.line).floor().max(0.0) as usize + 1;
-            slice.frame.push(path(rows_from(y, count, t.line), 1.0));
-        } else if end - y > t.line {
-            slice.frame.push(path(across(y, end, gap), 1.0));
+        // Je Wechsel, wo seine Fläche liegt
+        let mut spots_of: Vec<Option<(f64, usize, bool)>> = vec![None; changes[i].len()];
+        // Anfang der leeren Fläche, die gerade wächst
+        let mut empty: Option<f64> = None;
+        let mut from = 1.5 * t.line;
+        for (s, f) in families.iter().enumerate() {
+            let last = s + 1 == families.len();
+            let to = from + sizes[s] as f64 * t.line;
+            // Was in Schicht `n` in diesem Streifen liegt
+            let filled = |n: usize| changes[n].iter().any(|c| family(*c) == *f);
+            let lies = |n: usize| if filled(n) { *f } else { family(by(n)) };
+            let loose = i > 0 && !turns[i - 1].is_empty() && lies(i) != lies(i - 1);
+            let mut y = from;
+            for (n, tool) in changes[i].iter().enumerate() {
+                if family(*tool) == *f {
+                    let count = rows(*tool, plans[i].height);
+                    spots_of[n] = Some((y, count, loose));
+                    y += count as f64 * t.line;
+                }
+            }
+            let floor = !filled(i) && (i + 1..=top.min(i + FLOOR)).any(|n| lies(n) != lies(i));
+            let rest = if last { end } else { to - t.line };
+            let full = i == 0 || loose || floor;
+            if (full || y > from)
+                && let Some(a) = empty.take()
+            {
+                slice.frame.push(path(across(a, from - t.line, gap), false));
+            }
+            if full {
+                let count = ((rest - y) / t.line + 1e-6).floor() + 1.0;
+                if count >= 1.0 {
+                    let lines = rows_from(y, count as usize, t.line);
+                    slice.frame.push(path(lines, loose));
+                }
+            } else if rest - y > t.line {
+                empty.get_or_insert(y);
+            }
+            if last && let Some(a) = empty.take() {
+                slice.frame.push(path(across(a, rest, gap), false));
+            }
+            from = to;
+        }
+        for (y, count, loose) in spots_of.into_iter().flatten() {
+            let mut patch = path(rows_from(y, count, t.line), loose);
+            let light = |at| Bead {
+                flow: WIPING,
+                ..Bead::plain(at, t.line)
+            };
+            let landing = spot(LANDING * t.width, y + t.line);
+            let corner = patch.beads[0].at;
+            // Kurz vor der Ecke, denn zwischen zwei Punkten wird der Fluss gemittelt
+            let near = along(corner, minus(landing, corner), 0.05);
+            patch.beads.splice(0..0, [light(landing), light(near)]);
+            // Auf losem Grund risse die Düse das frische Material wieder ab
+            if t.iron && !loose {
+                let back = patch.beads.iter().rev().take(2 * WIPED);
+                let back: Vec<Bead> = back.map(|b| Bead { flow: WIPING, ..*b }).collect();
+                patch.beads.extend(back);
+            }
+            slice.patches.push(patch);
         }
         slice
     });
     Some(slices.collect())
+}
+
+/// Welche Streifen der Turm hat. Der für das Material des Teils kommt zuletzt, er bekommt die
+/// übrige Tiefe.
+fn strips(changes: &[Vec<usize>], own: usize, family: impl Fn(usize) -> usize) -> Vec<usize> {
+    let mut out: Vec<usize> = changes.iter().flatten().map(|c| family(*c)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out.retain(|f| *f != own);
+    out.push(own);
+    out
 }
 
 /// Die Materialien, zu denen in jeder Schicht gewechselt wird.

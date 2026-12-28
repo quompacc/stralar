@@ -351,6 +351,10 @@ Bis Commit 890112e maß ein Test Umriss, Wände, Füllung, Stützen und Fahrwege
 - **Turm** (`tower.rs`): Seine Wände sind immer aus dem Material des Teils. PLA und PETG haften nicht
   aneinander, bei gemischten Wänden könnte er auseinanderfallen. Ohne Wechsel in der Schicht ist er fast
   leer, über dem letzten Wechsel hört er auf. Er steht auf dem nächsten freien Platz neben dem Teil.
+- **Streifen im Turm** (`strips` in `tower.rs`): Materialien, die nicht aneinander haften, haben je einen eigenen Streifen.
+  Vorher lag das PETG zu 59 % über Luft, sonst auf PLA, und die nächste Lage PLA ganz auf dem PETG: Es bog sich hoch.
+  Jetzt liegen vier volle Lagen darunter, und wo sich beide berühren, geht es mit höchstens 20 mm/s. Zahlen und
+  Methode wie bei Bambu Studio. Im Trennschichttest mit vier Wechseln kostet das 3 min und 1 g. Am Drucker noch nicht geprüft.
 - **Am X1 Carbon gedruckt** (27.12.2026): Dach und Kugel aus PLA auf zwei Lagen PETG ohne Luft, Bäume darunter. Die
   Unterseiten wurden glatt, PETG blieb nur in winzigen Resten. Bambu nimmt ebenfalls zwei Lagen, dort ist es die ganze
   Trennschicht. Hier liegt darunter noch eine dichte Lage aus dem Material der Stütze.

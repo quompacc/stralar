@@ -38,6 +38,14 @@ pub enum Kind {
     Support,
     Interface,
     Tower,
+    /// Turm auf einem Material, an dem dieses nicht haftet.
+    LooseTower,
+}
+
+impl Kind {
+    pub fn is_tower(self) -> bool {
+        matches!(self, Self::Tower | Self::LooseTower)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

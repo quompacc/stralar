@@ -288,6 +288,21 @@ impl Job {
         }
     }
 
+    /// Je Platz eine Nummer, gleiche haften aneinander.
+    fn families(&self) -> Vec<usize> {
+        let apart = |s: usize| variant(self, s).for_support;
+        let mut first: Vec<usize> = Vec::new();
+        let of = |s: usize| {
+            let own = &self.slots[s];
+            let same = |f: &usize| apart(*f) == apart(s) && own.sticks_to(&self.slots[*f]);
+            first.iter().position(same).unwrap_or_else(|| {
+                first.push(s);
+                first.len() - 1
+            })
+        };
+        (0..self.slots.len()).map(of).collect()
+    }
+
     fn tower(&self) -> Option<Tower> {
         let s = &self.settings;
         if !self.wants_tower() {
@@ -305,6 +320,7 @@ impl Job {
             },
             line: f64::from(self.printer.nozzle_diameter) * TOWER_LINE,
             prime: (0..self.slots.len()).map(prime).collect(),
+            family: self.families(),
             ribs: s.is_on(Process, "primeTowerEnableFramework"),
             iron: s.is_on(Process, "primeTowerFlatIroning"),
             bed: [bed.x, bed.y].map(f64::from),

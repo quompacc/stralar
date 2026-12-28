@@ -7,6 +7,10 @@ use stralar_data::{
     Variant,
 };
 
+/// Höchstes Tempo im Turm, wo das Material auf einem fremden liegt, in mm/s. Bambu Studio nimmt
+/// denselben Wert.
+const LOOSE: f64 = 20.0;
+
 /// Was für eine Bahn neben ihrer Art zählt.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Where {
@@ -25,7 +29,7 @@ pub struct Where {
 #[derive(Debug, Clone)]
 pub struct Pace {
     /// Je Art Tempo und Beschleunigung, in der Reihenfolge von [`Kind`].
-    kinds: [(f64, f64); 14],
+    kinds: [(f64, f64); 15],
     first: f64,
     first_fill: f64,
     first_accel: f64,
@@ -57,6 +61,7 @@ impl Pace {
         let (outer, inner) = (number("outerWallSpeed"), number("innerWallSpeed"));
         let (solid, bridge) = (number("solidInfillSpeed"), number("bridgeSpeed"));
         let normal = or("defaultAcceleration", m.accel_xy.min(10000.0));
+        let tower = or("primeTowerMaxSpeed", inner);
         let kinds = [
             (outer, normal), // Umrandung
             (outer, normal), // Rand
@@ -77,7 +82,8 @@ impl Pace {
             (number("ironingSpeed"), or("topSurfaceAcceleration", normal)),
             (support, normal),
             (interface, normal),
-            (or("primeTowerMaxSpeed", inner), normal),
+            (tower, normal),
+            (tower.min(LOOSE), normal), // auf Fremdem
         ];
         let first = number("firstLayerSpeed");
         let first_accel = or("initialLayerAcceleration", normal);

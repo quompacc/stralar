@@ -170,6 +170,7 @@ fn two_materials() -> Params {
             prime: vec![30.0, 45.0],
             ribs: false,
             iron: false,
+            family: vec![0, 1],
             bed: [200.0, 200.0],
             excluded: vec![[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
             at: None,
@@ -194,13 +195,13 @@ fn only_the_interface_uses_the_other_material_and_primes_first() {
     let mut changes = 0;
     for s in steps.iter().flatten() {
         match s.path.kind {
-            Kind::Interface | Kind::Tower => {}
+            Kind::Interface | Kind::Tower | Kind::LooseTower => {}
             _ => assert_eq!(s.tool, 0),
         }
         if s.tool != now {
             changes += 1;
             now = s.tool;
-            assert_eq!(s.path.kind, Kind::Tower);
+            assert!(s.path.kind.is_tower());
             let volume = length(&s.path) * 0.5 * 0.2;
             assert!(volume >= if now == 1 { 45.0 } else { 30.0 }, "{volume}");
         }
@@ -219,11 +220,11 @@ fn the_tower_stands_free_and_grows_without_gaps() {
     let steps = on_bed(&two_materials()).unwrap();
     let last = steps
         .iter()
-        .rposition(|l| l.iter().any(|s| s.path.kind == Kind::Tower))
+        .rposition(|l| l.iter().any(|s| s.path.kind.is_tower()))
         .unwrap();
     let mut spots = Vec::new();
     for (i, l) in steps.iter().enumerate() {
-        let tower: Vec<_> = l.iter().filter(|s| s.path.kind == Kind::Tower).collect();
+        let tower: Vec<_> = l.iter().filter(|s| s.path.kind.is_tower()).collect();
         assert_eq!(!tower.is_empty(), i <= last, "{i}");
         // Die Wand kommt immer vom Material des Teils
         assert!(i > last || tower.iter().any(|s| s.tool == 0), "{i}");
@@ -235,6 +236,68 @@ fn the_tower_stands_free_and_grows_without_gaps() {
         let part = (66.0..=128.0).contains(&x) && (72.0..=108.0).contains(&y);
         assert!(!part && !(x < 18.0 && y < 28.0), "{x} {y}");
     }
+}
+
+/// Was eine Schicht des Turms auf ein Raster von 0,25 mm legt: je Punkt das Material.
+fn laid(steps: &[Step]) -> std::collections::HashMap<[i32; 2], usize> {
+    let mut out = std::collections::HashMap::new();
+    for s in steps.iter().filter(|s| s.path.kind.is_tower()) {
+        for c in on_the_way(&s.path) {
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)] {
+                out.insert([c[0] + dx, c[1] + dy], s.tool);
+            }
+        }
+    }
+    out
+}
+
+/// Rasterpunkte unter allen Bahnen mit vollem Fluss.
+fn on_the_way(p: &Path) -> Vec<[i32; 2]> {
+    let full = p
+        .beads
+        .windows(2)
+        .filter(|w| w[0].flow.min(w[1].flow) > 0.5);
+    let points = |w: &[Bead]| {
+        let (a, b) = (w[0].at, w[1].at);
+        let count = (far(a, b) / 0.25).ceil() as usize;
+        let at = move |n: usize| {
+            let share = n as f64 / count.max(1) as f64;
+            [0, 1].map(|k| ((a[k] + (b[k] - a[k]) * share) * 4.0).round() as i32)
+        };
+        (0..=count).map(at).collect::<Vec<_>>()
+    };
+    full.flat_map(points).collect()
+}
+
+#[test]
+fn what_does_not_stick_rests_slowly_on_a_full_floor() {
+    let steps = on_bed(&two_materials()).unwrap();
+    let mut loose = [0; 2];
+    for i in 1..steps.len() {
+        let below = laid(&steps[i - 1]);
+        for s in steps[i].iter().filter(|s| s.path.kind.is_tower()) {
+            let way = on_the_way(&s.path);
+            let on = |tool: usize| way.iter().filter(|c| below.get(*c) == Some(&tool)).count();
+            let (own, other) = (on(s.tool), on(1 - s.tool));
+            if s.path.kind == Kind::LooseTower {
+                loose[s.tool] += 1;
+                assert!(own + other > way.len() * 95 / 100, "layer {i} over a gap");
+            } else {
+                assert!(
+                    other < way.len() / 20,
+                    "layer {i}: {other} of {}",
+                    way.len()
+                );
+            }
+        }
+    }
+    assert!(loose[0] > 0 && loose[1] > 0, "{loose:?}");
+    // Ein Material, das haftet, braucht keinen eigenen Streifen
+    let mut p = two_materials();
+    p.tower.as_mut().unwrap().family = vec![0, 0];
+    let all = on_bed(&p).unwrap();
+    let is_loose = |s: &Step| s.path.kind == Kind::LooseTower;
+    assert!(!all.iter().flatten().any(is_loose));
 }
 
 #[test]

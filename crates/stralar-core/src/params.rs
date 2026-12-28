@@ -206,7 +206,12 @@ impl Params {
             Kind::Support | Kind::Interface => self.support_width,
             Kind::Ironing => self.iron.as_ref().map_or(self.top_width, |i| i.spacing),
             Kind::InnerBridge => self.inner_bridge,
-            Kind::Bridge | Kind::Gap | Kind::Skirt | Kind::Brim | Kind::Tower => self.line_width,
+            Kind::Bridge
+            | Kind::Gap
+            | Kind::Skirt
+            | Kind::Brim
+            | Kind::Tower
+            | Kind::LooseTower => self.line_width,
         }
     }
 

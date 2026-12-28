@@ -89,7 +89,7 @@ fn label(kind: Kind) -> gcode::Kind {
         Kind::Bridge | Kind::InnerBridge => gcode::Kind::Bridge,
         Kind::Support => gcode::Kind::Support,
         Kind::Interface => gcode::Kind::Interface,
-        Kind::Tower => gcode::Kind::Tower,
+        Kind::Tower | Kind::LooseTower => gcode::Kind::Tower,
     }
 }
 
@@ -208,14 +208,14 @@ impl<'a> Head<'a> {
             let open = step.open || self.always || n == 0;
             let back = pulled > 0.0 && (arrived || open && length >= self.min_travel);
             if back && !arrived {
-                let leaves = before == Some(Kind::Tower) && step.path.kind != Kind::Tower;
+                let leaves = before.is_some_and(Kind::is_tower) && !step.path.kind.is_tower();
                 let least = if leaves { LONG_WIPE } else { 0.0 };
                 self.pull(pulled, least, first);
                 way[0] = [self.at[0], self.at[1]];
             }
             let down = z - height * (1.0 - start.rise);
             let lift = back && z < self.now.hop_below;
-            let tower = [before, Some(step.path.kind)].contains(&Some(Kind::Tower));
+            let tower = before.is_some_and(Kind::is_tower) || step.path.kind.is_tower();
             let hop = self.tower_hop.filter(|_| tower).unwrap_or(self.now.hop);
             // Eine steigende Wand geht ohne Umweg nach oben weiter
             let top = if lift { z + hop } else { down.max(self.at[2]) };

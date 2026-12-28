@@ -123,8 +123,14 @@ pub fn surfaces(
                 solid = solid.minus(&bridge);
             }
         }
-        let top = solid.within(&above[i]);
-        let bottom = solid.within(&below[i]).minus(&top);
+        // An Schrägen bleiben Sicheln, schmaler als eine Bahn. Für sich gefüllt gäben sie nur
+        // Krümel, deshalb gehen sie mit der Fläche daneben
+        let open = |free: &Region| {
+            let all = solid.within(free);
+            all.without_narrow(w).grown(STEP * w).within(&all)
+        };
+        let top = open(&above[i]);
+        let bottom = open(&below[i]).minus(&top);
         Surfaces {
             solid: solid.minus(&top).minus(&bottom),
             top,
@@ -206,6 +212,18 @@ mod tests {
             Watch::idle(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn slivers_go_with_what_lies_beside() {
+        // Jede Schicht ist ringsum um `by` kleiner als die darunter
+        let slope = |by: f64| {
+            let all = (0..12).map(|i| square(0.0, 0.0, 40.0).grown(-by * f64::from(i)));
+            let all: Vec<Region> = all.collect();
+            run(&all, &Params::default())[5].top.area()
+        };
+        assert!(slope(0.3) < 1e-6);
+        assert!(slope(0.6) > 1.0);
     }
 
     #[test]

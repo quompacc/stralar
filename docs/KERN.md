@@ -112,7 +112,7 @@ Naht ergeben Anfang und Ende zusammen überall genau eine volle Bahn.
 Ringe von Stützen machen es umgekehrt (`wandering` in `order.rs`): Der Anfang wandert in jeder Schicht um 0,382 des
 Umfangs, und das Ende fährt mit halbem Material 1 mm über den Anfang. Vorher begann jeder Ring dort, wo die Düse
 herkam, also immer an derselben Stelle. Nach dem Rückzug kommt das Material etwas verspätet, und im Druck hatten die Stämme
-deshalb senkrechte Schlitze. Am Drucker noch nicht geprüft.
+deshalb senkrechte Schlitze. Auf dem X1 Carbon sind die Stämme seitdem geschlossen.
 
 ## Reihenfolge und Fahrwege
 
@@ -162,6 +162,11 @@ deshalb senkrechte Schlitze. Am Drucker noch nicht geprüft.
   liegen auf der Winkelhalbierenden. Was dann noch frei ist, füllt eine kurze Raupe. Sie läuft längs
   durch den Schwerpunkt der Lücke. Raupen reichen bis an die Stirnseite. Zwei Schilder auf dem X1 Carbon zeigten:
   Lücken ab 0,15 mm schließen sich beim Drucken nicht zuverlässig.
+- **Keine Krümel**: An einer feinen Figur (1,3 Millionen Dreiecke) war fast die Hälfte aller vollen Bahnen
+  kürzer als 0,8 mm. Raupen in Ritzen gibt es jetzt nur noch, wo man sie sieht oder die Ritze groß ist
+  (`Walls::plugged`). Sicheln an Schrägen, schmaler als eine Bahn, gehen mit der Fläche daneben. Raupen, deren
+  Enden sich treffen, werden eine (`strips.rs`). Ergebnis: 132 statt 162 min, 42.000 statt 71.000 Rückzüge bei
+  gleicher Menge Material. Am Drucker noch nicht geprüft.
 - **Aus den Bambu-Profilen übernommen**: „Oben nur eine Wand“ und „Bögen fahren“ sind jetzt an.
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).

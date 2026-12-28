@@ -34,12 +34,13 @@ pub fn adaptive(region: &Region, shell: &Shell) -> Walls {
     let each: Vec<Walls> = each.iter().map(|r| island(r, shell)).collect();
     Walls {
         inside: Region::all(each.iter().map(|w| &w.inside)),
+        plugs: each.iter().flat_map(|w| w.plugs.clone()).collect(),
         walls: each.into_iter().flat_map(|w| w.walls).collect(),
     }
 }
 
 fn island(region: &Region, shell: &Shell) -> Walls {
-    let mut walls = Vec::new();
+    let (mut walls, mut plugs) = (Vec::new(), Vec::new());
     let mut rest = region.clone();
     for i in 0..shell.count {
         let width = shell.width(i);
@@ -57,7 +58,7 @@ fn island(region: &Region, shell: &Shell) -> Walls {
             let real = rest.without_narrow(THINNEST * width).within(&thin);
             let holes = holes(&real, &beads, width);
             walls.extend(beads);
-            walls.extend(holes.iter().filter_map(|h| plug(h, i, width)));
+            plugs.extend(holes.iter().filter_map(|h| plug(h, i, width)));
         }
         let last = i + 1 == shell.count;
         let inset = if last { width - shell.overlap } else { width };
@@ -68,6 +69,7 @@ fn island(region: &Region, shell: &Shell) -> Walls {
     }
     Walls {
         walls,
+        plugs,
         inside: rest,
     }
 }

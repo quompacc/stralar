@@ -50,8 +50,24 @@ impl Wall {
 #[derive(Debug, Clone, Default)]
 pub struct Walls {
     pub walls: Vec<Wall>,
+    /// Kurze Raupen in den Ritzen dazwischen. Siehe [`Walls::plugged`].
+    pub plugs: Vec<Wall>,
     /// Bereich für die Füllung. Er reicht ein Stück in die innerste Wand.
     pub inside: Region,
+}
+
+/// Größere Ritzen werden immer gestopft, in Quadraten der Bahnbreite.
+const WORTH: f64 = 1.5;
+
+impl Walls {
+    /// Die Wände mit den Stopfen, die sich lohnen: wo man sie sieht, sonst nur große. An einer
+    /// Figur wären es Tausende, und zu jedem führe die Düse eigens hin.
+    pub fn plugged(self, width: f64, seen: impl Fn(&Wall) -> bool) -> Vec<Wall> {
+        let mut walls = self.walls;
+        let worth = |w: &Wall| w.area() > WORTH * width * width || seen(w);
+        walls.extend(self.plugs.into_iter().filter(worth));
+        walls
+    }
 }
 
 /// Maße der Wände.
@@ -105,6 +121,7 @@ pub fn fixed(region: &Region, shell: &Shell) -> Walls {
     }
     Walls {
         walls,
+        plugs: Vec::new(),
         inside: region.grown(-(edge - shell.overlap).max(0.0)),
     }
 }
@@ -140,10 +157,12 @@ pub fn one_on_top(
         ..*shell
     };
     let rest = make(&out.inside.minus(&open), &rest);
-    out.walls.extend(rest.walls.into_iter().map(|w| Wall {
+    let deeper = |w: Wall| Wall {
         index: w.index + 1,
         ..w
-    }));
+    };
+    out.walls.extend(rest.walls.into_iter().map(deeper));
+    out.plugs.extend(rest.plugs.into_iter().map(deeper));
     // Auch hier reicht die Füllung ein Stück in die Wände
     let open = open.grown(shell.overlap);
     out.inside = rest

@@ -79,7 +79,7 @@ pub fn plan(cuts: &[Cut], p: &Params, watch: Watch) -> Option<Vec<LayerPlan>> {
     let shells = crate::parallel(cuts.len(), watch.part(OUTLINES, SHELLS), |i| {
         make(i, &outlines[i], &p.shell(1))
     })?;
-    let (rings, inside): (Vec<_>, Vec<_>) = shells.into_iter().map(|w| (w.walls, w.inside)).unzip();
+    let inside: Vec<Region> = shells.iter().map(|w| w.inside.clone()).collect();
     let heights: Vec<f64> = cuts.iter().map(|c| c.height).collect();
     let mut kinds = surfaces(
         &outlines,
@@ -124,7 +124,7 @@ pub fn plan(cuts: &[Cut], p: &Params, watch: Watch) -> Option<Vec<LayerPlan>> {
         let first = layer == 0;
         // Liegt eine Trennschicht dicht an, trägt sie wie ein Druckbett
         let held = touching(p, i, &below);
-        let (mut outline, mut walls) = (outlines[i].clone(), rings[i].clone());
+        let (mut outline, mut walls) = (outlines[i].clone(), shells[i].clone());
         let mut s = kinds[i].clone();
         if let Some(held) = held {
             s.bottom = s.bottom.plus(&s.bridge.within(held));
@@ -135,10 +135,10 @@ pub fn plan(cuts: &[Cut], p: &Params, watch: Watch) -> Option<Vec<LayerPlan>> {
             // der ersten Schicht sähe die zweite rundum wie ein Überhang aus
             outline = outline.grown(-p.elephant_foot);
             let real = make(i, &outline, &p.shell(0));
-            walls = real.walls;
             for r in s.parts_mut() {
                 *r = r.within(&real.inside);
             }
+            walls = real;
         }
         let gaps = if p.adaptive_walls || p.vase {
             Region::default()
@@ -149,12 +149,14 @@ pub fn plan(cuts: &[Cut], p: &Params, watch: Watch) -> Option<Vec<LayerPlan>> {
             p,
             outline: &outline,
             above: outlines.get(i + 1),
+            below: i.checked_sub(1).map(|i| &outlines[i]),
             index: i,
             number: layer,
             tint: p.tints.get(i),
         };
         let sparse = sparse(&kinds, thick.get(i), cuts, p, [i, layer]);
         let gaps = lengthwise(&gaps, p.line_width, p.link);
+        let walls = walls.plugged(p.line_width, |w| how.sees(w));
         let shares = how.shares(walls, &s, sparse, gaps);
         LayerPlan {
             z: cuts[i].z,

@@ -13,7 +13,7 @@ const STRONG: f64 = 2.5;
 const LINK: f64 = 2.5;
 
 fn rings(region: &Region, count: usize, width: f64) -> (Vec<Wall>, Region) {
-    let made = adaptive(
+    let mut made = adaptive(
         region,
         &Shell {
             count,
@@ -22,7 +22,8 @@ fn rings(region: &Region, count: usize, width: f64) -> (Vec<Wall>, Region) {
             overlap: 0.0,
         },
     );
-    (made.walls, made.inside)
+    let inside = std::mem::take(&mut made.inside);
+    (made.plugged(width, |_| false), inside)
 }
 
 pub fn layer(shape: &Shape, s: &Support, width: f64) -> SupportLayer {

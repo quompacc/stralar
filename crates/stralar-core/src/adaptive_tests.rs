@@ -155,16 +155,17 @@ fn a_branching_letter_has_no_holes() {
     let mut bad = Vec::new();
     for stem in [0.7, 0.9, 1.1, 1.3, 1.5, 1.7, 1.9, 2.1] {
         let r = Region::new([vec![[0.0, 0.0], [stem, 0.0], [stem, 6.5], [0.0, 6.5]]]).plus(&arc);
-        let w = adaptive(&r, &SHELL);
-        let covered: Vec<Region> = w
-            .walls
+        let made = adaptive(&r, &SHELL);
+        let inside = made.inside.clone();
+        let walls = made.plugged(SHELL.inner, |_| true);
+        let covered: Vec<Region> = walls
             .iter()
             .flat_map(Wall::pieces)
             .map(|([a, b], [v, u])| trace(a, b, v / 2.0, u / 2.0))
             .collect();
-        let left = r.minus(&Region::all(&covered)).minus(&w.inside);
+        let left = r.minus(&Region::all(&covered)).minus(&inside);
         let hole = left.without_narrow(0.2);
-        let flow = (w.walls.iter().map(Wall::area).sum::<f64>() + w.inside.area()) / r.area();
+        let flow = (walls.iter().map(Wall::area).sum::<f64>() + inside.area()) / r.area();
         println!(
             "Stamm {stem}: Loch {:.3} mm² Menge {flow:.3}, {:?}",
             hole.area(),
@@ -175,4 +176,21 @@ fn a_branching_letter_has_no_holes() {
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn small_gaps_are_plugged_only_where_they_show() {
+    let plug = |length: f64| Wall {
+        points: vec![[0.0, 0.0], [length, 0.0]],
+        widths: vec![0.2; 2],
+        index: 0,
+        closed: false,
+    };
+    let made = Walls {
+        plugs: vec![plug(0.5), plug(3.0)],
+        ..Walls::default()
+    };
+    assert_eq!(made.clone().plugged(0.4, |_| true).len(), 2);
+    let hidden = made.plugged(0.4, |_| false);
+    assert!(hidden.len() == 1 && hidden[0].length() > 2.0);
 }

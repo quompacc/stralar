@@ -54,6 +54,8 @@ pub(crate) struct Layer<'a> {
     pub outline: &'a Region,
     /// Umriss der Schicht darüber.
     pub above: Option<&'a Region>,
+    /// Und der darunter.
+    pub below: Option<&'a Region>,
     /// Nummer ab dem Teil und ab dem Druckbett.
     pub index: usize,
     pub number: usize,
@@ -61,6 +63,14 @@ pub(crate) struct Layer<'a> {
 }
 
 impl Layer<'_> {
+    /// Ob über oder unter einer kurzen Raupe nichts liegt.
+    pub fn sees(&self, w: &Wall) -> bool {
+        let middle = middle(&w.points);
+        [self.above, self.below]
+            .iter()
+            .any(|r| r.is_none_or(|r| !r.contains(middle)))
+    }
+
     /// Verteilt alles, was in der Schicht gedruckt wird. `s` ist das Innere.
     pub fn shares(
         &self,
@@ -155,7 +165,7 @@ impl Layer<'_> {
         };
         let mut narrow = Vec::new();
         let mut wide = |r: &Region| {
-            let (rest, found) = strips(r, p.narrow, width(Kind::Solid));
+            let (rest, found) = strips(r, p.narrow, width(Kind::Solid), |w| self.sees(w));
             narrow.extend(found);
             rest
         };
@@ -176,7 +186,7 @@ impl Layer<'_> {
         };
         // Sichtbares behält sein Muster, solange es als Fläche zu erkennen ist
         let least = p.narrow.min(3.0 * width(Kind::Top));
-        let (top, top_strips) = strips(&s.top, least, width(Kind::Top));
+        let (top, top_strips) = strips(&s.top, least, width(Kind::Top), |_| true);
         // Quer zu den Linien darunter, auf die es sich legt
         let inner = Fill {
             link,

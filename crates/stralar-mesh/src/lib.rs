@@ -13,6 +13,7 @@ mod solid;
 mod split;
 mod stamp;
 mod stl;
+mod tail;
 mod touch;
 mod wear;
 
@@ -24,6 +25,7 @@ pub use pins::{Pin, pins_part};
 pub use split::SplitError;
 pub use stamp::Spot;
 pub use stl::{LoadError, load_stl};
+pub use tail::Tail;
 
 pub type Point = [f32; 3];
 pub type Triangle = [Point; 3];

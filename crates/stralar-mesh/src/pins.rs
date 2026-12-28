@@ -13,12 +13,9 @@ const SIZES: [f32; 5] = [8.0, 6.0, 5.0, 4.0, 3.0];
 const DEPTHS: [f32; 2] = [1.5, 1.0];
 /// Ein Stift ist höchstens so dick wie dieser Anteil der Schnittfläche breit ist.
 const SHARE: f32 = 0.25;
-/// So viel ist ein Loch ringsum weiter als die Dicke des Stifts, in mm.
-const PLAY: f32 = 0.15;
-/// So viel dicker als seine Dicke ist ein Stift ringsum gezeichnet, in mm. Enge Rundungen ziehen
-/// sich beim Drucken nach innen. Am X1 Carbon probiert, im Loch von 6,3 mm: 6,0 mm wackelt,
-/// 6,28 geht gerade so hinein, 6,38 nur mit Druck. Zum Kleben soll es leicht gehen.
-const THICKER: f32 = 0.1;
+/// So viel ist ein Loch ringsum weiter als der Stift, in mm. Bambu Studio nimmt dasselbe. Am
+/// X1 Carbon probiert: Mit 0,01 ging der Stift gerade so hinein, mit weniger nur mit Druck.
+const PLAY: f32 = 0.1;
 /// So viel weitet sich ein Loch zur Schnittfläche hin, in mm. Die unterste Schicht drückt sich
 /// breit und machte es sonst eng, und überschüssiger Kleber hat Platz.
 const MOUTH: f32 = 0.4;
@@ -117,7 +114,7 @@ impl Pin {
                 })
                 .collect()
         };
-        let full = self.size / 2.0 + THICKER;
+        let full = self.size / 2.0;
         let thin = full - BEVEL;
         let rings = [
             round(thin, 0.0),
@@ -153,16 +150,16 @@ pub fn pins_part(name: String, pins: &[Pin]) -> Part {
 const SIGHT: f32 = 12.0;
 
 /// Ein Schnitt durch das Teil als lose Strecken, das Material links.
-type Slice = Vec<[Spot; 2]>;
+pub(crate) type Slice = Vec<[Spot; 2]>;
 
 /// Höhe der Prüfebene `k`, gezählt ab der Schnittebene nach unten und oben.
-fn height(k: usize, over: bool) -> f32 {
+pub(crate) fn height(k: usize, over: bool) -> f32 {
     let z = k as f32 * STEP + ASIDE;
     if over { z } else { -z }
 }
 
 /// Schnitte unter und über der Ebene, in einem Durchgang durch das Netz.
-fn slices(mesh: &[Triangle], count: usize) -> [Vec<Slice>; 2] {
+pub(crate) fn slices(mesh: &[Triangle], count: usize) -> [Vec<Slice>; 2] {
     [false, true].map(|over| {
         let mut out = vec![Slice::new(); count];
         for t in mesh {
@@ -203,7 +200,7 @@ fn segment(t: &Triangle, z: f32) -> Option<[Spot; 2]> {
 }
 
 /// Abstand von `p` zum Rand, negativ außerhalb des Materials.
-fn room(slice: &[[Spot; 2]], p: Spot) -> f32 {
+pub(crate) fn room(slice: &[[Spot; 2]], p: Spot) -> f32 {
     let (mut near, mut turns) = (SIGHT, 0);
     for [a, b] in slice {
         let d = [b[0] - a[0], b[1] - a[1]];

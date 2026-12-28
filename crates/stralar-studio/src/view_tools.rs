@@ -1,6 +1,6 @@
 //! Werkzeuge links oben und ihr Feld darunter.
 
-use crate::cutting::{CUT_SIDES, Keep};
+use crate::cutting::{CUT_SIDES, Found, Hold, Keep};
 use crate::font::Weight::{Bold, Regular};
 use crate::icons::Icon;
 use crate::mouse::on_screen;
@@ -73,7 +73,7 @@ pub fn height(tool: Tool) -> f32 {
     match tool {
         Tool::Move | Tool::Turn | Tool::Size | Tool::Mirror | Tool::Measure => 48.0,
         Tool::Paint(_) => 94.0,
-        Tool::Cut => 138.0,
+        Tool::Cut => 166.0,
         Tool::Join => 142.0,
         Tool::Text => 188.0,
     }
@@ -298,33 +298,27 @@ fn cut_panel(ui: &mut Ui, s: &mut State, p: usize, r: Rect) {
         s.cut(p);
     }
     let t = ui.theme;
-    let y = r.y + 116.0;
-    ui.text(r.x + 14.0, y, 14.0, Bold, t.text, "Stifte");
-    if s.cut_keep != Keep::Both {
-        ui.text(
-            r.x + 72.0,
-            y,
-            14.0,
-            Regular,
-            t.dim,
-            "Nur wenn beide bleiben",
-        );
-        return;
+    let row = rect(r.x + 7.0, r.y + 94.0, r.w - 14.0, 38.0);
+    let holds = [Hold::None, Hold::Pins, Hold::Tail];
+    let both = s.cut_keep == Keep::Both;
+    let chosen = holds.iter().position(|h| *h == s.bond.hold && both);
+    if let Some(i) = ui.segments(row, &["Glatt", "Stifte", "Schwalbenschwanz"], chosen)
+        && both
+    {
+        s.bond.hold = holds[i];
+        s.follow_bond(false);
     }
-    if ui.switch(rect(r.x + 14.0, y - 13.0, 104.0, 26.0), s.pins.on) {
-        s.pins.on = !s.pins.on;
-        s.follow_pins(false);
-    }
-    if s.pins.on && s.pins.is_known() {
-        ui.text(
-            r.x + 132.0,
-            y,
-            14.0,
-            Regular,
-            t.dim,
-            &pins_text(&s.pins.found),
-        );
-    }
+    let text = match (both, s.bond.found()) {
+        (false, _) => "Verbinden geht nur, wenn beide bleiben".into(),
+        (_, Some(Found::Pins(pins))) => pins_text(pins),
+        (_, Some(Found::Tail(None))) => "Hier ist kein Platz dafür".into(),
+        (_, Some(Found::Tail(Some(t)))) => {
+            format!("{} mm breit, {} mm hoch", show(t.width), show(t.high))
+        }
+        (_, None) if s.bond.hold == Hold::None => "Zum Kleben ohne Hilfe".into(),
+        (_, None) => String::new(),
+    };
+    ui.text(r.x + 14.0, r.y + 148.0, 13.0, Regular, t.dim, &text);
 }
 
 /// Wie viele Stifte der Schnitt bekommt und wie dick sie sind.
@@ -375,14 +369,11 @@ fn length(v: f32) -> String {
     format!("{v:.2} mm").replace('.', ",")
 }
 
-/// Zeichnet die Löcher für die Stifte über das Teil, denn sie liegen darin.
-pub fn pins(ui: &mut Ui, s: &State, area: Rect) {
-    if s.tool != Tool::Cut || s.selected.is_none() || !s.wants_pins() {
-        return;
-    }
+/// Zeichnet Löcher oder Leiste über das Teil, denn sie liegen darin.
+pub fn bond(ui: &mut Ui, s: &State, area: Rect) {
     let t = ui.theme;
     ui.push_clip(area);
-    for [a, b] in s.pin_lines() {
+    for [a, b] in s.bond_lines() {
         if let (Some(a), Some(b)) = (on_screen(s, area, a), on_screen(s, area, b)) {
             ui.line(a, b, 2.0, t.warning);
         }

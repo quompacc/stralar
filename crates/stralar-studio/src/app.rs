@@ -250,8 +250,8 @@ impl App {
                 view_preview::panel(ui, s, side, clock);
             }
             Page::Prepare => {
-                s.follow_pins(ui.input.down);
-                view_tools::pins(ui, s, area);
+                s.follow_bond(ui.input.down);
+                view_tools::bond(ui, s, area);
                 view_tools::measured(ui, s, area);
                 if s.expert {
                     view_expert::panel(ui, s, side, &run);
@@ -521,6 +521,10 @@ mod tests;
 #[cfg(test)]
 #[path = "color_tests.rs"]
 mod color_tests;
+
+#[cfg(test)]
+#[path = "cut_tests.rs"]
+mod cut_tests;
 
 #[cfg(test)]
 #[path = "device_tests.rs"]

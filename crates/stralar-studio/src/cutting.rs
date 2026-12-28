@@ -1,7 +1,7 @@
 //! Teile zerschneiden, auf Wunsch mit Löchern und Stiften zum Kleben.
 
 use crate::state::{State, Tool};
-use stralar_mesh::{Pin, Point, pins_part};
+use stralar_mesh::{Pin, Point, Tail, pins_part};
 
 /// Welche Hälfte nach dem Schneiden bleibt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,19 +14,38 @@ pub enum Keep {
 /// Ab so vielen Dreiecken wartet die Suche nach Stellen, bis die Maus losgelassen ist.
 const LARGE: usize = 50_000;
 
-/// Stifte für den Schnitt, der gerade gezeigt wird.
-#[derive(Debug, Default)]
-pub struct Pins {
-    pub on: bool,
-    pub found: Vec<Pin>,
-    /// Stand der Teile, Teil, Achse, Höhe und Ort, für die sie gesucht wurden.
-    seen: Option<(u64, usize, usize, f32, [f32; 2])>,
+/// Wie die beiden Hälften zusammenhalten.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    #[default]
+    None,
+    /// Löcher in beiden und Stifte dazu, zum Kleben.
+    Pins,
+    /// Leiste und Nut, zum Zusammenschieben.
+    Tail,
 }
 
-impl Pins {
-    /// Ob für den gezeigten Schnitt schon gesucht wurde.
-    pub fn is_known(&self) -> bool {
-        self.seen.is_some()
+/// Was für den gezeigten Schnitt Platz hat.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Found {
+    Pins(Vec<Pin>),
+    Tail(Option<Tail>),
+}
+
+/// Teil, Achse, Höhe, Ort und Verbindung, für die gesucht wurde, samt Stand der Teile.
+type Seen = (u64, usize, usize, f32, [f32; 2], Hold);
+
+/// Die Verbindung für den Schnitt, der gerade gezeigt wird.
+#[derive(Debug, Default)]
+pub struct Bond {
+    pub hold: Hold,
+    found: Option<(Seen, Found)>,
+}
+
+impl Bond {
+    /// `None`, solange noch nicht gesucht wurde.
+    pub fn found(&self) -> Option<&Found> {
+        self.found.as_ref().map(|f| &f.1)
     }
 }
 
@@ -40,68 +59,88 @@ impl State {
         self.cut_at.unwrap_or(most / 2.0).clamp(0.0, most)
     }
 
-    /// Stifte braucht nur, wer beide Hälften behält.
-    pub fn wants_pins(&self) -> bool {
-        self.pins.on && self.cut_keep == Keep::Both
+    /// Eine Verbindung braucht nur, wer beide Hälften behält.
+    fn hold(&self) -> Hold {
+        match self.cut_keep {
+            Keep::Both => self.bond.hold,
+            _ => Hold::None,
+        }
     }
 
-    /// Sucht die Stellen für die Stifte neu, wenn sich Teil oder Schnitt geändert haben.
-    /// Bei großen Netzen erst, wenn die Maus ruht: Dort dauert es bis zu einer Sekunde.
-    pub fn follow_pins(&mut self, dragging: bool) {
-        let Some(i) = self
-            .selected
-            .filter(|_| self.tool == Tool::Cut && self.wants_pins())
-        else {
+    fn search(&self, i: usize, at: f32) -> Option<Found> {
+        let part = &self.parts[i];
+        match self.hold() {
+            Hold::None => None,
+            Hold::Pins => Some(Found::Pins(part.pins(self.cut_axis, at))),
+            Hold::Tail => Some(Found::Tail(part.tail(self.cut_axis, at))),
+        }
+    }
+
+    /// Sucht den Platz für die Verbindung neu, wenn sich Teil oder Schnitt geändert haben.
+    /// Bei großen Netzen erst, wenn die Maus ruht: Dort dauert es bis zu ein paar Sekunden.
+    pub fn follow_bond(&mut self, dragging: bool) {
+        let cutting = self.tool == Tool::Cut && self.hold() != Hold::None;
+        let Some(i) = self.selected.filter(|_| cutting) else {
+            self.bond.found = None;
             return;
         };
         let part = &self.parts[i];
         let at = part.bounds().min[self.cut_axis] + self.cut_place(i);
-        let now = (self.parts_version, i, self.cut_axis, at, part.at);
-        if self.pins.seen == Some(now) {
+        let now = (
+            self.parts_version,
+            i,
+            self.cut_axis,
+            at,
+            part.at,
+            self.bond.hold,
+        );
+        if self.bond.found.as_ref().is_some_and(|f| f.0 == now) {
             return;
         }
-        if dragging && part.triangles() > LARGE {
-            self.pins.found.clear();
-            self.pins.seen = None;
+        self.bond.found = if dragging && part.triangles() > LARGE {
+            None
         } else {
-            self.pins.found = part.pins(self.cut_axis, at);
-            self.pins.seen = Some(now);
-        }
+            self.search(i, at).map(|f| (now, f))
+        };
     }
 
-    /// Die Löcher des gezeigten Schnitts als Linien.
-    pub fn pin_lines(&self) -> Vec<[Point; 2]> {
-        let Some((_, _, axis, at, _)) = self.pins.seen else {
+    /// Löcher oder Leiste des gezeigten Schnitts als Linien.
+    pub fn bond_lines(&self) -> Vec<[Point; 2]> {
+        let Some(((_, _, axis, at, ..), found)) = &self.bond.found else {
             return Vec::new();
         };
-        let all = self.pins.found.iter();
-        all.flat_map(|p| p.outline(axis, at)).collect()
+        match found {
+            Found::Pins(all) => all.iter().flat_map(|p| p.outline(*axis, *at)).collect(),
+            Found::Tail(t) => t.map(|t| t.outline(*axis, *at)).unwrap_or_default(),
+        }
     }
 
     pub fn cut(&mut self, i: usize) {
         let part = &self.parts[i];
-        let at = part.bounds().min[self.cut_axis] + self.cut_place(i);
-        let pins = match self.wants_pins() {
-            true => part.pins(self.cut_axis, at),
-            false => Vec::new(),
+        let axis = self.cut_axis;
+        let at = part.bounds().min[axis] + self.cut_place(i);
+        let mut loose = None;
+        let halves = match self.search(i, at) {
+            Some(Found::Tail(Some(t))) => part.split_tail(axis, at, &t).map_err(|e| e.to_string()),
+            Some(Found::Pins(pins)) if !pins.is_empty() => {
+                let mut p = pins_part(format!("{} Stifte", part.name), &pins);
+                p.color = part.color;
+                loose = Some(p);
+                part.split(axis, at, &pins).map_err(|e| e.to_string())
+            }
+            _ => part.split(axis, at, &[]).map_err(|e| e.to_string()),
         };
-        let mut loose =
-            (!pins.is_empty()).then(|| pins_part(format!("{} Stifte", part.name), &pins));
-        if let Some(p) = &mut loose {
-            p.color = part.color;
-        }
-        let halves = match part.split(self.cut_axis, at, &pins) {
+        let [mut low, mut high] = match halves {
             Ok(h) => h,
-            Err(e) => return self.message = Some(e.to_string()),
+            Err(e) => return self.message = Some(e),
         };
         self.remember();
-        let [mut low, mut high] = halves;
-        if self.cut_axis == 2 && loose.is_some() {
+        if axis == 2 && self.hold() != Hold::None {
             high.holes_up();
         }
         let mut fits = true;
         if self.cut_keep == Keep::Both {
-            let names = CUT_SIDES[self.cut_axis];
+            let names = CUT_SIDES[axis];
             low.name = format!("{} {}", low.name, names[0].to_lowercase());
             high.name = format!("{} {}", high.name, names[1].to_lowercase());
         }
@@ -162,7 +201,7 @@ mod tests {
         let mut s = State::new();
         s.add(block([30.0, 30.0, 40.0]));
         s.parts[0].color = Some(1);
-        s.pins.on = true;
+        s.bond.hold = Hold::Pins;
         s.cut(0);
         let names: Vec<_> = s.parts.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Klotz unten", "Klotz oben", "Klotz Stifte"]);
@@ -175,5 +214,21 @@ mod tests {
         let plain = block([30.0, 30.0, 40.0]).split(2, 20.0, &[]).unwrap();
         assert_eq!(s.parts.len(), 1);
         assert_eq!(s.parts[0].triangles(), plain[0].triangles());
+    }
+
+    #[test]
+    fn a_dovetail_joins_both_halves_without_loose_pieces() {
+        let mut s = State::new();
+        s.add(block([40.0, 30.0, 30.0]));
+        s.tool = Tool::Cut;
+        s.bond.hold = Hold::Tail;
+        s.follow_bond(false);
+        assert!(matches!(s.bond.found(), Some(Found::Tail(Some(_)))));
+        assert!(!s.bond_lines().is_empty());
+        s.cut(0);
+        assert_eq!(s.parts.len(), 2);
+        // Die Leiste ragt aus der unteren Hälfte, die Nut steckt in der oberen
+        assert!(s.parts[0].size()[2] > 17.0 && s.parts[1].size()[2] < 15.1);
+        assert!(s.parts.iter().all(|p| s.on_plate(p)));
     }
 }

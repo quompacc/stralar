@@ -2,7 +2,7 @@
 
 use crate::camera::{Camera, Side};
 use crate::compose::Lettering;
-use crate::cutting::{Keep, Pins};
+use crate::cutting::{Bond, Keep};
 use crate::device::Device;
 use crate::parts::History;
 use crate::shelf::{Pick, Shelf};
@@ -94,7 +94,7 @@ pub struct State {
     pub cut_axis: usize,
     pub cut_at: Option<f32>,
     pub cut_keep: Keep,
-    pub pins: Pins,
+    pub bond: Bond,
     /// Was der Pinsel aufträgt, `None` wischt weg.
     pub brush: Option<Mark>,
     /// Durchmesser in mm.
@@ -178,7 +178,7 @@ impl State {
             cut_axis: 2,
             cut_at: None,
             cut_keep: Keep::Both,
-            pins: Pins::default(),
+            bond: Bond::default(),
             brush: Some(Mark::Here),
             brush_size: 6.0,
             brush_way: Way::Brush,

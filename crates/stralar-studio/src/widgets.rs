@@ -92,10 +92,26 @@ impl Ui {
     pub fn segments(&mut self, r: Rect, options: &[&str], chosen: Option<usize>) -> Option<usize> {
         let t = self.theme;
         self.fill(r, 12.0, t.raised);
-        let w = (r.w - 8.0) / options.len() as f32;
+        let even = (r.w - 8.0) / options.len() as f32;
+        // Ein langer Name bekommt mehr, die anderen teilen sich den Rest
+        let needs: Vec<f32> = options
+            .iter()
+            .map(|o| self.width(o, 14.0, Bold) + 20.0)
+            .collect();
+        let long: Vec<f32> = needs.iter().copied().filter(|n| *n > even).collect();
+        let rest = r.w - 8.0 - long.iter().sum::<f32>();
+        let share = rest / (options.len() - long.len()).max(1) as f32;
+        let all_long = long.len() == options.len();
+        let mut x = r.x + 4.0;
         let mut out = None;
         for (i, name) in options.iter().enumerate() {
-            let c = rect(r.x + 4.0 + w * i as f32, r.y + 4.0, w, r.h - 8.0);
+            let w = match needs[i] > even {
+                _ if all_long => even,
+                true => needs[i],
+                false => share,
+            };
+            let c = rect(x, r.y + 4.0, w, r.h - 8.0);
+            x += w;
             let on = chosen == Some(i);
             if on {
                 self.fill(c, 9.0, t.accent);

@@ -259,17 +259,21 @@ liegenden Flächen. Beide Netze müssen geschlossen sein, überzählige Flächen
 Bemalung und Materialien kommen mit (`wear.rs`): Jedes neue Dreieck übernimmt, was vorher an seiner
 Stelle lag. Das gilt auch beim Schneiden.
 
-## Schneiden mit Stiften
+## Schneiden mit Verbindung
 
-`pins.rs` in `mesh` sucht in jeder Schnittfläche Stellen, an denen ein Loch in beiden Hälften samt 1,5 mm
-Wand ganz im Teil liegt, und nimmt den dicksten Stift (3 bis 8 mm), von dem zwei weit auseinander Platz
-haben. Beide Hälften bekommen Löcher, die Stifte sind ein eigenes Teil: Mit Zapfen könnte keine Hälfte auf
-der Schnittfläche liegen. Gedruckt werden sie aufrecht, damit sie rund sind und passen. Die obere Hälfte
-kommt mit den Löchern nach oben, wenn sie auch auf ihrer anderen Seite steht. Ein Loch ist ringsum
-0,15 mm weiter als die Dicke des Stifts, an der Schnittfläche etwas mehr, und innen spitz, damit es ohne
-Stützen geht. Der Stift ist ringsum 0,1 mm dicker gezeichnet, weil enge
-Rundungen beim Drucken schrumpfen. Probiert am X1 Carbon, im Loch von 6,3 mm: 6,0 mm wackelt, 6,28 mm geht
-gerade so hinein, 6,38 mm nur mit Druck.
+**Stifte** (`pins.rs` in `mesh`): In jeder Schnittfläche werden Stellen gesucht, an denen ein Loch in
+beiden Hälften samt 1,5 mm Wand ganz im Teil liegt. Es gilt der dickste Stift (3 bis 8 mm), von dem zwei weit
+auseinander Platz haben. Die Stifte sind ein eigenes Teil, denn mit Zapfen könnte keine Hälfte auf der
+Schnittfläche liegen, und stehen aufrecht, damit sie rund sind. Löcher sind innen spitz, so gehen sie ohne
+Stützen. Ein Loch ist ringsum 0,1 mm weiter als der Stift, wie in Bambu Studio. Probiert am X1 Carbon, im
+Loch von 6,3 mm: 6,28 mm geht gerade so hinein, 6,38 mm nur mit Druck.
+
+**Schwalbenschwanz** (`tail.rs`): Flanken mit 60° und viermal so breit wie hoch, wie in PrusaSlicer, Bambu
+Studio und OrcaSlicer. Bei einem stehenden Schnitt läuft die Leiste von unten nach oben, dann druckt sie sich
+ohne Überhang. Die Nut ist ringsum 0,15 mm weiter: Die sonst üblichen 0,1 mm klemmen nach Berichten von
+X1-Nutzern meist. Am Drucker noch nicht geprüft.
+
+Die obere Hälfte kommt mit der Schnittfläche nach oben, wenn sie auch auf ihrer anderen Seite steht.
 
 ## Eigene Filamente und Druckprofile
 

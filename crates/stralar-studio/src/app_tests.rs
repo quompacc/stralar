@@ -1,6 +1,7 @@
 //! Bedient die Oberfläche ohne Fenster und prüft, was dabei herauskommt.
 
 use super::*;
+use crate::cutting::Hold;
 use crate::state::{Way, Work};
 use crate::theme::{DARK, LIGHT};
 use std::path::Path;
@@ -280,8 +281,8 @@ fn the_tools_work_from_the_window() {
         assert!((b.app.state.cut_place(0) - 27.0).abs() < 0.5);
         b.app.state.cut_at = Some(12.0);
         b.picture(&format!("{look}-schneiden"));
-        b.click(270.0, 199.0);
-        assert!(b.app.state.pins.on);
+        b.click(290.0, 194.0);
+        assert_eq!(b.app.state.bond.hold, Hold::Pins);
         b.picture(&format!("{look}-stifte"));
         b.click(490.0, 150.0);
         assert_eq!(b.app.state.parts.len(), 3);

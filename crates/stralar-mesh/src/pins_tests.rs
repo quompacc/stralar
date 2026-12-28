@@ -81,8 +81,8 @@ fn pins_are_round_stand_upright_and_fit() {
     assert!(is_tight(&made) && volume(&made) > 0.0);
     let (size, pin) = (made.size(), pins[0]);
     assert!((size[2] - 2.0 * (pin.deep - SHORT)).abs() < 1e-3);
-    assert!((size[1] - pin.size - 2.0 * THICKER).abs() < 1e-3);
-    assert!((size[0] - 2.0 * (pin.size + THICKER) - 4.0).abs() < 1e-3);
+    assert!((size[1] - pin.size).abs() < 1e-3);
+    assert!((size[0] - 2.0 * pin.size - 4.0).abs() < 1e-3);
 }
 
 #[test]

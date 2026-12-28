@@ -36,6 +36,7 @@ pub struct Paths {
 /// `slots` färbt nach Material statt nach Art.
 pub fn paths(s: &Sliced, hidden: &[Kind], slots: Option<&[Slot]>) -> Paths {
     let p = &s.program;
+    let bearing = bearing(s);
     let mut out = Paths {
         beads: Vec::new(),
         starts: Vec::with_capacity(p.layers.len() + 1),
@@ -44,13 +45,16 @@ pub fn paths(s: &Sliced, hidden: &[Kind], slots: Option<&[Slot]>) -> Paths {
         out.starts.push(out.beads.len() as u32);
         for m in &p.moves[p.layer_moves(i)] {
             let prints = m.prints();
-            if (!prints && m.kind != Kind::Travel) || hidden.contains(&m.kind) || m.length() < 1e-3
-            {
+            let kind = match m.kind {
+                Kind::Interface if bearing.contains(&m.tool) => Kind::Support,
+                kind => kind,
+            };
+            if (!prints && kind != Kind::Travel) || hidden.contains(&kind) || m.length() < 1e-3 {
                 continue;
             }
             let own = slots.filter(|_| prints);
             let own = own.and_then(|s| s.get(usize::from(m.tool)));
-            let c = own.map_or(kind_color(m.kind), |s| color(s.color));
+            let c = own.map_or(kind_color(kind), |s| color(s.color));
             let c = c.map(|v| (v * 255.0) as u8);
             let size = if prints {
                 // Breite aus der geförderten Menge, so breit liegt die Bahn wirklich
@@ -69,6 +73,26 @@ pub fn paths(s: &Sliced, hidden: &[Kind], slots: Option<&[Slot]>) -> Paths {
     }
     out.starts.push(out.beads.len() as u32);
     out
+}
+
+/// Materialien, deren dichte Lagen nur tragen. Trennt ein anderes Material, zählen sie in der
+/// Anzeige zu den Stützen, sonst sähe es aus, als wäre die ganze Trennschicht daraus.
+fn bearing(s: &Sliced) -> Vec<u8> {
+    let tools = |kind: Kind| {
+        let mut all: Vec<u8> = s.program.moves[s.program.body.clone()]
+            .iter()
+            .filter(|m| m.kind == kind && m.prints())
+            .map(|m| m.tool)
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    let holds = tools(Kind::Support);
+    if tools(Kind::Interface).iter().all(|t| holds.contains(t)) {
+        return Vec::new();
+    }
+    holds
 }
 
 pub fn duration(seconds: f64) -> String {

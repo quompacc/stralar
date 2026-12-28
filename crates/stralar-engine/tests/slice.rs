@@ -4,8 +4,9 @@ mod common;
 
 use common::{boxed, job, printer};
 use serde_json::json;
+use std::sync::Arc;
 use stralar_data::{
-    FilamentLibrary,
+    FilamentLibrary, KNOBS, Own,
     Place::{Process, Support},
     Printer, printers,
 };
@@ -260,4 +261,40 @@ fn progress_runs_up_to_the_end() {
     // Oft genug für einen Balken, aber höchstens einmal je Prozent
     let told = told.load(Ordering::Relaxed);
     assert!((20..=100).contains(&told), "{told}");
+}
+
+/// Bei eigenen Filamenten wirkt jeder Wert, den man ändern kann, und keiner stört die Prüfung.
+#[test]
+fn every_value_of_an_own_filament_does_something() {
+    let run = |own: Own| {
+        let mut j = job(printer("bbl-x1-carbon-0.4"));
+        j.slots[0].filament = own.base;
+        j.slots[0].own = Some(Arc::new(own));
+        let s = slice(&j, &Progress::default()).unwrap();
+        assert_eq!(s.problems, []);
+        let real = |l: &&str| !l.starts_with(';') && !l.starts_with("M73");
+        let code: Vec<String> = s.gcode.lines().filter(real).map(str::to_owned).collect();
+        (code, s.usage.iter().filter_map(|u| u.price).sum::<f64>())
+    };
+    let new = || Own::new(pla(), "Meins".into());
+    let plain = run(new());
+    let j = job(printer("bbl-x1-carbon-0.4"));
+    let changed = [205.0, 211.0, 61.0, 63.0, 3.0, 0.9, 0.2, 0.7, 0.4, 99.0];
+    for (knob, value) in KNOBS.iter().zip(changed) {
+        let mut own = new();
+        own.set(knob, j.printer, j.plate, Some(value));
+        let got = run(own);
+        match knob.key {
+            "preis" => assert!(got.1 > plain.1 && got.0 == plain.0),
+            _ => assert!(got.0 != plain.0, "{} does nothing", knob.name),
+        }
+        let heat = match knob.key {
+            "duese" => "M104 S205",
+            "dueseErste" => "M109 S211",
+            "bett" => "M140 S61",
+            "bettErste" => "M190 S63",
+            _ => continue,
+        };
+        assert!(got.0.iter().any(|l| l.starts_with(heat)), "{heat}");
+    }
 }

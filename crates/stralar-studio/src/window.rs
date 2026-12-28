@@ -50,6 +50,10 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
         let _ = tell.send_event(News::Dark(dark));
     });
     let mut app = App::new(DARK);
+    // Zuerst, denn der Stand verweist darauf
+    if let Some(v) = store::load(store::SHELF) {
+        app.state.shelf.import(&v);
+    }
     if let Some(v) = store::load(store::STATE) {
         app.state.import(&v);
     }
@@ -138,6 +142,14 @@ impl Program {
             let _ = proxy.send_event(News::Done);
         };
         self.app.frame(&mut s.gfx, &view, size, self.clock, &wake);
+        // Eigenes sofort sichern: Darin steckt Arbeit
+        let state = &mut self.app.state;
+        if std::mem::take(&mut state.shelf.unsaved)
+            && let Err(e) = store::save(store::SHELF, &state.shelf.export())
+        {
+            state.message = Some(format!("Eigene Profile nicht gesichert: {e}"));
+            s.window.request_redraw();
+        }
         s.window.pre_present_notify();
         s.gfx.queue.present(texture);
         if self.app.ui.again {

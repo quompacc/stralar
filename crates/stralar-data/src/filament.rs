@@ -148,6 +148,21 @@ impl Variant {
         Some((first.filter(|t| *t > 0.0).unwrap_or(rest), rest))
     }
 
+    /// Ändert die Betttemperatur der ersten oder der weiteren Schichten, ohne die andere.
+    pub(crate) fn set_bed(&mut self, plate: Plate, first: Option<f64>, rest: Option<f64>) {
+        let Some(old) = self.bed(plate) else { return };
+        let (first, rest) = (first.unwrap_or(old.0), rest.unwrap_or(old.1));
+        match plate {
+            Plate::Textured => (self.textured_erste, self.textured) = (Some(first), Some(rest)),
+            Plate::Hot => (self.hot_erste, self.hot) = (first, rest),
+            Plate::Engineering => (self.eng_erste, self.eng) = (Some(first), Some(rest)),
+            Plate::Cool => (self.cool_erste, self.cool) = (Some(first), Some(rest)),
+            Plate::Supertack => {
+                (self.supertack_erste, self.supertack) = (Some(first), Some(rest));
+            }
+        }
+    }
+
     pub fn start_gcode(&self) -> &'static str {
         &FilamentLibrary::get().gcode[self.start]
     }

@@ -3,6 +3,7 @@
 use crate::font::Weight::{Bold, Regular};
 use crate::state::State;
 use crate::ui::{Rect, Ui, rect};
+use crate::view_profile;
 use crate::view_side::{self, PAD, calculate, color, slot_name};
 use crate::widgets::{Choice, ui_id};
 use serde_json::json;
@@ -37,7 +38,12 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     let t = ui.theme;
     let body = view_side::frame(ui, r);
     let body = view_side::setup(ui, s, body);
-    let up = ui.scroll(ui_id("simple"), body, CONTENT);
+    let own = !s.own_profiles().is_empty();
+    let up = ui.scroll(
+        ui_id("simple"),
+        body,
+        CONTENT + if own { 60.0 } else { 0.0 },
+    );
     ui.push_clip(body);
     let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
     let mut y = body.y + 10.0 - up;
@@ -51,9 +57,13 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
         &["Schnell", "Normal", "Fein"],
         s.quality(),
     ) {
-        s.set_process(s.qualities()[i]);
+        s.pick_process(s.qualities()[i]);
     }
     y += 64.0;
+    if own {
+        view_profile::own_pick(ui, s, rect(x, y - 8.0, w, 56.0));
+        y += 60.0;
+    }
     label(ui, &mut y, "Stärke");
     if let Some(i) = ui.segments(
         rect(x, y, w, 48.0),

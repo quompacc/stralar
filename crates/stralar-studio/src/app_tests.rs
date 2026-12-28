@@ -174,7 +174,7 @@ fn every_page_draws_and_reacts() {
         b.app.state.tab = 1;
         b.picture(&format!("{look}-profi-reiter"));
         b.app.state.page = Page::Filament(1);
-        b.app.state.candidate = Some(b.app.state.slots[1].filament);
+        b.app.state.candidate = Some(b.app.state.pick_of(1));
         b.picture(&format!("{look}-filament"));
         b.app.state.page = Page::Prepare;
         b.app.state.expert = false;

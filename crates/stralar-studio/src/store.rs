@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 /// Drucker, Material und Einstellungen.
 pub const STATE: &str = "stand.json";
+/// Eigene Filamente und Druckprofile.
+pub const SHELF: &str = "eigene.json";
 /// Die Verbindung zum Drucker, samt Zugangscode.
 pub const DEVICE: &str = "verbindung.json";
 
@@ -25,8 +27,15 @@ fn file(name: &str) -> Option<PathBuf> {
     Some(base.join("stralar-studio").join(name))
 }
 
+/// Liest eine Datei. Eine unlesbare kommt zur Seite, statt beim nächsten Sichern verloren zu gehen.
 pub fn load(name: &str) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(file(name)?).ok()?).ok()
+    let file = file(name)?;
+    let got = serde_json::from_slice(&std::fs::read(&file).ok()?);
+    if let Err(e) = &got {
+        eprintln!("stralar-studio: {name} ist unlesbar: {e}");
+        let _ = std::fs::rename(&file, file.with_extension("defekt"));
+    }
+    got.ok()
 }
 
 /// Schreibt erst daneben und tauscht dann: So bleibt nie eine halbe Datei. Lesen darf sie nur

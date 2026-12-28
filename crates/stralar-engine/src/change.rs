@@ -152,6 +152,7 @@ mod tests {
         let lib = FilamentLibrary::get();
         let slot = |name: &str, color| Slot {
             filament: lib.find("Generic", name).unwrap(),
+            own: None,
             color,
         };
         let printer = printers()

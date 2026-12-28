@@ -17,7 +17,7 @@ pub struct Extent {
 
 /// Die Werte des Filaments auf einem Platz. Was dieser Drucker nicht kennt, wird nie
 /// gedruckt, dort stehen die Werte des Teils.
-pub fn variant(job: &Job, slot: usize) -> &'static Variant {
+pub fn variant(job: &Job, slot: usize) -> &Variant {
     let of = |slot: usize| job.slots[slot].filament().for_printer(&job.printer.id);
     of(slot)
         .or_else(|| of(job.model_slot))

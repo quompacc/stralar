@@ -89,27 +89,12 @@ impl Field {
 
     /// Eine Zahl so, wie sie im Feld steht.
     pub fn show(&self, value: f64) -> String {
-        let v = value * self.factor;
-        let text = if self.integer {
-            format!("{v:.0}")
-        } else {
-            format!("{v:.3}")
-        };
-        let text = if text.contains('.') {
-            text.trim_end_matches('0').trim_end_matches('.').to_owned()
-        } else {
-            text
-        };
-        text.replace('.', ",")
+        show_number(value, self.factor, self.integer)
     }
 
     /// Eine Eingabe, in die erlaubten Grenzen gebracht. `None` bei Unsinn.
     pub fn read(&self, text: &str) -> Option<Value> {
-        let v: f64 = text.trim().replace(',', ".").parse().ok()?;
-        if !v.is_finite() {
-            return None;
-        }
-        Some(self.number(v / self.factor))
+        Some(self.number(read_number(text)? / self.factor))
     }
 
     pub fn number(&self, v: f64) -> Value {
@@ -123,6 +108,28 @@ impl Field {
             json!(v)
         }
     }
+}
+
+/// Eine Zahl für ein Eingabefeld, mit Komma und ohne überflüssige Nullen.
+pub(crate) fn show_number(value: f64, factor: f64, integer: bool) -> String {
+    let v = value * factor;
+    let text = if integer {
+        format!("{v:.0}")
+    } else {
+        format!("{v:.3}")
+    };
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
+    };
+    text.replace('.', ",")
+}
+
+/// Liest eine getippte Zahl mit Punkt oder Komma.
+pub(crate) fn read_number(text: &str) -> Option<f64> {
+    let v: f64 = text.trim().replace(',', ".").parse().ok()?;
+    v.is_finite().then_some(v)
 }
 
 /// Dichte Schichten unter dem Teil.
@@ -226,6 +233,17 @@ impl Settings {
 
     pub fn changes(&self) -> usize {
         self.changed.len()
+    }
+
+    /// Bei wie vielen Einstellungen etwas anderes gilt.
+    pub fn differs(&self, other: &Settings) -> usize {
+        let mut keys: Vec<_> = self.base.keys().chain(self.changed.keys()).collect();
+        keys.extend(other.base.keys().chain(other.changed.keys()));
+        keys.sort_unstable_by_key(|k| (k.0 == Place::Support, &k.1));
+        keys.dedup();
+        keys.iter()
+            .filter(|k| !same(self.get(k.0, &k.1), other.get(k.0, &k.1)))
+            .count()
     }
 
     /// Eigene Änderungen, zum Sichern.

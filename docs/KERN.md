@@ -268,6 +268,14 @@ der Schnittfläche liegen, und stehend gedruckt brächen sie an einer Schicht ab
 0,15 mm weiter als der Stift, an der Schnittfläche etwas mehr, und innen spitz, damit es ohne Stützen geht.
 Die Passung ist am Drucker noch nicht geprüft.
 
+## Eigene Filamente und Druckprofile
+
+Ein eigenes Filament (`own.rs` in `data`) ist eine Vorlage aus der Datenbank mit Abweichungen. Sie gelten
+je Drucker samt Düse und beim Bett je Platte, denn an einer anderen Düse wären sie falsch. Alles andere,
+auch der Druckablauf, kommt weiter aus der Vorlage. Ein eigenes Druckprofil (`shelf.rs` in `studio`) ist
+ein mitgeliefertes mit geänderten Werten und gilt auch auf Druckern, die eines gleichen Namens haben.
+Beides steht in `eigene.json` und wird bei jeder Änderung sofort gesichert.
+
 ## Fortschritt
 
 `watch.rs` begleitet jede Rechnung: Sie lässt sich abbrechen und meldet ihren Anteil. Die Grenzen der

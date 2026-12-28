@@ -96,9 +96,11 @@ fn material_pick(ui: &mut Ui, s: &mut State, r: Rect) {
         })
         .collect();
     let dot = color(s.slots[s.model_slot].color);
-    let f = s.slots[s.model_slot].filament();
+    let f = s.slots[s.model_slot].filament().clone();
     let mut note = s.place_text(s.model_slot);
-    if f.vendor != "Generic" {
+    if s.slots[s.model_slot].own.is_some() {
+        note += ", eigenes";
+    } else if f.vendor != "Generic" {
         note = format!("{note}, {}", f.vendor);
     }
     if let Some(i) = ui.pick(
@@ -116,7 +118,7 @@ fn material_pick(ui: &mut Ui, s: &mut State, r: Rect) {
             s.model_slot = i;
             s.changed();
         } else {
-            s.candidate = Some(s.slots[s.model_slot].filament);
+            s.candidate = Some(s.pick_of(s.model_slot));
             s.page = Page::Filament(s.model_slot);
         }
     }
@@ -177,7 +179,7 @@ pub fn with_nozzle(model: &str, nozzle: f32) -> Option<&'static Printer> {
 
 pub fn slot_name(s: &State, i: usize) -> String {
     let f = s.slots[i].filament();
-    if f.vendor == "Generic" {
+    if f.vendor == "Generic" || s.slots[i].own.is_some() {
         f.name.clone()
     } else {
         format!("{} {}", f.vendor, f.name)

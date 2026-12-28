@@ -72,7 +72,8 @@ impl State {
             self.settle(&before);
         }
         let differs = |i: &usize| {
-            before.get(*i).map(|s| s.filament) != self.slots.get(*i).map(|s| s.filament)
+            let kind = |s: &Slot| (s.filament, s.own.clone());
+            before.get(*i).map(kind) != self.slots.get(*i).map(kind)
         };
         if first || used.iter().any(differs) {
             self.changed();
@@ -87,6 +88,7 @@ impl State {
         let found = FilamentLibrary::get().reported(&tray.code, &tray.material);
         if let Some(f) = found.filter(|_| !tray.empty) {
             self.slots[i].filament = f;
+            self.slots[i].own = None;
         }
         if let Some(c) = tray.color {
             self.slots[i].color = c;
@@ -97,7 +99,7 @@ impl State {
     /// demselben Material wie bisher.
     fn settle(&mut self, before: &[Slot]) {
         self.slots.truncate(self.stock.len());
-        let material = |s: &Slot| s.filament().material.as_str();
+        let material = |s: &Slot| s.filament().material.clone();
         let old = before.get(self.model_slot).map(material);
         let full: Vec<usize> = (0..self.slots.len())
             .filter(|i| !self.is_empty(*i))

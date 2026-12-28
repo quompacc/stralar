@@ -269,6 +269,16 @@ impl Ui {
         rect(0.0, 0.0, self.size[0], self.size[1])
     }
 
+    /// Setzt die Schreibmarke in ein Feld, das gleich erscheint.
+    pub fn start_edit(&mut self, id: Id) {
+        self.edit = Some(Edit {
+            id,
+            text: String::new(),
+            all: true,
+        });
+        self.again = true;
+    }
+
     /// Eingabefeld. Gibt den Text bei jeder Änderung zurück. Zahlen stehen rechts, mit
     /// Hinweis (und Symbol davor) steht der Text links.
     pub fn field(

@@ -5,6 +5,7 @@ use crate::compose::Lettering;
 use crate::cutting::{Keep, Pins};
 use crate::device::Device;
 use crate::parts::History;
+use crate::shelf::{Pick, Shelf};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -121,7 +122,8 @@ pub struct State {
     pub search: String,
     pub filament_search: String,
     pub material: Option<String>,
-    pub candidate: Option<usize>,
+    pub candidate: Option<Pick>,
+    pub shelf: Shelf,
     pub device: Device,
     pub message: Option<String>,
     pub ask: Option<Ask>,
@@ -153,6 +155,7 @@ impl State {
             .zip(COLORS)
             .map(|(name, color)| Slot {
                 filament: lib.find("Generic", name).unwrap_or(0),
+                own: None,
                 color,
             })
             .collect();
@@ -201,6 +204,7 @@ impl State {
             filament_search: String::new(),
             material: None,
             candidate: None,
+            shelf: Shelf::default(),
             device: Device::default(),
             message: None,
             ask: None,
@@ -270,16 +274,6 @@ impl State {
         self.process = process;
         self.before_reset = None;
         self.settings.set_process(process);
-        self.changed();
-    }
-
-    pub fn reset_or_bring_back(&mut self) {
-        if self.settings.changes() > 0 {
-            self.before_reset = Some(self.settings.clone());
-            self.settings.reset_all();
-        } else if let Some(old) = self.before_reset.take() {
-            self.settings = old;
-        }
         self.changed();
     }
 
@@ -460,10 +454,11 @@ impl State {
         let lib = FilamentLibrary::get();
         json!({
             "drucker": self.printer.id, "platte": self.plate.id(), "profil": self.process.id,
-            "profi": self.expert, "platz": self.model_slot, "werte": self.settings.export(),
+            "eigen": self.export_profile(), "profi": self.expert, "platz": self.model_slot, "werte": self.settings.export(),
             "plaetze": self.slots.iter().map(|s| {
                 let f = &lib.filaments[s.filament];
-                json!({ "hersteller": f.vendor, "name": f.name, "farbe": s.color })
+                json!({ "hersteller": f.vendor, "name": f.name, "farbe": s.color,
+                    "eigen": s.own.as_ref().map(|o| o.name()) })
             }).collect::<Vec<_>>(),
             "eingelegt": self.export_stock(),
         })
@@ -482,6 +477,7 @@ impl State {
         }
         self.settings = Settings::new(self.process);
         self.settings.import(&v["werte"]);
+        self.import_profile(&v["eigen"]);
         if let Some(p) = Plate::ALL.into_iter().find(|p| v["platte"] == p.id()) {
             self.plate = p;
         }
@@ -498,6 +494,10 @@ impl State {
                 s["name"].as_str().unwrap_or(""),
             ) {
                 slot.filament = f;
+            }
+            let own = s["eigen"].as_str().and_then(|n| self.shelf.filament(n));
+            if let Some(own) = own.map(|i| &self.shelf.filaments[i]) {
+                (slot.filament, slot.own) = (own.base, Some(own.clone()));
             }
             for (c, n) in slot
                 .color

@@ -1,27 +1,33 @@
 use crate::turns;
-use stralar_data::{Filament, FilamentLibrary, Place, Plate, Printer, Process, Settings};
+use std::sync::Arc;
+use stralar_data::{Filament, FilamentLibrary, Own, Place, Plate, Printer, Process, Settings};
 use stralar_mesh::{Coat, Mark, Part};
 
 /// Ein Materialplatz.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Slot {
     /// Stelle in der Filamentdatenbank.
     pub filament: usize,
+    /// Ein eigenes Filament statt dessen aus der Datenbank.
+    pub own: Option<Arc<Own>>,
     pub color: [u8; 3],
 }
 
 impl Slot {
-    pub fn filament(&self) -> &'static Filament {
-        &FilamentLibrary::get().filaments[self.filament]
+    pub fn filament(&self) -> &Filament {
+        match &self.own {
+            Some(own) => own.filament(),
+            None => &FilamentLibrary::get().filaments[self.filament],
+        }
     }
 
     /// Ob beide aneinander halten. PLA und PETG tun es nicht, wasserlösliches nirgends.
     pub fn sticks_to(&self, other: &Slot) -> bool {
         // Zusätze wie in „PLA-CF“ zählen nicht
-        let family = |s: &Slot| {
+        fn family(s: &Slot) -> &str {
             let name = s.filament().material.as_str();
             name.split(['-', ' ']).next().unwrap_or(name)
-        };
+        }
         let (a, b) = (family(self), family(other));
         let pla = [a, b].contains(&"PLA");
         let petg = ["PETG", "PCTG"].iter().any(|n| [a, b].contains(n));

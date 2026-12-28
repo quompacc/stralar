@@ -2,8 +2,9 @@
 
 use crate::font::Weight::{Bold, Medium, Regular};
 use crate::icons::Icon;
-use crate::state::{Page, State, compatible};
+use crate::state::{Page, State};
 use crate::ui::{Rect, Ui, id, rect};
+use crate::view_profile;
 use crate::view_side::{self, PAD, calculate, color, slot_name, with_nozzle};
 use crate::widgets::{Choice, choices, ui_id};
 use serde_json::json;
@@ -20,7 +21,7 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     let mut y = body.y + 10.0;
     view_side::label(ui, r.x + PAD, y, "Qualität");
     y += 24.0;
-    profile(ui, s, rect(r.x + PAD, y, w, 48.0));
+    view_profile::row(ui, s, rect(r.x + PAD, y, w, 48.0));
     y += 58.0;
     find(ui, s, rect(r.x + PAD, y, w, 40.0));
     y += 50.0;
@@ -37,31 +38,9 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, wake: &dyn Fn(&mut State)) {
     ui.block(r);
 }
 
-fn profile(ui: &mut Ui, s: &mut State, r: Rect) {
-    let list = compatible(s.printer);
-    let names: Vec<String> = list.iter().map(|p| p.title()).collect();
-    let now = list.iter().position(|p| p.id == s.process.id);
-    let note = match s.settings.changes() {
-        0 => "Unverändert".to_owned(),
-        1 => "1 Wert geändert".to_owned(),
-        n => format!("{n} Werte geändert"),
-    };
-    if let Some(i) = ui.pick(
-        ui_id("process"),
-        r,
-        &s.process.title(),
-        &note,
-        None,
-        &choices(names.iter().map(String::as_str)),
-        now,
-    ) {
-        s.set_process(list[i]);
-    }
-}
-
 /// Suche und Zurücksetzen.
 fn find(ui: &mut Ui, s: &mut State, r: Rect) {
-    let n = s.settings.changes();
+    let n = s.changes();
     let undo = n == 0 && s.before_reset.is_some();
     let (icon, text) = if undo {
         (Icon::Back, "Zurückholen")
@@ -184,7 +163,7 @@ fn machine(ui: &mut Ui, s: &mut State, r: Rect) {
         }
         let change = rect(c.right() - 96.0, c.y + 8.0, 88.0, 36.0);
         if ui.button(change, None, "Ändern", false, true) {
-            s.candidate = Some(s.slots[i].filament);
+            s.candidate = Some(s.pick_of(i));
             s.page = Page::Filament(i);
         }
         let name = slot_name(s, i);

@@ -45,6 +45,7 @@ pub fn job(printer: &'static Printer) -> Job {
     let lib = FilamentLibrary::get();
     let find = |name: &str| Slot {
         filament: lib.find("Generic", name).unwrap(),
+        own: None,
         color: [40, 90, 200],
     };
     let mut part = table();

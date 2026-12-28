@@ -525,3 +525,6 @@ mod color_tests;
 #[cfg(test)]
 #[path = "device_tests.rs"]
 mod device_tests;
+#[cfg(test)]
+#[path = "shelf_tests.rs"]
+mod shelf_tests;

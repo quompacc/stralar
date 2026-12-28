@@ -2,15 +2,19 @@
 
 use crate::font::Weight::{Bold, Medium, Regular};
 use crate::icons::Icon;
+use crate::shelf::Pick;
 use crate::state::{Page, State};
 use crate::ui::{Rect, Ui, rect};
 use crate::view_side::{self, PAD};
 use crate::view_top::TOP;
 use crate::widgets::ui_id;
-use stralar_data::{Filament, FilamentLibrary};
+use stralar_data::{Filament, FilamentLibrary, KNOBS};
 
-const GROUPS: [(&str, &[&str]); 8] = [
+const OWN: &str = "Eigene";
+
+const GROUPS: [(&str, &[&str]); 9] = [
     ("Alle", &[]),
+    (OWN, &[]),
     ("PLA", &["PLA"]),
     ("PETG", &["PETG", "PET", "PCTG"]),
     ("ABS und ASA", &["ABS", "ASA"]),
@@ -42,8 +46,8 @@ fn belongs(f: &Filament, group: &str) -> bool {
     }
 }
 
-/// Alles, was zum Drucker passt und die Suche trifft.
-pub fn matching(s: &State) -> Vec<usize> {
+/// Alles, was zum Drucker passt und die Suche trifft, die eigenen zuerst.
+pub fn matching(s: &State) -> Vec<Pick> {
     let words: Vec<String> = s
         .filament_search
         .to_lowercase()
@@ -52,23 +56,42 @@ pub fn matching(s: &State) -> Vec<usize> {
         .collect();
     let group = s.material.as_deref().unwrap_or("Alle");
     let lib = &FilamentLibrary::get().filaments;
-    let mut out: Vec<usize> = lib
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.for_printer(&s.printer.id).is_some() && belongs(f, group))
-        .filter(|(_, f)| {
-            let text = format!("{} {} {}", f.vendor, f.name, f.material).to_lowercase();
-            words.iter().all(|w| text.contains(w))
-        })
-        .map(|(i, _)| i)
+    let fits = |f: &Filament| {
+        let text = format!("{} {} {}", f.vendor, f.name, f.material).to_lowercase();
+        f.for_printer(&s.printer.id).is_some() && words.iter().all(|w| text.contains(w))
+    };
+    let own = s.shelf.filaments.iter().enumerate();
+    let mut out: Vec<Pick> = own
+        .filter(|(_, o)| fits(o.filament()) && (group == OWN || belongs(o.filament(), group)))
+        .map(|(i, _)| Pick::Own(i))
+        .collect();
+    if group == OWN {
+        return out;
+    }
+    let mut stock: Vec<usize> = (0..lib.len())
+        .filter(|i| fits(&lib[*i]) && belongs(&lib[*i], group))
         .collect();
     // Allgemeine zuerst, dann Bambu, der Rest bleibt nach Hersteller
-    out.sort_by_key(|i| match lib[*i].vendor.as_str() {
+    stock.sort_by_key(|i| match lib[*i].vendor.as_str() {
         "Generic" => 0,
         v if v.starts_with("Bambu") => 1,
         _ => 2,
     });
+    out.extend(stock.into_iter().map(Pick::Stock));
     out
+}
+
+/// Unter dem Namen: der Hersteller, bei eigenen die Vorlage.
+fn origin(s: &State, p: Pick) -> String {
+    match p {
+        Pick::Stock(_) if s.filament(p).vendor == "Generic" => "Allgemein".into(),
+        Pick::Stock(_) => s.filament(p).vendor.clone(),
+        Pick::Own(i) => {
+            let f = s.shelf.filaments[i].template();
+            let vendor = if f.vendor == "Generic" { "" } else { &f.vendor };
+            format!("Eigenes, nach {}", format!("{vendor} {}", f.name).trim())
+        }
+    }
 }
 
 pub fn page(ui: &mut Ui, s: &mut State, slot: usize) {
@@ -145,7 +168,11 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect, top: f32) {
             14.0,
             Regular,
             t.dim,
-            "Nichts gefunden",
+            if s.material.as_deref() == Some(OWN) && s.shelf.filaments.is_empty() {
+                "Noch keine. Ein Filament wählen und „Eigene Kopie“ drücken"
+            } else {
+                "Nichts gefunden"
+            },
         );
     }
     let first = (up / LINE) as usize;
@@ -155,7 +182,8 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect, top: f32) {
         .skip(first)
         .take((body.h / LINE) as usize + 2)
     {
-        let f = &FilamentLibrary::get().filaments[*i];
+        let f = s.filament(*i);
+        let from = origin(s, *i);
         let c = rect(
             body.x,
             body.y + n as f32 * LINE - up,
@@ -185,11 +213,7 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect, top: f32) {
             13.0,
             Regular,
             t.dim,
-            if f.vendor == "Generic" {
-                "Allgemein"
-            } else {
-                &f.vendor
-            },
+            &from,
         );
         ui.text(
             c.right() - 14.0 - mw,
@@ -206,79 +230,119 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect, top: f32) {
     ui.pop_clip();
 }
 
+/// Höhe einer Zeile mit einem Wert.
+const ROW: f32 = 38.0;
+
 fn detail(ui: &mut Ui, s: &mut State, r: Rect, slot: usize) {
     let t = ui.theme;
     view_side::frame(ui, r);
     let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
-    let Some(i) = s.candidate else { return };
-    let f = &FilamentLibrary::get().filaments[i];
-    let v = f.for_printer(&s.printer.id);
-    ui.text_in(x, r.y + 32.0, w, 18.0, Bold, t.text, &f.name);
-    ui.text_in(
-        x,
-        r.y + 56.0,
-        w,
-        14.0,
-        Regular,
-        t.dim,
-        if f.vendor == "Generic" {
-            "Allgemein"
-        } else {
-            &f.vendor
-        },
+    let Some(pick) = s.candidate else { return };
+    let mut from = origin(s, pick);
+    if let Pick::Stock(_) = pick {
+        from = format!("{from}, {}", s.filament(pick).material);
+    }
+    let name = s.filament(pick).name.clone();
+    match pick {
+        Pick::Stock(_) => {
+            ui.text_in(x, r.y + 32.0, w, 18.0, Bold, t.text, &name);
+        }
+        Pick::Own(i) => {
+            let field = rect(x, r.y + 12.0, w - 44.0, 38.0);
+            let hint = Some((None, "Name"));
+            if let Some(text) = ui.field(ui_id("own name"), field, &name, "", false, hint) {
+                s.rename_filament(i, &text);
+            }
+            let bin = rect(field.right() + 6.0, field.y, 38.0, 38.0);
+            if ui.icon_button(bin, Icon::Trash, t.dim) {
+                s.remove_filament(i);
+                ui.edit = None;
+                return;
+            }
+        }
+    }
+    ui.text_in(x, r.y + 64.0, w, 14.0, Regular, t.dim, &from);
+    let fits = s.filament(pick).for_printer(&s.printer.id);
+    let (known, lies) = (
+        fits.is_some(),
+        fits.is_some_and(|v| v.bed(s.plate).is_some()),
     );
-    let mut y = r.y + 80.0;
-    let bed = v.and_then(|v| v.bed(s.plate));
-    if let Some(v) = v {
-        let pct = |a: Option<f64>, b: Option<f64>| match (a, b) {
-            (Some(a), Some(b)) => format!("{:.0} bis {:.0} %", a * 100.0, b * 100.0),
-            _ => "–".into(),
-        };
-        let rows = [
-            ("Material", f.material.clone()),
-            ("Düse", format!("{:.0} °C", v.nozzle_temperature)),
-            (
-                "Bett",
-                bed.map_or_else(|| "–".into(), |b| format!("{:.0} °C", b.1)),
-            ),
-            (
-                "Größter Fluss",
-                format!("{} mm³/s", v.max_volumetric_speed).replace('.', ","),
-            ),
-            ("Fluss", format!("{:.0} %", v.flow_ratio * 100.0)),
-            ("Kühlung", pct(v.fan_min_speed, v.fan_max_speed)),
-        ];
-        for (name, value) in rows {
-            ui.fill(rect(x, y, w, 1.0), 0.0, t.border);
-            ui.text(x, y + 21.0, 14.0, Regular, t.dim, name);
-            let vw = ui.width(&value, 14.0, Bold);
-            ui.text(x + w - vw, y + 21.0, 14.0, Bold, t.text, &value);
-            y += 41.0;
-        }
-        if bed.is_none() {
-            ui.icon(Icon::Warning, x, y + 6.0, 18.0, t.warning);
-            ui.paragraph(
-                x + 28.0,
-                y + 4.0,
-                w - 28.0,
-                13.5,
-                Regular,
-                t.text,
-                &format!("Nicht für: {}", s.plate.name()),
-            );
+    let mut y = values(ui, s, pick, rect(x, r.y + 82.0, w, 0.0));
+    if known && !lies {
+        ui.icon(Icon::Warning, x, y + 6.0, 18.0, t.warning);
+        let text = format!("Nicht für: {}", s.plate.name());
+        ui.text_in(x + 28.0, y + 15.0, w - 28.0, 13.5, Regular, t.text, &text);
+        y += ROW;
+    }
+    let main = view_side::main_button(r);
+    if let Pick::Stock(i) = pick {
+        let b = rect(x, y + 10.0, w, 40.0);
+        match s.shelf.removed.as_ref().filter(|o| o.base == i) {
+            Some(old) => {
+                let text = format!("„{}“ zurückholen", old.name());
+                if ui.button(b, Some(Icon::Back), &text, false, true) {
+                    s.bring_filament_back();
+                    return;
+                }
+            }
+            None if ui.button(b, Some(Icon::Copy), "Eigene Kopie anpassen", false, known) => {
+                s.copy_filament(i);
+                return;
+            }
+            None => {}
         }
     }
-    if ui.button(
-        view_side::main_button(r),
-        None,
-        &format!("Für {} nehmen", s.place_text(slot)),
-        true,
-        v.is_some(),
-    ) {
-        s.slots[slot].filament = i;
+    let text = format!("Für {} nehmen", s.place_text(slot));
+    if ui.button(main, None, &text, true, known) {
+        s.put_filament(slot, pick);
         s.page = Page::Prepare;
-        s.changed();
+        ui.edit = None;
     }
+}
+
+/// Die Werte auf diesem Drucker, bei eigenen zum Ändern. Gibt das untere Ende zurück.
+fn values(ui: &mut Ui, s: &mut State, pick: Pick, r: Rect) -> f32 {
+    let t = ui.theme;
+    let mut y = r.y;
+    for knob in &KNOBS {
+        let Some(v) = knob.of(s.filament(pick), s.printer, s.plate) else {
+            continue;
+        };
+        ui.fill(rect(r.x, y, r.w, 1.0), 0.0, t.border);
+        let mid = y + ROW / 2.0;
+        let shown = knob.show(v);
+        match pick {
+            Pick::Stock(_) => {
+                ui.text(r.x, mid, 14.0, Regular, t.dim, knob.name);
+                let text = match (knob.key, v) {
+                    ("preis", 0.0) => "–".to_owned(),
+                    _ => format!("{shown} {}", knob.unit),
+                };
+                let w = ui.width(&text, 14.0, Bold);
+                ui.text(r.right() - w, mid, 14.0, Bold, t.text, &text);
+            }
+            Pick::Own(i) => {
+                let tuned = s.shelf.filaments[i].is_tuned(knob, s.printer, s.plate);
+                let mut x = r.x;
+                if tuned {
+                    let undo = rect(x - 6.0, mid - 14.0, 28.0, 28.0);
+                    if ui.icon_button(undo, Icon::Reset, t.warning) {
+                        s.tune(i, knob, None);
+                        ui.edit = None;
+                    }
+                    x += 26.0;
+                }
+                ui.text(x, mid, 14.0, Regular, t.text, knob.name);
+                let field = rect(r.right() - 124.0, y + 2.0, 124.0, ROW - 3.0);
+                let text = ui.field(ui_id(knob.key), field, &shown, knob.unit, tuned, None);
+                if let Some(v) = text.and_then(|text| knob.read(&text)) {
+                    s.tune(i, knob, Some(v));
+                }
+            }
+        }
+        y += ROW;
+    }
+    y
 }
 
 #[cfg(test)]
@@ -291,20 +355,19 @@ mod tests {
         let all = matching(&s).len();
         assert!(all > 200, "{all}");
         s.material = Some("PETG".into());
-        let lib = FilamentLibrary::get();
+        let kind = |i: &Pick| s.filament(*i).material.as_str();
         let list = matching(&s);
         assert!(
             !list.is_empty()
                 && list
                     .iter()
-                    .all(|i| lib.filaments[*i].material.starts_with("PET")
-                        || lib.filaments[*i].material.starts_with("PCTG"))
+                    .all(|i| kind(i).starts_with("PET") || kind(i).starts_with("PCTG"))
         );
         s.material = Some("PLA".into());
         assert!(
             matching(&s)
                 .iter()
-                .all(|i| lib.filaments[*i].material.starts_with("PLA"))
+                .all(|i| s.filament(*i).material.starts_with("PLA"))
         );
         s.material = None;
         s.filament_search = "polymaker petg".into();

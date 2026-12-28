@@ -17,6 +17,9 @@ use crate::thin::{along, far, minus};
 
 /// Abstand der Astspitzen unter einer dichten Schicht. Sie überspannt das.
 const SPACING: f64 = 4.0;
+/// So weit reicht die Krone eines Astes unter der dichten Schicht. Damit treffen sich
+/// Nachbarn, und die Schicht hängt nirgends durch.
+const CROWN: f64 = 2.5;
 /// Ohne dichte Schicht tragen die Spitzen das Teil selbst.
 const SPACING_BARE: f64 = 2.2;
 /// Radien für Spitzen, wo die volle Dicke keinen Platz hat.
@@ -95,7 +98,8 @@ pub fn shapes(
             .iter()
             .filter_map(|n| Some(disk(n.at?, n.radius + flare(height, n.plate))))
             .collect();
-        out.base = Region::all(&disks)
+        (out.crown, out.below) = crown(&tree, contacts, room.steps[i], i, s);
+        out.base = Region::all(disks.iter().chain([&out.crown]))
             .minus(&room.closed[i])
             .minus(&out.dense)
             .without_narrow(width / 2.0);
@@ -105,6 +109,36 @@ pub fn shapes(
         }
         out
     })
+}
+
+/// Trichter unter der dichten Schicht: Nach oben wird jeder Ast breiter, so schnell es die
+/// Schicht darunter trägt. Dazu, wie viele Schichten es bis zum Teil sind.
+fn crown(
+    tree: &[Vec<Node>],
+    contacts: &[Region],
+    step: f64,
+    i: usize,
+    s: &Support,
+) -> (Region, usize) {
+    let mut all = Vec::new();
+    let mut below = usize::MAX;
+    for down in 0.. {
+        let radius = CROWN - down as f64 * step;
+        let top = i + down;
+        let (Some(nodes), Some(contact)) = (tree.get(top), contacts.get(top + s.roof)) else {
+            break;
+        };
+        if s.roof == 0 || radius < TIPS[1] {
+            break;
+        }
+        let tips = nodes.iter().filter(|n| n.above.is_empty());
+        let disks: Vec<Region> = tips.filter_map(|n| Some(disk(n.at?, radius))).collect();
+        if !disks.is_empty() {
+            all.push(Region::all(&disks).within(contact));
+            below = below.min(s.roof + down);
+        }
+    }
+    (Region::all(&all), below)
 }
 
 fn flare(z: f64, plate: bool) -> f64 {

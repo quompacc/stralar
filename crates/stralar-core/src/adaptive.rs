@@ -94,7 +94,7 @@ fn holes(thin: &Region, beads: &[Wall], width: f64) -> Vec<Region> {
 }
 
 /// Fläche einer Raupe von `a` nach `b` mit den halben Breiten `r` und `s`.
-fn trace(a: Spot, b: Spot, r: f64, s: f64) -> Region {
+pub(crate) fn trace(a: Spot, b: Spot, r: f64, s: f64) -> Region {
     let d = minus(b, a);
     let turn = d[1].atan2(d[0]);
     let arc = |at: Spot, r: f64, from: f64| {
@@ -184,6 +184,7 @@ fn thin_beads(rest: &Region, wide: &Region, index: usize, width: f64) -> Vec<Wal
         out.push(w);
     }
     for w in &mut out {
+        trim(w, rest);
         simplify(w);
     }
     out.retain(|w| w.points.len() > 1);
@@ -340,11 +341,26 @@ fn extend(w: &mut Wall, start: bool, rest: &Region, most: impl Fn(f64) -> f64) {
     let ahead = along(p, d, most(width) / length);
     let free = rest.clip_lines(&[vec![p, ahead]]);
     // Das Stück, das am Ende der Raupe beginnt
-    let free = free.iter().flatten().map(|q| far(p, *q));
-    let free = free.fold(0.0, f64::max);
+    let near = |q: &Spot| far(p, *q);
+    let free = free.iter().filter(|l| l.iter().any(|q| near(q) < 1e-3));
+    let free = free.flatten().map(near).fold(0.0, f64::max);
     if free < 0.99 * most(width) {
         w.points[end] = along(p, d, (free - width / 2.0).max(0.0) / length);
     }
+}
+
+/// Kürzt Enden, die neben der Fläche liegen. An einer Innenecke kann das der erste oder letzte
+/// Messpunkt tun.
+fn trim(w: &mut Wall, rest: &Region) {
+    if w.closed {
+        return;
+    }
+    let out = |p: &Spot| !rest.contains(*p);
+    let first = w.points.iter().take_while(|p| out(p)).count();
+    let last = w.points.iter().rev().take_while(|p| out(p)).count();
+    let kept = first..w.points.len().saturating_sub(last).max(first);
+    w.points = w.points[kept.clone()].to_vec();
+    w.widths = w.widths[kept].to_vec();
 }
 
 fn off(p: Spot, a: Spot, b: Spot) -> f64 {

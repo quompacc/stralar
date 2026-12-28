@@ -71,6 +71,9 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
 
 - **Was Halt braucht** (`need.rs`): alles flacher als der eingestellte Winkel. Eine einzelne kleine
   Stufe zählt nicht, eine Schräge aus vielen kleinen Stufen schon.
+- **Kronen** (`crown` in `tree.rs`): Unter der dichten Schicht weitet sich jeder Ast, bis er seine Nachbarn trifft, innen
+  mit Linien quer zu ihr. Am Testteil sank ihr größter Abstand zum Halt von 2,2 auf 0,8 mm, für 2 min mehr. Beim ersten
+  Druck ohne Kronen wurde das Dach wellig. Am Drucker noch nicht geprüft.
 - **Fester Stand** (`tree.rs`, `standing` in `mod.rs`): Endet ein Stamm auf dem Teil, sucht er dort eine Stelle für
   den ganzen Fuß. Keine Schicht steht weiter über, als ein Ast sich neigen darf. Vorher ragten Füße an Kanten in die Luft.
 - **Luft** (`room.rs`): über und unter jeder Stütze bleiben 0,2 mm frei, mindestens eine Schicht.

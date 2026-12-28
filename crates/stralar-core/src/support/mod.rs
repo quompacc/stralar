@@ -109,6 +109,10 @@ struct Shape {
     level: Option<usize>,
     /// Voll zu druckende Standfläche.
     foot: Region,
+    /// Wo sich Äste unter der Trennschicht weiten, gehört zu `base`, und wie viele Schichten es
+    /// von dort zum Teil sind.
+    crown: Region,
+    below: usize,
 }
 
 impl Shape {

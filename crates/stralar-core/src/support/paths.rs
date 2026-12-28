@@ -1,7 +1,7 @@
 //! Macht aus den Flächen der Stützen Bahnen.
 
 use super::{Kind, Shape, Support, SupportLayer};
-use crate::adaptive::adaptive;
+use crate::adaptive::{adaptive, trace};
 use crate::infill::{Fill, fill};
 use crate::params::Pattern;
 use crate::region::Region;
@@ -9,6 +9,8 @@ use crate::walls::{Shell, Wall};
 
 /// Ab diesem Radius bekommt ein Stamm bei „nach Dicke“ eine zweite Wand.
 const STRONG: f64 = 2.5;
+/// Abstand der Linien in der Krone eines Astes.
+const CROWN_GAP: f64 = 1.0;
 /// Nachbarlinien werden verbunden, wenn der Weg höchstens so viele Abstände lang ist.
 const LINK: f64 = 2.5;
 
@@ -63,6 +65,19 @@ pub fn layer(shape: &Shape, s: &Support, width: f64) -> SupportLayer {
             out.walls.extend(rings(&thick.grown(-width), 1, width).0);
         }
     }
+    // Jede Schicht quer zur vorigen
+    let across = |level: usize| if level.is_multiple_of(2) { 90.0 } else { 0.0 };
+    if s.kind == Kind::Tree && shape.foot.is_empty() && !shape.crown.is_empty() {
+        let covered = out.walls.iter().flat_map(Wall::pieces);
+        let covered: Vec<Region> = covered
+            .map(|([a, b], [v, w])| trace(a, b, v / 2.0, w / 2.0))
+            .collect();
+        let inside = shape
+            .base
+            .within(&shape.crown)
+            .minus(&Region::all(&covered));
+        out.lines = lines(&inside, width / CROWN_GAP, across(shape.below));
+    }
     if let Some(level) = out.level {
         let mut inside = shape.dense.clone();
         if level > 0 {
@@ -71,10 +86,8 @@ pub fn layer(shape: &Shape, s: &Support, width: f64) -> SupportLayer {
             let (walls, rest) = rings(&inside, 1, width);
             (out.dense_walls, inside) = (walls, rest);
         }
-        // Jede Schicht quer zur vorigen
-        let angle = if level % 2 == 0 { 90.0 } else { 0.0 };
         let density = width / s.roof_spacing.max(width);
-        out.dense_lines = lines(&inside, density, angle);
+        out.dense_lines = lines(&inside, density, across(level));
     }
     out
 }

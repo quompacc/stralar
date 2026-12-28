@@ -1,4 +1,5 @@
 use super::*;
+use crate::adaptive::trace;
 use crate::cut::cut;
 use crate::cut::tests::cuboid;
 use crate::heights;
@@ -282,7 +283,7 @@ fn nothing_sticks_out_over_the_edge_it_stands_on() {
             out.bounds()
         );
         for i in first + 1..75 - s.roof - 1 {
-            let held = layers[i - 1].area.grown(step);
+            let held = layers[i - 1].area.without_slits(1.1).grown(step);
             let out = layers[i].area.minus(&held).area();
             assert!(out < 0.05, "gap {gap}, layer {i}: {out} mm² too far out");
         }
@@ -290,4 +291,25 @@ fn nothing_sticks_out_over_the_edge_it_stands_on() {
         let top = &layers[if gap > 0.0 { 73 } else { 74 }].area;
         assert!(roof.minus(top).area() < 1.0, "the roof is not held");
     }
+}
+
+/// Die dichte Schicht liegt fast überall auf, statt zwischen den Ästen durchzuhängen.
+#[test]
+fn the_crowns_close_the_ceiling() {
+    let cuts = table();
+    let s = Support::default();
+    let layers = run(&cuts, &s);
+    let first = layers.iter().position(|l| !l.dense.is_empty()).unwrap();
+    let below = &layers[first - 1];
+    let walls = below.walls.iter().flat_map(Wall::pieces);
+    let walls = walls.map(|([a, b], [v, w])| trace(a, b, v / 2.0, w / 2.0));
+    let lines = below.lines.iter().flat_map(|l| l.windows(2));
+    let lines = lines.map(|w| trace(w[0], w[1], 0.2, 0.2));
+    let held: Vec<Region> = walls.chain(lines).collect();
+    let free = layers[first].dense.minus(&Region::all(&held).grown(0.6));
+    let share = free.area() / layers[first].dense.area();
+    assert!(
+        share < 0.03,
+        "{share:.3} hangs more than 0.6 mm from its hold"
+    );
 }

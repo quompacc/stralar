@@ -171,6 +171,9 @@ deshalb senkrechte Schlitze. Auf dem X1 Carbon sind die Stämme seitdem geschlos
   liegen auf der Winkelhalbierenden. Was dann noch frei ist, füllt eine kurze Raupe. Sie läuft längs
   durch den Schwerpunkt der Lücke. Raupen reichen bis an die Stirnseite. Zwei Schilder auf dem X1 Carbon zeigten:
   Lücken ab 0,15 mm schließen sich beim Drucken nicht zuverlässig.
+- **Volle Flächen nur, wo sie nützen** (`surfaces.rs`): An Schrägen bekam jede Schicht einen 1,3 mm breiten vollen Streifen,
+  und schmale Schalen unter den Wänden wurden voll. An der Figur waren das 16,1 g statt 7,4 g, die auch Bambu Studio braucht.
+  Jetzt sind es 6,5 g. Figur ohne Stützen: 30,2 statt 38,0 g, 105 statt 133 min. An echten Absätzen bleibt der Streifen.
 - **Dünne Zapfen behalten ihre Wand** (`is_round` in `walls.rs`): Ein Filter gegen übereinanderliegende Wege maß die mittlere
   Breite. Bei runden Stellen ist sie halb so groß wie der Durchmesser, und Zapfen um 1 mm fehlten in einzelnen Schichten ganz.
 - **Keine Krümel**: An einer feinen Figur (1,3 Millionen Dreiecke) war fast die Hälfte aller vollen Bahnen

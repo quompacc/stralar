@@ -53,8 +53,11 @@ impl Surfaces {
     }
 }
 
-/// So weit reicht volle Fläche an Absätzen unter das Teil darüber, in Bahnbreiten.
+/// So weit reicht volle Fläche an Absätzen unter das Teil darüber, in Bahnbreiten. Schmalere
+/// Stufen gehören zu einer Schräge, dort tragen die Wände.
 const FOUNDATION: f64 = 3.0;
+/// Schmalere Streifen von Decke und Boden bleiben Füllung, in Bahnbreiten.
+const SHELL: f64 = 3.0;
 /// Schmalere Überhänge sind Absätze, keine Brücken, in Bahnbreiten.
 const BRIDGE: f64 = 3.0;
 
@@ -104,9 +107,21 @@ pub fn surfaces(
         let up = reach(i..n, heights, p.top_layers, p.layer_height);
         let shell = Region::all(below[i + 1 - down..=i].iter().chain(&above[i..i + up]));
         let shell = shell.within(mine);
+        // An steilen Flächen ist die Schale schmal und liegt ganz unter den Wänden. Voll bleibt
+        // sie dort nur, wo über oder unter dieser Schicht gar nichts vom Teil ist
+        let none = Region::default();
+        let bare = |k: Option<usize>| shell.minus(k.and_then(|k| outlines.get(k)).unwrap_or(&none));
+        let open = bare(i.checked_sub(1)).plus(&bare(Some(i + 1)));
+        let wide = shell.without_narrow(SHELL * w).within(&shell);
+        let shell = wide.plus(&open);
         let rest = mine.minus(&shell);
         let step = if p.top_layers + p.bottom_layers > 0 {
-            rest.within(&above[i].grown(FOUNDATION * w))
+            {
+                let ledge = above[i].without_narrow(FOUNDATION * w);
+                // Eine Wand kann ihn teilen, dann gehört auch das schmale Stück dahinter dazu
+                let ledge = above[i].within(&ledge.grown(FOUNDATION * w));
+                rest.within(&ledge.grown(FOUNDATION * w))
+            }
         } else {
             Region::default()
         };
@@ -224,6 +239,20 @@ mod tests {
         };
         assert!(slope(0.3) < 1e-6);
         assert!(slope(0.6) > 1.0);
+    }
+
+    #[test]
+    fn a_steep_slope_stays_filling_but_a_ledge_is_solid() {
+        // Je Schicht um `by` kleiner, zuletzt gemessen in der Mitte des Stapels
+        let solid = |outlines: Vec<Region>| {
+            let s = &run(&outlines, &Params::default())[7];
+            Region::all(s.full()).area() / s.sparse.area()
+        };
+        let slope = (0..16).map(|i| square(0.0, 0.0, 40.0).grown(-0.1 * f64::from(i)));
+        let steep = solid(slope.collect());
+        assert!(steep < 0.02, "{steep}");
+        let ledge = (0..16).map(|i| square(0.0, 0.0, if i < 8 { 40.0 } else { 30.0 }));
+        assert!(solid(ledge.collect()) > 0.5);
     }
 
     #[test]

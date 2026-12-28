@@ -96,9 +96,9 @@ fn a_tree_is_thick_below_and_fine_above() {
     let count = |i: usize| l[i].area.islands().len();
     println!("{:?}", (0..98).step_by(8).map(count).collect::<Vec<_>>());
     assert!(count(90) > 40);
-    assert!(count(1) * 4 < count(90));
+    assert!(count(1) * 2 < count(90));
     let mean = |i: usize| l[i].area.area() / count(i) as f64;
-    assert!(mean(20) > 2.5 * mean(80), "{} {}", mean(20), mean(80));
+    assert!(mean(1) > 2.5 * mean(90), "{} {}", mean(1), mean(90));
 }
 
 /// Was die Schicht `l` trägt, wenn jede um `step` überstehen darf. Ein schmaler Spalt zwischen
@@ -300,9 +300,10 @@ fn nothing_sticks_out_over_the_edge_it_stands_on() {
     }
 }
 
-/// Die dichte Schicht liegt fast überall auf, statt zwischen den Ästen durchzuhängen.
+/// Die dichte Schicht hat überall nah Halt, statt zwischen den Ästen durchzuhängen. Bei 2,2 mm
+/// hing sie im Druck sichtbar durch.
 #[test]
-fn the_crowns_close_the_ceiling() {
+fn the_branches_hold_the_ceiling_everywhere() {
     let cuts = table();
     let s = Support::default();
     let layers = run(&cuts, &s);
@@ -313,10 +314,10 @@ fn the_crowns_close_the_ceiling() {
     let lines = below.lines.iter().flat_map(|l| l.windows(2));
     let lines = lines.map(|w| trace(w[0], w[1], 0.2, 0.2));
     let laid: Vec<Region> = walls.chain(lines).collect();
-    let free = layers[first].dense.minus(&Region::all(&laid).grown(0.6));
+    let free = layers[first].dense.minus(&Region::all(&laid).grown(1.0));
     let share = free.area() / layers[first].dense.area();
     assert!(
         share < 0.03,
-        "{share:.3} hangs more than 0.6 mm from its hold"
+        "{share:.3} hangs more than 1 mm from its hold"
     );
 }

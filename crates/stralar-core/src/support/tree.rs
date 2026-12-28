@@ -15,30 +15,30 @@ use crate::cut::Cut;
 use crate::region::{Region, Spot, disk};
 use crate::thin::{along, far, minus};
 
-/// Abstand der Zweige unter einer dichten Schicht. Sie überspannt das.
-const SPACING: f64 = 2.8;
-/// Radius eines Zweigs an der Spitze. Zum Ast wird er erst auf dem Weg nach unten.
-const TWIG: f64 = 0.5;
-/// So weit reicht das Blatt an der Spitze eines Zweigs. Damit treffen sich Nachbarn, und die
-/// dichte Schicht hängt nirgends durch.
-const LEAF: f64 = 1.7;
+/// Abstand der Astspitzen unter einer dichten Schicht. Sie überspannt das.
+const SPACING: f64 = 3.4;
+/// So weit öffnet sich ein Ast an der Spitze. Nachbarn bleiben knapp getrennt, sonst würde
+/// aus den Röhren eine Platte.
+const MOUTH: f64 = 1.4;
+/// So viele Spitzen sammelt ein Stamm zügig ein. Danach läuft er ruhig nach unten.
+const GATHER: f64 = 4.0;
 /// Ohne dichte Schicht tragen die Spitzen das Teil selbst.
 const SPACING_BARE: f64 = 2.2;
 /// Radien für Spitzen, wo die volle Dicke keinen Platz hat.
 const TIPS: [f64; 2] = [0.5, 0.3];
 /// Neigung in Grad, mit der sich Äste aufeinander zu bewegen. Steiler geht es nur,
 /// wenn sie einem Hindernis ausweichen müssen.
-const CALM: f64 = 25.0;
-/// Zunahme des Radius je Millimeter Weg nach unten: vom Zweig zum Ast, danach 5°.
+const CALM: f64 = 20.0;
+/// Zunahme des Radius je Millimeter Weg nach unten: von der Spitze zum Ast, danach etwa 3°.
 const SLENDER: f64 = 0.2;
-const THICKEN: f64 = 0.0875;
+const THICKEN: f64 = 0.05;
 /// Dicker wird kein Stamm im Radius.
 const THICKEST: f64 = 10.0;
 /// Zum Druckbett hin wird der Stamm auf dieser Höhe um so viel breiter.
-const FLARE: f64 = 5.0;
+const FLARE: f64 = 4.0;
 const FLARE_BY: f64 = 1.2;
 /// So weit steht die Standfläche der ersten Schicht über.
-const FOOT: f64 = 1.5;
+const FOOT: f64 = 2.0;
 /// Durchgänge beim Glätten.
 const ROUNDS: usize = 80;
 /// Genauigkeit der Bereiche.
@@ -101,8 +101,8 @@ pub fn shapes(
             .iter()
             .filter_map(|n| Some(disk(n.at?, n.radius + flare(height, n.plate))))
             .collect();
-        (out.crown, out.below) = crown(&tree, contacts, room.steps[i], i, s);
-        out.base = Region::all(disks.iter().chain([&out.crown]))
+        let mouths = mouths(&tree, contacts, room.steps[i], i, s);
+        out.base = Region::all(disks.iter().chain([&mouths]))
             .minus(&room.closed[i])
             .minus(&out.dense)
             .without_narrow(width / 2.0);
@@ -115,18 +115,11 @@ pub fn shapes(
 }
 
 /// Trichter unter der dichten Schicht: Nach oben wird jeder Ast breiter, so schnell es die
-/// Schicht darunter trägt. Dazu, wie viele Schichten es bis zum Teil sind.
-fn crown(
-    tree: &[Vec<Node>],
-    contacts: &[Region],
-    step: f64,
-    i: usize,
-    s: &Support,
-) -> (Region, usize) {
+/// Schicht darunter trägt.
+fn mouths(tree: &[Vec<Node>], contacts: &[Region], step: f64, i: usize, s: &Support) -> Region {
     let mut all = Vec::new();
-    let mut below = usize::MAX;
     for down in 0.. {
-        let radius = LEAF - down as f64 * step;
+        let radius = MOUTH - down as f64 * step;
         let top = i + down;
         let (Some(nodes), Some(contact)) = (tree.get(top), contacts.get(top + s.roof)) else {
             break;
@@ -138,10 +131,9 @@ fn crown(
         let disks: Vec<Region> = tips.filter_map(|n| Some(disk(n.at?, radius))).collect();
         if !disks.is_empty() {
             all.push(Region::all(&disks).within(contact));
-            below = below.min(s.roof + down);
         }
     }
-    (Region::all(&all), below)
+    Region::all(&all)
 }
 
 fn flare(z: f64, plate: bool) -> f64 {
@@ -188,12 +180,7 @@ fn spread(
         let calm = most.min(h * CALM.to_radians().tan());
         let mut next: Vec<Node> = Vec::with_capacity(tree[i].len());
         for (k, node) in tree[i].iter().enumerate() {
-            // Zweige streben schnell zusammen, damit es weiter unten nur noch wenige sind
-            let calm = if node.radius < s.branch / 2.0 {
-                most
-            } else {
-                calm
-            };
+            let calm = if node.tips < GATHER { most } else { calm };
             // Bis zur Astdicke zügig, danach langsam dicker
             let full = s.branch / 2.0;
             let radius = if node.radius < full {
@@ -219,8 +206,7 @@ fn tip(room: &mut Room, i: usize, at: Spot, s: &Support, watch: Watch) -> Option
         if !plate && s.plate_only {
             break;
         }
-        let first = if s.roof > 0 { TWIG } else { s.branch / 2.0 };
-        for radius in [first.min(s.branch / 2.0)].into_iter().chain(TIPS) {
+        for radius in [s.branch / 2.0].into_iter().chain(TIPS) {
             if !room.blocked(i, radius, plate, watch)?.contains(at) {
                 return Some(Some(Node {
                     area: disk(at, 0.05),
@@ -400,8 +386,8 @@ fn spacing(s: &Support) -> f64 {
     if s.roof > 0 { SPACING } else { SPACING_BARE }
 }
 
-/// Stellen für Astspitzen: zuerst am Rand entlang, damit keine Kante frei hängt,
-/// dann im Inneren.
+/// Stellen für Astspitzen: zuerst am Rand entlang, damit keine Kante frei hängt, dann im
+/// Inneren. Was zu nah an einer früheren liegt, lässt `spread` weg.
 fn places(area: &Region, s: &Support) -> Vec<Spot> {
     let spacing = spacing(s);
     let mut out = Vec::new();
@@ -415,6 +401,14 @@ fn places(area: &Region, s: &Support) -> Vec<Spot> {
             for (i, a) in l.iter().enumerate() {
                 let b = l[(i + 1) % l.len()];
                 let length = far(*a, b);
+                if length > spacing {
+                    // Gleichmäßig von Ecke zu Ecke
+                    let count = (length / spacing).ceil();
+                    let part = |k: usize| along(*a, minus(b, *a), k as f64 / count);
+                    out.extend((0..=count as usize).map(part));
+                    left = 0.0;
+                    continue;
+                }
                 while left < length {
                     out.push(along(*a, minus(b, *a), left / length));
                     left += spacing / 2.0;
@@ -425,15 +419,22 @@ fn places(area: &Region, s: &Support) -> Vec<Spot> {
         let Some((min, max)) = edge.bounds() else {
             continue;
         };
-        let row = spacing * 0.866;
-        let rows = |v: f64| (v / row).floor() as i64;
-        for k in rows(min[1])..=rows(max[1]) + 1 {
-            let shift = if k % 2 == 0 { 0.0 } else { 0.5 };
-            let columns = |v: f64| (v / spacing - shift).floor() as i64;
-            for j in columns(min[0])..=columns(max[0]) + 1 {
-                let p = [(j as f64 + shift) * spacing, k as f64 * row];
-                if edge.contains(p) {
-                    out.push(p);
+        // Das Raster passt genau zwischen die Ränder, sonst bliebe an einer Seite ein Streifen
+        // frei. Zuletzt kommen die Mitten dazwischen dran, sie füllen, was an Bögen offen bleibt
+        let fit = |k: usize, most: f64| {
+            let count = ((max[k] - min[k]) / most).ceil().max(1.0);
+            ((max[k] - min[k]) / count, count as usize)
+        };
+        let ((wide, columns), (row, rows)) = (fit(0, spacing), fit(1, spacing * 0.866));
+        for between in [0.0, 1.0 / 3.0, 2.0 / 3.0] {
+            for k in 0..=rows {
+                let shift = if k % 2 == 0 { 0.0 } else { 0.5 } + 1.5 * between;
+                for j in 0..=columns {
+                    let x = min[0] + (j as f64 + shift) * wide;
+                    let p = [x, min[1] + (k as f64 + between) * row];
+                    if edge.contains(p) {
+                        out.push(p);
+                    }
                 }
             }
         }

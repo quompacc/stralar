@@ -44,7 +44,10 @@ fn island(region: &Region, shell: &Shell) -> Walls {
     for i in 0..shell.count {
         let width = shell.width(i);
         let wide = wide_parts(&rest, width);
-        walls.extend(rings(&wide, width / 2.0, i, width));
+        let mut round = rings(&wide, width / 2.0, i, width);
+        // Das Verkleinern und Vergrößern läuft an engen Ecken etwas über den Rand hinaus
+        round.iter_mut().for_each(|w| pull_in(w, &rest));
+        walls.extend(round);
         // Splitter an Ecken entstehen beim Verkleinern und Vergrößern von selbst
         let thin = rest.minus(&wide).without_narrow(0.1 * width);
         if !thin.is_empty() {

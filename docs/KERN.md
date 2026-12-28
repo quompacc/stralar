@@ -71,12 +71,13 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
 
 - **Was Halt braucht** (`need.rs`): alles flacher als der eingestellte Winkel. Eine einzelne kleine
   Stufe zählt nicht, eine Schräge aus vielen kleinen Stufen schon.
-- **Blätterdach** (`tree.rs`): Unter der dichten Schicht stehen feine Zweige dicht an dicht, 1 mm dick und 2,8 mm
-  auseinander. Nach unten streben sie schnell zusammen, zu Ästen und Stämmen. An der Spitze trägt jeder ein Blatt (`crown`), das sich
-  weitet, bis es die Nachbarn trifft, innen mit Linien quer zur dichten Schicht. Deren größter Abstand zum Halt sank am
-  Testteil von 2,2 auf 1,0 mm. Beim ersten Druck, mit wenigen dicken Spitzen, wurde das Dach wellig. Dicke Spitzen mit
-  breiten Kronen trugen ebenso gut, wirkten aber wie eine Platte. Am Drucker noch nicht geprüft.
-- **Tempo bei Tausenden Zweigen**: Ein Dach von 180 × 180 mm braucht 20 s. Teuer war immer der Vergleich jedes Stücks mit
+- **Verzweigung** (`tree.rs`): Unter der dichten Schicht stehen offene Röhren, 2 mm dick und höchstens 3,4 mm
+  auseinander, gleichmäßig zwischen die Ränder gespannt. Ganz oben weiten sie sich etwas (`mouths`), berühren sich aber
+  nicht. Je etwa vier laufen zügig zu einem Stamm zusammen, danach ruhiger. Wo Platz ist, entstehen so breite Bäume, neben
+  dem Teil bleiben schlanke Stämme. Der größte Abstand zum Halt sank am Testteil von 2,2 auf 1,3 mm, an 90 % der Fläche
+  sind es höchstens 0,6 mm. Verworfen: breite Kronen und feine Zweige mit Blättern. Beide trugen etwas dichter (0,8 und
+  1,0 mm), wuchsen aber schon Schichten vorher zu einer Platte zusammen. Am Drucker noch nicht geprüft.
+- **Tempo bei Tausenden Zweigen**: Ein Dach von 180 × 180 mm braucht 14 s. Teuer war immer der Vergleich jedes Stücks mit
   jedem, deshalb kommen die Umrisskästen zuerst, und Wände werden Stück für Stück gerechnet.
 - **Fester Stand** (`tree.rs`, `standing` in `mod.rs`): Endet ein Stamm auf dem Teil, sucht er dort eine Stelle für
   den ganzen Fuß. Keine Schicht steht weiter über, als ein Ast sich neigen darf. Vorher ragten Füße an Kanten in die Luft.

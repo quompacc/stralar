@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::camera::{add, cross, dot, sub};
 use crate::state::{Page, State, Tool, Way};
+use crate::tower;
 use crate::ui::{Key, Rect, rect};
 use stralar_mesh::{Coat, Hit, Point, Spot};
 
@@ -11,6 +12,11 @@ use stralar_mesh::{Coat, Hit, Point, Spot};
 pub enum Drag {
     Part {
         index: usize,
+        grab: [f32; 2],
+        height: f32,
+    },
+    /// Verschiebt den Reinigungsturm.
+    Tower {
         grab: [f32; 2],
         height: f32,
     },
@@ -122,6 +128,9 @@ impl App {
         if self.state.tool == Tool::Text && self.state.page == Page::Prepare {
             return if self.put_text() { Drag::Text } else { free };
         }
+        if let Some(drag) = self.grab_tower() {
+            return drag;
+        }
         let Some((index, at, _)) = self.under_mouse() else {
             if self.state.page == Page::Prepare {
                 self.state.selected = None;
@@ -152,6 +161,28 @@ impl App {
         }
     }
 
+    /// Der Reinigungsturm, wenn er unter der Maus liegt und kein Teil davor.
+    fn grab_tower(&mut self) -> Option<Drag> {
+        let s = &mut self.state;
+        let own = s
+            .tower
+            .shown
+            .filter(|_| s.page == Page::Prepare && s.tool == Tool::Move)?;
+        let [x, y] = self.spot(self.ui.input.mouse);
+        let (from, dir) = self.state.camera.ray(x, y, self.state.aspect);
+        let far = tower::hit(own, from, dir)?;
+        if self.under_mouse().is_some_and(|(_, _, h)| h.far < far) {
+            return None;
+        }
+        self.state.selected = None;
+        let at = add(from, dir, far);
+        let middle = [0, 1].map(|i| (own[0][i] + own[1][i]) / 2.0);
+        Some(Drag::Tower {
+            grab: [at[0] - middle[0], at[1] - middle[1]],
+            height: at[2],
+        })
+    }
+
     fn pull(&mut self, moved: [f32; 2]) {
         match &mut self.drag {
             Some(Drag::Orbit { way }) => {
@@ -171,6 +202,14 @@ impl App {
                     && self.state.selected == Some(i)
                 {
                     self.set_cut(i, at);
+                }
+            }
+            Some(Drag::Tower { grab, height }) => {
+                let (grab, height) = (*grab, *height);
+                let [x, y] = self.spot(self.ui.input.mouse);
+                let s = &mut self.state;
+                if let Some(p) = s.camera.on_plane(x, y, s.aspect, height) {
+                    s.move_tower([p[0] - grab[0], p[1] - grab[1]]);
                 }
             }
             Some(Drag::Part {

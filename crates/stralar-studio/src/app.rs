@@ -8,6 +8,7 @@ use crate::icons::Icon;
 use crate::mouse::Drag;
 use crate::state::{Ask, Page, State, Tool};
 use crate::theme::{Color, FORBIDDEN, SEAM, Theme};
+use crate::tower;
 use crate::ui::{Key, Rect, Ui, rect};
 use crate::view_side::color;
 use crate::view_tools;
@@ -60,6 +61,8 @@ pub struct App {
     painted_version: Option<(u64, u64, Tool)>,
     shown: Option<Shown>,
     seam: Option<(CutAt, Option<Beads>)>,
+    /// Der Reinigungsturm und die Größe, für die er gebaut ist.
+    tower: Option<([f32; 3], Mesh)>,
     /// Der Text, bevor er übernommen ist.
     text: Option<(Lettering, Option<Mesh>)>,
     /// Das Kamerabild, das gerade auf der Grafikkarte liegt.
@@ -107,6 +110,7 @@ impl App {
             painted_version: None,
             shown: None,
             seam: None,
+            tower: None,
             text: None,
             video: None,
         }
@@ -181,6 +185,10 @@ impl App {
                     };
                     scene.parts.push((mesh, [at[0], at[1], 0.0], c));
                 }
+                if let (Some([at, _]), Some((_, mesh))) = (s.tower.shown, &self.tower) {
+                    let [r, g, b, _] = view_preview::kind_color(Kind::Tower);
+                    scene.parts.push((mesh, at, [r, g, b, 0.6]));
+                }
                 if let Some((l, Some(mesh))) = &self.text {
                     let own = l.ink.and_then(|k| s.slots.get(usize::from(k)));
                     let [r, g, b, _] = match own {
@@ -251,6 +259,7 @@ impl App {
             }
             Page::Prepare => {
                 s.follow_bond(ui.input.down);
+                s.follow_tower();
                 view_tools::bond(ui, s, area);
                 view_tools::measured(ui, s, area);
                 if s.expert {
@@ -356,6 +365,17 @@ impl App {
         if cut != self.seam.as_ref().map(|c| c.0) {
             let color = self.ui.theme.warning;
             self.seam = cut.map(|c| (c, gfx.load_beads(&seam(&s.parts[c.1], c.2, c.3, color))));
+        }
+        let size = s.tower.shown.map(|[a, b]| sub(b, a));
+        // Beim Schieben ändert sich die Größe höchstens in der letzten Stelle
+        let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 0.01);
+        match (size, &self.tower) {
+            (Some(size), Some((old, _))) if near(size, *old) => {}
+            (Some(size), _) => {
+                let v = vertices(tower::faces(size).into_iter(), 0.0);
+                self.tower = Some((size, gfx.load_mesh(&v)));
+            }
+            (None, _) => self.tower = None,
         }
         let shown = s.tool == Tool::Text && s.lettering.on.is_some();
         if !shown {
@@ -532,3 +552,6 @@ mod device_tests;
 #[cfg(test)]
 #[path = "shelf_tests.rs"]
 mod shelf_tests;
+#[cfg(test)]
+#[path = "tower_tests.rs"]
+mod tower_tests;

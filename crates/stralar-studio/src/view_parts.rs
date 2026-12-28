@@ -13,13 +13,15 @@ pub fn card(ui: &mut Ui, s: &mut State, area: Rect) {
         return;
     }
     let t = ui.theme;
-    let room = crate::view_tools::free_until(s, area) - area.y - 16.0 - 48.0;
+    let tower = s.tower.shown;
+    let extra = if tower.is_some() { 60.0 } else { 0.0 };
+    let room = crate::view_tools::free_until(s, area) - area.y - 16.0 - 48.0 - extra;
     let shown = s.parts.len().min(8).min((room / 54.0) as usize);
     let r = rect(
         area.right() - WIDTH - 16.0,
         area.y + 16.0,
         WIDTH,
-        48.0 + shown as f32 * 54.0,
+        48.0 + shown as f32 * 54.0 + extra,
     );
     ui.panel(r, 14.0, t.surface, t.border);
     ui.text(r.x + 14.0, r.y + 23.0, 14.0, Bold, t.text, "Auf der Platte");
@@ -73,8 +75,37 @@ pub fn card(ui: &mut Ui, s: &mut State, area: Rect) {
         }
     }
     ui.pop_clip();
+    if let Some([a, b]) = tower {
+        let size: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
+        tower_row(
+            ui,
+            s,
+            rect(r.x + 8.0, list.bottom(), r.w - 16.0, 56.0),
+            size,
+        );
+    }
     if let Some(i) = gone {
         s.remove(i);
     }
     ui.block(r);
+}
+
+/// Der Reinigungsturm. Hier geht er auch an den Platz zurück, den die Rechnung wählt.
+fn tower_row(ui: &mut Ui, s: &mut State, c: Rect, size: [f32; 3]) {
+    let t = ui.theme;
+    ui.fill(rect(c.x, c.y, c.w, 1.0), 0.0, t.border);
+    let own = s.tower.at.is_some();
+    let w = if own { c.w - 122.0 } else { c.w - 20.0 };
+    let (x, y) = (c.x + 10.0, c.y + 4.0);
+    ui.text_in(x, y + 17.0, w, 14.0, Medium, t.text, "Reinigungsturm");
+    let note = if own {
+        format!("{:.0} × {:.0} × {:.0} mm", size[0], size[1], size[2])
+    } else {
+        "Zum Verschieben ziehen".into()
+    };
+    ui.text_in(x, y + 35.0, w, 12.5, Regular, t.dim, &note);
+    let back = rect(c.right() - 104.0, y + 8.0, 104.0, 34.0);
+    if own && ui.button(back, None, "Automatisch", false, true) {
+        s.free_tower();
+    }
 }

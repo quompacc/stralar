@@ -6,6 +6,7 @@ use crate::icons::Icon;
 use crate::state::{Ask, Page, State};
 use crate::theme::{Color, rgb};
 use crate::ui::{Rect, Ui, rect};
+use crate::view_result;
 use crate::view_side::{self, PAD, color, slot_name};
 use crate::widgets::ui_id;
 use stralar_engine::{Sliced, Slot};
@@ -249,7 +250,7 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
     } else {
         28.0 + sliced.problems.len().min(5) as f32 * 64.0
     };
-    let height = 186.0 + sliced.usage.len() as f32 * 34.0 + check;
+    let height = 186.0 + sliced.usage.len() as f32 * 34.0 + view_result::height(&sliced) + check;
     let up = ui.scroll(ui_id("result"), body, height);
     ui.push_clip(body);
     let (x, w) = (r.x + PAD, r.w - 2.0 * PAD);
@@ -305,7 +306,7 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
         );
         ui.text(card.right() - 14.0 - aw, cy, 13.0, Regular, t.dim, &amount);
     }
-    y = card.bottom() + 16.0;
+    y = view_result::draw(ui, &sliced, [x, card.bottom() + 12.0], w) + 4.0;
     if good {
         let c = rect(x, y, w, 76.0);
         ui.panel(c, 14.0, t.raised, t.border);

@@ -47,6 +47,8 @@ pub struct Job {
     /// Platz für alles, was kein eigenes Material hat.
     pub model_slot: usize,
     pub parts: Vec<Part>,
+    /// Gewünschte Mitte des Reinigungsturms, `None` überlässt den Platz der Rechnung.
+    pub tower_at: Option<[f32; 2]>,
 }
 
 /// Ob irgendwo Stützen aufgemalt sind. Sie gelten auch bei ausgeschalteten Stützen.
@@ -90,6 +92,11 @@ impl Job {
             }
         }
         order
+    }
+
+    /// Ob es einen Reinigungsturm gibt, sobald das Material wechselt.
+    pub fn wants_tower(&self) -> bool {
+        self.settings.is_on(Place::Process, "enablePrimeTower") && self.tool_order().len() > 1
     }
 
     /// Gründe, aus denen dieser Druck gar nicht erst gerechnet wird.

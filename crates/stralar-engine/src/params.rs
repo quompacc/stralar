@@ -290,8 +290,7 @@ impl Job {
 
     fn tower(&self) -> Option<Tower> {
         let s = &self.settings;
-        let more = self.tool_order().len() > 1;
-        if !more || !s.is_on(Process, "enablePrimeTower") {
+        if !self.wants_tower() {
             return None;
         }
         let bed = &self.printer.bed_size;
@@ -310,6 +309,7 @@ impl Job {
             iron: s.is_on(Process, "primeTowerFlatIroning"),
             bed: [bed.x, bed.y].map(f64::from),
             excluded: corner.map(|p| p.map(f64::from)).collect(),
+            at: self.tower_at.map(|p| p.map(f64::from)),
         })
     }
 

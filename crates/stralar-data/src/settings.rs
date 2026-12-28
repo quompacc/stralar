@@ -82,6 +82,11 @@ fn fields() -> impl Iterator<Item = &'static Field> {
         .flat_map(|g| &g.fields)
 }
 
+/// Eine einzelne Einstellung.
+pub fn field(place: Place, key: &str) -> Option<&'static Field> {
+    fields().find(|f| f.id() == (place, key))
+}
+
 impl Field {
     pub fn id(&self) -> (Place, &str) {
         (self.place, &self.key)

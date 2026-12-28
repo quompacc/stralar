@@ -58,6 +58,7 @@ pub fn job(printer: &'static Printer) -> Job {
         slots: vec![find("PETG"), find("PLA")],
         model_slot: 0,
         parts: vec![part],
+        tower_at: None,
     }
 }
 

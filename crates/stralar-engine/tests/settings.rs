@@ -275,23 +275,78 @@ fn wrong(f: &Field, plain: &str) -> Vec<String> {
     bad
 }
 
+/// Verteilt die Arbeit an allen Einstellungen auf mehrere Fäden.
+fn for_all(work: impl Fn(&Field) -> Vec<String> + Sync) -> Vec<String> {
+    let groups = tabs().iter().flat_map(|t| &t.groups);
+    let all: Vec<&Field> = groups.flat_map(|g| &g.fields).collect();
+    std::thread::scope(|scope| {
+        let hands: Vec<_> = all
+            .chunks(all.len().div_ceil(6))
+            .map(|part| scope.spawn(|| part.iter().flat_map(|f| work(f)).collect::<Vec<_>>()))
+            .collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    })
+}
+
 #[test]
 fn every_setting_changes_the_print() {
     let plain = code(&base()).unwrap();
-    let groups = tabs().iter().flat_map(|t| &t.groups);
-    let all: Vec<&Field> = groups.flat_map(|g| &g.fields).collect();
-    let bad: Vec<String> = std::thread::scope(|scope| {
-        let hands: Vec<_> = all
-            .chunks(all.len().div_ceil(6))
-            .map(|part| {
-                scope.spawn(|| {
-                    part.iter()
-                        .flat_map(|f| wrong(f, &plain))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    let bad = for_all(|f| wrong(f, &plain));
+    assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Was die Oberfläche ausblendet, ändert am Druck wirklich nichts.
+#[test]
+fn a_waiting_setting_changes_nothing() {
+    let mut bases = [base(), base()];
+    // Einmal mit Stützen und einmal ohne, dazu alles aus, woran etwas hängen kann
+    bases[1].settings.set(Support, "enabled", json!(false));
+    for b in &mut bases {
+        for (key, off) in [
+            ("ironingType", json!("no_ironing")),
+            ("fuzzySkin", json!("none")),
+            ("seamSlopeType", json!("none")),
+            ("wallGenerator", json!("arachne")),
+            ("sparseInfillPattern", json!("grid")),
+            ("brimWidth", json!(0)),
+        ] {
+            b.settings.set(Process, key, off);
+        }
+        for key in [
+            "enableCircleCompensation",
+            "enableArcFitting",
+            "alternateInfillAngles",
+            "reduceCrossingWall",
+            "layerTimeSmoothing",
+            "enableHeightSlowdown",
+            "detectOverhangWall",
+            "enableOverhangSpeed",
+            "enablePrimeTower",
+        ] {
+            b.settings.set(Process, key, json!(false));
+        }
+    }
+    let plain = bases.each_ref().map(|b| code(b).unwrap());
+    let waits = std::sync::atomic::AtomicUsize::new(0);
+    let bad = for_all(|f| {
+        let mut bad = Vec::new();
+        for (b, plain) in bases.iter().zip(&plain) {
+            if b.settings.waits_for(f, false).is_none() {
+                continue;
+            }
+            waits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // Der erste und der letzte Wert genügen, der Weg im Rechner ist derselbe
+            let values = others(f, b.settings.get(f.place, &f.key));
+            for v in values.first().into_iter().chain(values.last()) {
+                let mut j = b.clone();
+                j.settings.set(f.place, &f.key, v.clone());
+                if code(&j).as_ref() != Ok(plain) {
+                    bad.push(format!("{} = {v} ändert doch etwas", f.key));
+                }
+            }
+        }
+        bad
     });
     assert!(bad.is_empty(), "{}\n{}", bad.len(), bad.join("\n"));
+    assert!(waits.into_inner() > 60);
 }

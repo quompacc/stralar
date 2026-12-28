@@ -4,6 +4,7 @@
 //! Alle Daten liegen in `data/` und entstehen durch `tools/uebernehmen.py`.
 
 mod filament;
+mod idle;
 mod own;
 mod printer;
 mod settings;

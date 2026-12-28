@@ -276,6 +276,21 @@ Bambu Studio nimmt 0,1 mm in der Höhe und 0,05 mm je Flanke. Am Drucker noch ni
 
 Die obere Hälfte kommt mit der Schnittfläche nach oben, wenn sie auch auf ihrer anderen Seite steht.
 
+## Reinigungsturm, Wechsel und Gewichte
+
+**Platz des Turms** (`tower.rs` in `core` und `studio`): Von selbst steht er so nah an den Teilen wie möglich.
+Nach der ersten Berechnung ist er beim Vorbereiten zu sehen und lässt sich ziehen. Ist sein Wunschplatz
+belegt, gesperrt oder neben der Platte, nimmt die Rechnung den nächsten freien, und das Programm sagt es.
+
+**Gewichte** (`share.rs` in `engine`): Gezählt wird, was im fertigen G-Code steht. Alles zwischen `M620` und
+`M621` ist gespült, der Rest geht nach der Art der Bahn. Die Dauer der Wechsel kommt aus denselben Fahrten.
+
+## Einstellungen, die gerade nichts bewirken
+
+`idle.rs` in `data` sagt, woran eine Einstellung hängt. Im Reiter fehlt sie so lange, in der Suche und wenn
+sie selbst geändert ist, steht dabei, worauf sie wartet. Der Test `a_waiting_setting_changes_nothing` ändert
+jede davon und vergleicht den G-Code: Es darf sich keine Zeile unterscheiden.
+
 ## Eigene Filamente und Druckprofile
 
 Ein eigenes Filament (`own.rs` in `data`) ist eine Vorlage aus der Datenbank mit Abweichungen. Sie gelten

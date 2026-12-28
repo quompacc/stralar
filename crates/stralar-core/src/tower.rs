@@ -28,6 +28,8 @@ pub struct Tower {
     pub bed: Spot,
     /// Gesperrte Ecke des Betts.
     pub excluded: Vec<Spot>,
+    /// Gewünschte Mitte. Ist dort kein Platz, wird es der nächste freie daneben.
+    pub at: Option<Spot>,
 }
 
 /// Der Turm in einer Schicht.
@@ -199,7 +201,7 @@ pub(crate) fn changes(turns: &[Vec<usize>]) -> Vec<Vec<usize>> {
     turns.iter().map(turn).collect()
 }
 
-/// Sucht den freien Platz, der dem Teil am nächsten liegt: Ecke und Größe.
+/// Sucht den freien Platz, der dem Wunsch oder sonst dem Teil am nächsten liegt: Ecke und Größe.
 fn place(plans: &[LayerPlan], t: &Tower, size: Spot) -> Option<(Spot, Spot)> {
     let mut taken: Vec<(Spot, Spot)> = Vec::new();
     let mut whole: Option<(Spot, Spot)> = None;
@@ -227,37 +229,39 @@ fn place(plans: &[LayerPlan], t: &Tower, size: Spot) -> Option<(Spot, Spot)> {
     let whole = whole?;
     let blocked = Region::new([t.excluded.clone()]);
     let room = t.brim + EDGE;
+    let gap = AWAY + t.brim;
+    let free = |a: Spot, size: Spot| {
+        let b = [a[0] + size[0], a[1] + size[1]];
+        let hits = |o: &(Spot, Spot)| (0..2).all(|k| a[k] - gap < o.1[k] && o.0[k] < b[k] + gap);
+        let box_ = [
+            [a[0] - room, a[1] - room],
+            [b[0] + room, a[1] - room],
+            [b[0] + room, b[1] + room],
+            [a[0] - room, b[1] + room],
+        ];
+        !taken.iter().any(hits) && blocked.within(&Region::new([box_.to_vec()])).is_empty()
+    };
+    let middle =
+        t.at.unwrap_or([0, 1].map(|k| (whole.0[k] + whole.1[k]) / 2.0));
     let mut best: Option<(f64, Spot, Spot)> = None;
     for size in [size, [size[1], size[0]]] {
         let steps = [0, 1].map(|k| ((t.bed[k] - size[k] - 2.0 * room) / GRID).floor());
         if steps.iter().any(|s| *s < 0.0) {
             continue;
         }
+        if t.at.is_some() {
+            let most = [0, 1].map(|k| t.bed[k] - size[k] - room);
+            let a = [0, 1].map(|k| (middle[k] - size[k] / 2.0).clamp(room, most[k]));
+            if free(a, size) {
+                return Some((a, size));
+            }
+        }
         for i in 0..=steps[0] as usize {
             for j in 0..=steps[1] as usize {
                 let a = [room + i as f64 * GRID, room + j as f64 * GRID];
-                let b = [a[0] + size[0], a[1] + size[1]];
-                let gap = AWAY + t.brim;
-                let hits =
-                    |o: &(Spot, Spot)| (0..2).all(|k| a[k] - gap < o.1[k] && o.0[k] < b[k] + gap);
-                if taken.iter().any(hits) {
-                    continue;
-                }
-                let away = [0, 1].map(|k| {
-                    let middle = (whole.0[k] + whole.1[k]) / 2.0;
-                    (a[k] + b[k]) / 2.0 - middle
-                });
+                let away = [0, 1].map(|k| a[k] + size[k] / 2.0 - middle[k]);
                 let away = away[0].hypot(away[1]);
-                if best.is_some_and(|b| b.0 <= away) {
-                    continue;
-                }
-                let box_ = [
-                    [a[0] - room, a[1] - room],
-                    [b[0] + room, a[1] - room],
-                    [b[0] + room, b[1] + room],
-                    [a[0] - room, b[1] + room],
-                ];
-                if blocked.within(&Region::new([box_.to_vec()])).is_empty() {
+                if best.is_none_or(|b| away < b.0) && free(a, size) {
                     best = Some((away, a, size));
                 }
             }

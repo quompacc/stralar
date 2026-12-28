@@ -173,6 +173,7 @@ mod tests {
             ],
             model_slot: 0,
             parts: Vec::new(),
+            tower_at: None,
         };
         let (up, down) = (flush(&job, 0, 1), flush(&job, 1, 0));
         assert!((550.0..650.0).contains(&up), "{up}");

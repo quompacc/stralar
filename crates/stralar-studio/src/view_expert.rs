@@ -233,23 +233,31 @@ fn found<'a>(group: &'a Group, search: &str) -> Vec<&'a Field> {
         .collect()
 }
 
-fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
-    let t = ui.theme;
+/// Die Gruppen des Reiters oder der Suche. Im Reiter fehlt, was gerade nichts bewirkt. Selbst
+/// Geändertes bleibt, damit es nicht vergessen geht.
+fn groups(s: &State, painted: bool) -> Vec<(String, Vec<&'static Field>)> {
     let search = s.search.trim().to_lowercase();
-    let groups: Vec<(String, Vec<&'static Field>)> = if search.is_empty() {
-        tabs()[s.tab - 1]
-            .groups
-            .iter()
-            .map(|g| (g.name.clone(), g.fields.iter().collect()))
+    let useful = |f: &&'static Field| {
+        s.settings.is_changed(f.place, &f.key) || s.settings.waits_for(f, painted).is_none()
+    };
+    let all: Vec<(String, Vec<_>)> = if search.is_empty() {
+        let own = tabs()[s.tab - 1].groups.iter();
+        own.map(|g| (g.name.clone(), g.fields.iter().filter(useful).collect()))
             .collect()
     } else {
         tabs()
             .iter()
             .flat_map(|tab| tab.groups.iter().map(move |g| (tab, g)))
             .map(|(tab, g)| (format!("{}, {}", tab.name, g.name), found(g, &search)))
-            .filter(|(_, f)| !f.is_empty())
             .collect()
     };
+    all.into_iter().filter(|(_, f)| !f.is_empty()).collect()
+}
+
+fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
+    let t = ui.theme;
+    let painted = stralar_engine::paints_support(&s.parts);
+    let groups = groups(s, painted);
     let height = groups
         .iter()
         .map(|(_, f)| 46.0 + f.len() as f32 * LINE)
@@ -274,7 +282,8 @@ fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
         y += 44.0;
         for f in list {
             if y > r.y - LINE && y < r.bottom() {
-                field(ui, s, f, rect(r.x + PAD, y, r.w - 2.0 * PAD, LINE));
+                let waits = s.settings.waits_for(f, painted);
+                field(ui, s, f, waits, rect(r.x + PAD, y, r.w - 2.0 * PAD, LINE));
             }
             y += LINE;
         }
@@ -283,7 +292,8 @@ fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
     ui.pop_clip();
 }
 
-fn field(ui: &mut Ui, s: &mut State, f: &'static Field, r: Rect) {
+/// `waits` nennt die Einstellung, ohne die diese nichts bewirkt.
+fn field(ui: &mut Ui, s: &mut State, f: &'static Field, waits: Option<String>, r: Rect) {
     let t = ui.theme;
     let mine = id(&f.key, usize::from(f.place == Place::Support));
     let changed = s.settings.is_changed(f.place, &f.key);
@@ -304,15 +314,14 @@ fn field(ui: &mut Ui, s: &mut State, f: &'static Field, r: Rect) {
         }
         x += 26.0;
     }
-    ui.text_in(
-        x,
-        r.y + LINE / 2.0,
-        control.x - x - 8.0,
-        14.0,
-        Regular,
-        t.text,
-        &f.name,
-    );
+    let (y, room) = (r.y + LINE / 2.0, control.x - x - 8.0);
+    if let Some(name) = waits {
+        let note = format!("Wirkt erst mit „{name}“");
+        ui.text_in(x, y - 8.0, room, 14.0, Regular, t.dim, &f.name);
+        ui.text_in(x, y + 10.0, room, 12.0, Regular, t.dim, &note);
+    } else {
+        ui.text_in(x, y, room, 14.0, Regular, t.text, &f.name);
+    }
     match f.kind {
         Kind::Number => {
             let shown = f.show(s.settings.number(f.place, &f.key));
@@ -394,5 +403,31 @@ fn field(ui: &mut Ui, s: &mut State, f: &'static Field, r: Rect) {
                 s.set(f.place, &f.key, json!(i));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_does_nothing_is_hidden_but_can_be_found() {
+        let mut s = State::new();
+        s.tab = 1 + tabs().iter().position(|t| t.name == "Stützen").unwrap();
+        let keys = |s: &State| -> Vec<&str> {
+            let all = groups(s, false).into_iter().flat_map(|g| g.1);
+            all.map(|f| f.key.as_str()).collect()
+        };
+        s.set(Place::Support, "enabled", json!(false));
+        assert_eq!(keys(&s), ["enabled", "raftLayers"]);
+        // Selbst geändert bleibt es da
+        s.set(Place::Support, "expansion", json!(1.5));
+        assert_eq!(keys(&s), ["enabled", "expansion", "raftLayers"]);
+        s.search = "Astdicke".into();
+        assert_eq!(keys(&s), ["treeSupportBranchDiameter"]);
+        s.search.clear();
+        s.set(Place::Support, "enabled", json!(true));
+        s.set(Place::Support, "type", json!("tree"));
+        assert!(keys(&s).contains(&"treeSupportBranchDiameter"));
     }
 }

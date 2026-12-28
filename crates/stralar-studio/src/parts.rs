@@ -9,8 +9,8 @@ use stralar_mesh::{Brush, Coat, Hit, Mark, Part, Point, load_3mf, load_stl};
 /// Wie viele Schritte sich zurücknehmen lassen.
 const STEPS: usize = 50;
 
-/// Die Teile vor einer Änderung. Die Netze selbst werden dabei nicht kopiert.
-type Before = (Vec<Part>, Option<usize>);
+/// Die Teile, die Auswahl und der Platz des Reinigungsturms vor einer Änderung. Die Netze selbst werden dabei nicht kopiert.
+type Before = (Vec<Part>, Option<usize>, Option<[f32; 2]>);
 
 /// Was sich zurücknehmen und wiederholen lässt.
 #[derive(Default)]
@@ -35,7 +35,8 @@ impl History {
 impl State {
     pub fn remember(&mut self) {
         let h = &mut self.history;
-        h.past.push((self.parts.clone(), self.selected));
+        h.past
+            .push((self.parts.clone(), self.selected, self.tower.at));
         if h.past.len() > STEPS {
             h.past.remove(0);
         }
@@ -65,8 +66,10 @@ impl State {
         }
     }
 
-    fn bring_back(&mut self, (parts, selected): Before) -> Before {
-        let now = (std::mem::replace(&mut self.parts, parts), self.selected);
+    fn bring_back(&mut self, (parts, selected, tower): Before) -> Before {
+        let parts = std::mem::replace(&mut self.parts, parts);
+        let now = (parts, self.selected, self.tower.at);
+        self.tower.at = tower;
         self.selected = selected;
         self.partner = None;
         self.history.going = None;
@@ -150,7 +153,7 @@ impl State {
     fn blocked(&self) -> Vec<Area> {
         let corner = &self.printer.bed_exclude_area;
         let edge = |i: usize, f: fn(f32, f32) -> f32| corner.iter().map(|p| p[i]).reduce(f);
-        match (
+        let mut out = match (
             edge(0, f32::min),
             edge(1, f32::min),
             edge(0, f32::max),
@@ -158,7 +161,15 @@ impl State {
         ) {
             (Some(a), Some(b), Some(c), Some(d)) => vec![[a, b, c, d]],
             _ => Vec::new(),
+        };
+        // Von selbst weicht der Turm den Teilen aus, von Hand gestellt bleibt er stehen
+        if let ([a, b], true) = (
+            self.tower.shown.unwrap_or_default(),
+            self.tower.at.is_some(),
+        ) {
+            out.push([a[0] - GAP, a[1] - GAP, b[0] + GAP, b[1] + GAP]);
         }
+        out
     }
 
     /// Abstand zwischen Teilen. Teil für Teil muss der Druckkopf dazwischenpassen.

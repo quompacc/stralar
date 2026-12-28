@@ -6,6 +6,7 @@ use crate::cutting::{Bond, Keep};
 use crate::device::Device;
 use crate::parts::History;
 use crate::shelf::{Pick, Shelf};
+use crate::tower::Tower;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -95,6 +96,7 @@ pub struct State {
     pub cut_at: Option<f32>,
     pub cut_keep: Keep,
     pub bond: Bond,
+    pub tower: Tower,
     /// Was der Pinsel aufträgt, `None` wischt weg.
     pub brush: Option<Mark>,
     /// Durchmesser in mm.
@@ -179,6 +181,7 @@ impl State {
             cut_at: None,
             cut_keep: Keep::Both,
             bond: Bond::default(),
+            tower: Tower::default(),
             brush: Some(Mark::Here),
             brush_size: 6.0,
             brush_way: Way::Brush,
@@ -240,6 +243,7 @@ impl State {
 
     /// Ein Teil liegt woanders, seine Form ist dieselbe.
     pub fn moved(&mut self) {
+        self.forget_tower();
         self.measured.clear();
         self.lettering.on = None;
         self.changed();
@@ -255,6 +259,7 @@ impl State {
         self.printer = printer;
         // Die alten Plätze gehören zu einer anderen Platte
         self.history = History::default();
+        self.tower = Tower::default();
         let near = compatible(printer)
             .into_iter()
             .find(|p| p.short_name() == self.process.short_name())
@@ -404,6 +409,7 @@ impl State {
             slots: self.slots.clone(),
             model_slot: self.model_slot,
             parts: self.parts.clone(),
+            tower_at: self.tower.at,
         }
     }
 
@@ -437,9 +443,10 @@ impl State {
                 self.layer = s.program.layers.len().saturating_sub(1);
                 self.within = 1.0;
                 self.by_material = self.job().colors().len() > 1;
-                self.sliced = Some(Arc::new(s));
                 // Ein Hinweis von vorher ist damit erledigt
-                self.message = None;
+                let dodged = self.keep_tower(s.tower);
+                self.message = dodged.then(|| "Der Reinigungsturm ist ausgewichen".into());
+                self.sliced = Some(Arc::new(s));
                 self.page = Page::Preview;
             }
             Err(Error::Cancelled) => {}

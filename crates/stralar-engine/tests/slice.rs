@@ -10,7 +10,7 @@ use stralar_data::{
     Place::{Process, Support},
     Printer, printers,
 };
-use stralar_engine::{Error, Job, Progress, slice};
+use stralar_engine::{Error, Job, Progress, Purpose, slice};
 use stralar_gcode::Kind;
 use stralar_mesh::{Brush, Coat, Mark, Part};
 
@@ -163,6 +163,46 @@ fn a_second_material_is_changed_flushed_and_primed() {
     }
     assert_eq!(s.usage.len(), 2);
     assert!(s.usage.iter().all(|u| u.millimetres > 100.0));
+    // Nach Zweck gewogen ist es genauso viel
+    let whole: f64 = s.usage.iter().filter_map(|u| u.grams).sum();
+    let shares: f64 = s.purposes.iter().map(|p| p.1).sum();
+    assert!((whole - shares).abs() < 0.05, "{whole} {shares}");
+    let names: Vec<Purpose> = s.purposes.iter().map(|p| p.0).collect();
+    assert_eq!(names, Purpose::ALL);
+    let flushed = s.purposes[3].1;
+    assert!((0.2..3.0).contains(&flushed), "{flushed}");
+    assert_eq!(s.swaps.count, 2);
+    let each = s.swaps.seconds / 2.0;
+    assert!(
+        each >= job.printer.exchange.seconds && each < 150.0,
+        "{each}"
+    );
+    assert!(s.swaps.seconds < s.seconds);
+}
+
+/// Der Turm steht, wo man ihn haben will, und weicht Teilen aus.
+#[test]
+fn the_tower_goes_where_it_is_wanted() {
+    let mut job = two_materials(printer("bbl-x1-carbon-0.4"));
+    let middle = |job: &Job| {
+        let s = slice(job, &Progress::default()).unwrap();
+        assert_eq!(s.problems, []);
+        let [a, b] = s.tower.unwrap();
+        [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
+    };
+    job.tower_at = Some([200.0, 60.0]);
+    let [x, y] = middle(&job);
+    assert!((x - 200.0).abs() < 0.5 && (y - 60.0).abs() < 0.5, "{x} {y}");
+    // Mitten im Teil geht es nicht, dann eben daneben
+    let part = job.parts[0].at;
+    job.tower_at = Some(part);
+    let [x, y] = middle(&job);
+    let b = job.parts[0].bounds();
+    assert!(x < b.min[0] || x > b.max[0] || y < b.min[1] || y > b.max[1]);
+    // Und neben der Platte auch nicht
+    job.tower_at = Some([-50.0, 900.0]);
+    let [x, y] = middle(&job);
+    assert!(x > 0.0 && y < 256.0, "{x} {y}");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Ergebnis einer Berechnung: Zeit, Verbrauch und Prüfung.
 
-use crate::change::{flush_length, flushes_itself};
 use crate::job::Job;
+use crate::share::{Purpose, Swaps, swaps, tower, usage};
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -92,6 +92,11 @@ pub struct Sliced {
     /// Druckzeit ohne Aufheizen und die übrigen Abläufe davor und danach.
     pub seconds: f64,
     pub usage: Vec<Usage>,
+    /// Gewicht nach Zweck, nur was vorkommt. Leer, wenn ein Material keine Dichte hat.
+    pub purposes: Vec<(Purpose, f64)>,
+    pub swaps: Swaps,
+    /// Platz des Reinigungsturms mit seinem Rand: kleinste und größte Ecke.
+    pub tower: Option<[[f32; 3]; 2]>,
     /// So oft fängt der Druck unten an. Mehr als 1 heißt: Teil für Teil.
     pub turns: usize,
     /// Leer heißt: darf gedruckt werden.
@@ -114,8 +119,11 @@ pub(crate) fn finish(job: &Job, raw: &str, tools: &[usize], tell: &dyn Fn(f64)) 
     time(&mut program, &machine);
     tell(0.85);
     let problems = check(&gcode, &program, &limits(job));
-    let usage = usage(job, &program, tools);
+    let (usage, purposes) = usage(job, &program, tools);
     Sliced {
+        swaps: swaps(job, &program),
+        tower: tower(&program),
+        purposes,
         gcode,
         program,
         seconds,
@@ -144,46 +152,4 @@ fn limits(job: &Job) -> Limits {
         head: [job.printer.clearance.radius, job.printer.clearance.rods],
         needs_home: true,
     }
-}
-
-fn usage(job: &Job, program: &Program, tools: &[usize]) -> Vec<Usage> {
-    let mut used = vec![0.0f64; tools.len()];
-    for m in &program.moves[program.body.clone()] {
-        if let Some(u) = used.get_mut(usize::from(m.tool)) {
-            *u += f64::from(m.extruded);
-        }
-    }
-    if flushes_itself(job.printer) {
-        let body = &program.moves[program.body.clone()];
-        for w in body.windows(2).filter(|w| w[0].tool != w[1].tool) {
-            let [from, to] = [0, 1].map(|i| usize::from(w[i].tool));
-            if let (Some(a), Some(b)) = (tools.get(from), tools.get(to)) {
-                used[to] += flush_length(job, *a, *b);
-            }
-        }
-    }
-    tools
-        .iter()
-        .zip(used)
-        .filter(|(_, mm)| *mm > 0.0)
-        .map(|(slot, mm)| {
-            let v = job.slots[*slot].filament().for_printer(&job.printer.id);
-            let area = v.map_or(2.405, |v| {
-                v.filament_diameter.powi(2) * std::f64::consts::FRAC_PI_4
-            });
-            let grams = v
-                .and_then(|v| v.density)
-                .filter(|d| *d > 0.0)
-                .map(|d| mm.max(0.0) * area * d / 1000.0);
-            let price = grams
-                .zip(v.and_then(|v| v.price).filter(|p| *p > 0.0))
-                .map(|(g, p)| g * p / 1000.0);
-            Usage {
-                slot: *slot,
-                millimetres: mm.max(0.0),
-                grams,
-                price,
-            }
-        })
-        .collect()
 }

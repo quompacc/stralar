@@ -85,6 +85,11 @@ fn overhang(
     let real = outlines[t].minus(&outlines[low].grown(reach + NOISE));
     let wide = over.without_narrow(width);
     let narrow = over.minus(&wide).within(&real.grown(step));
+    // Ein Zipfel, der hier erst anfängt, schwebt, auch wenn weiter unten eine Wand nah ist.
+    // Nur was an ihr klebt, weil sich die Bahnen berühren, hält so
+    let own = outlines[t].islands().into_iter();
+    let loose = own.filter(|r| r.grown(width).within(&outlines[t - 1]).is_empty());
+    let narrow = narrow.plus(&Region::all(&loose.collect::<Vec<_>>()).within(&over));
     // Streifen unter Schrägen sind schmaler als eine Bahn. Etwas breiter reichen sie an
     // den nächsten heran und werden zusammen eine Fläche
     let mut found = wide.plus(&narrow.grown(1.2 * width));

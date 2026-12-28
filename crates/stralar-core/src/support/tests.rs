@@ -321,3 +321,64 @@ fn the_branches_hold_the_ceiling_everywhere() {
         "{share:.3} hangs more than 1 mm from its hold"
     );
 }
+
+/// Sockel `base` × `base` × 6 mm mit Mast in der Mitte und einem Arm ab `z`.
+fn mast(base: f64, z: f64) -> Vec<Cut> {
+    let (b, z) = (base as f32, z as f32);
+    let m = b / 2.0;
+    let mut t = cuboid([0.0, 0.0, 0.0], [b, b, 6.0]);
+    t.extend(cuboid([m - 2.0, m - 2.0, 6.0], [m + 2.0, m + 2.0, z]));
+    t.extend(cuboid([m - 2.0, m - 2.0, z], [m + 12.0, m + 2.0, z + 2.0]));
+    slices(&t, f64::from(z) + 2.0)
+}
+
+/// Schicht, die knapp über `z` liegt.
+fn at(cuts: &[Cut], z: f64) -> usize {
+    cuts.iter().position(|c| c.z > z).unwrap()
+}
+
+#[test]
+fn trunks_pass_the_part_on_their_way_to_the_plate() {
+    // Vom Arm bis neben den Sockel sind es 8 mm zur Seite bei 34 mm Höhe
+    let (cuts, s) = (mast(40.0, 40.0), Support::default());
+    let layers = run(&cuts, &s);
+    sound(&cuts, &layers, &s);
+    let over = |z: f64| layers[at(&cuts, z)].area.within(&square(0.0, 0.0, 40.0));
+    assert!(!layers[0].area.is_empty());
+    assert!(over(6.5).is_empty(), "{:?}", over(6.5).bounds());
+}
+
+#[test]
+fn a_trunk_on_a_slope_keeps_its_whole_foot() {
+    // Unter dem Arm fällt der Sockel nach rechts ab, und zum Druckbett ist es zu weit
+    let mut t = cuboid([0.0, 0.0, 0.0], [120.0, 120.0, 2.0]);
+    for k in 0..40 {
+        let (k, z) = (k as f32, 2.0 + 0.2 * k as f32);
+        t.extend(cuboid([0.0, 0.0, z], [82.0 - 0.6 * k, 120.0, z + 0.2]));
+    }
+    t.extend(cuboid([50.0, 58.0, 10.0], [54.0, 62.0, 30.0]));
+    t.extend(cuboid([50.0, 58.0, 30.0], [72.0, 62.0, 32.0]));
+    let (cuts, s) = (slices(&t, 32.0), Support::default());
+    let layers = run(&cuts, &s);
+    sound(&cuts, &layers, &s);
+    let stands: f64 = (2..at(&cuts, 11.0))
+        .map(|i| {
+            let new = layers[i].area.minus(&layers[i - 1].area);
+            new.within(&cuts[i - 2].region).area()
+        })
+        .sum();
+    let above = layers[at(&cuts, 12.0)].area.area();
+    assert!(stands > 0.9 * above, "{stands} of {above}");
+}
+
+#[test]
+fn a_tooth_next_to_a_wall_is_held() {
+    // Es fängt in der Luft an, die Wand daneben trägt es noch nicht
+    let mut t = cuboid([0.0, 0.0, 0.0], [5.0, 10.0, 16.0]);
+    t.extend(cuboid([5.8, 4.0, 10.0], [6.1, 4.6, 16.0]));
+    t.extend(cuboid([0.0, 0.0, 16.0], [6.1, 10.0, 18.0]));
+    let cuts = slices(&t, 18.0);
+    let layers = run(&cuts, &Support::default());
+    let below = &layers[at(&cuts, 10.1) - 2].area;
+    assert!(below.contains([5.95, 4.3]), "{:?}", below.bounds());
+}

@@ -100,7 +100,7 @@ impl Region {
     /// Wie [`Self::grown`], aber mit runden Ecken. Für Bereiche, die Schicht für Schicht
     /// weiterwachsen.
     pub fn rounded(&self, by: f64, detail: f64) -> Region {
-        if self.is_empty() || by <= 0.0 {
+        if self.is_empty() || by == 0.0 {
             return self.clone();
         }
         let (join, end) = (JoinType::Round, EndType::Polygon);

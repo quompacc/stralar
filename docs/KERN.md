@@ -81,6 +81,15 @@ nach eigener Angabe fehlerhaft, mit vielen Abhängigkeiten.
   jedem, deshalb kommen die Umrisskästen zuerst, und Wände werden Stück für Stück gerechnet.
 - **Fester Stand** (`tree.rs`, `standing` in `mod.rs`): Endet ein Stamm auf dem Teil, sucht er dort eine Stelle für
   den ganzen Fuß. Keine Schicht steht weiter über, als ein Ast sich neigen darf. Vorher ragten Füße an Kanten in die Luft.
+- **Der Weg zum Druckbett** (`room.rs`, `lower` in `tree.rs`): Stämme laufen am Teil vorbei bis auf die Platte, wenn die
+  Neigung es hergibt. An der Figur mit 200 Astspitzen verloren vorher 23 Stämme diesen Weg und landeten auf dem Sockel, jetzt
+  keiner. Drei Gründe: Gesperrte Bereiche schrumpften mit spitzen Ecken und gaben dort bis zum Doppelten frei, es gab keine
+  Reserve für Rundungsfehler (`FLIGHT`), und verschmolzene Äste behielten nur einen Splitter Spielraum (`LEEWAY`).
+- **Landen auf dem Teil** (`Room::firm`): Ein Stamm sucht schon über dem Boden eine Stelle für den ganzen Fuß und geht dort
+  gerade hinunter. Vorher schnitt ihn die Schräge an, unten blieb ein dünner Rest.
+- **Zipfel, die in der Luft anfangen** (`need.rs`, `carried` in `tree.rs`): Sie bekommen Halt, auch wenn eine Wand nah ist und
+  auch wenn in der Nähe schon ein Ast endet, der sie nur streift. Von 127 an der Figur sind 88 gehalten, 31 liegen näher als
+  eine Bahn an der Wand, 8 mit zusammen 0,9 mm² haben für keinen Ast Platz. Am Drucker noch nicht geprüft.
 - **Luft** (`room.rs`): über und unter jeder Stütze bleiben 0,2 mm frei, mindestens eine Schicht.
   Im alten Kern galt das nur für Säulen, Bäume klebten am Teil.
 - **Bäume** (`tree.rs`): die Methode der Einflussbereiche. Sie stammt aus Cura, auch Orca und Bambu
@@ -162,6 +171,8 @@ deshalb senkrechte Schlitze. Auf dem X1 Carbon sind die Stämme seitdem geschlos
   liegen auf der Winkelhalbierenden. Was dann noch frei ist, füllt eine kurze Raupe. Sie läuft längs
   durch den Schwerpunkt der Lücke. Raupen reichen bis an die Stirnseite. Zwei Schilder auf dem X1 Carbon zeigten:
   Lücken ab 0,15 mm schließen sich beim Drucken nicht zuverlässig.
+- **Dünne Zapfen behalten ihre Wand** (`is_round` in `walls.rs`): Ein Filter gegen übereinanderliegende Wege maß die mittlere
+  Breite. Bei runden Stellen ist sie halb so groß wie der Durchmesser, und Zapfen um 1 mm fehlten in einzelnen Schichten ganz.
 - **Keine Krümel**: An einer feinen Figur (1,3 Millionen Dreiecke) war fast die Hälfte aller vollen Bahnen
   kürzer als 0,8 mm. Raupen in Ritzen gibt es jetzt nur noch, wo man sie sieht oder die Ritze groß ist
   (`Walls::plugged`). Sicheln an Schrägen, schmaler als eine Bahn, gehen mit der Fläche daneben. Raupen, deren

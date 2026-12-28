@@ -61,7 +61,9 @@ pub fn layer(shape: &Shape, s: &Support, width: f64) -> SupportLayer {
         Kind::Tree => {
             let thick = shape.base.without_narrow(2.0 * STRONG);
             out.walls = rings(&shape.base, 1, width).0;
-            out.walls.extend(rings(&thick.grown(-width), 1, width).0);
+            // In Ecken blieben sonst einzelne Knubbel, die im hohlen Stamm hingen
+            let second = thick.grown(-width).without_narrow(STRONG);
+            out.walls.extend(rings(&second, 1, width).0);
         }
     }
     // Jede Schicht quer zur vorigen

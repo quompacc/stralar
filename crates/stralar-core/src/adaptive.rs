@@ -67,6 +67,14 @@ fn island(region: &Region, shell: &Shell) -> Walls {
             break;
         }
     }
+    // Ein Stück ohne jede Bahn fehlte in dieser Schicht, und was darauf steht, schwebte.
+    // Spitzen sind manchmal dünner, als eine Bahn breit ist
+    if walls.is_empty() {
+        walls.append(&mut plugs);
+    }
+    if walls.is_empty() && region.area() > (THINNEST * shell.outer).powi(2) {
+        walls.extend(plug(region, 0, shell.outer));
+    }
     Walls {
         walls,
         plugs,

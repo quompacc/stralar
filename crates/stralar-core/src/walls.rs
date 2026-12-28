@@ -97,17 +97,29 @@ pub(crate) fn rings(region: &Region, inset: f64, index: usize, width: f64) -> Ve
         .grown(-inset)
         .loops()
         .map(|l| Wall::ring(l, index, width))
-        .filter(|w| width_inside(w) >= width)
+        .filter(|w| width_inside(w) >= width || is_round(w, width))
         .collect()
+}
+
+/// Ob irgendwo im Ring ein Kreis mit `width` Durchmesser Platz hat. Bei runden Stellen ist die
+/// mittlere Breite nur halb so groß wie der Durchmesser, sie allein ließe dünne Zapfen weg.
+fn is_round(w: &Wall, width: f64) -> bool {
+    let mut points = w.points.clone();
+    if signed(w) < 0.0 {
+        points.reverse();
+    }
+    !Region::new([points]).grown(-width / 2.0).is_empty()
+}
+
+/// Doppelte Fläche im Ring, negativ um ein Loch.
+fn signed(w: &Wall) -> f64 {
+    let cross = |[a, b]: [Spot; 2]| a[0] * b[1] - b[0] * a[1];
+    w.pieces().map(|(ends, _)| cross(ends)).sum()
 }
 
 /// Mittlere Breite der Fläche in einem Ring.
 fn width_inside(w: &Wall) -> f64 {
-    let double: f64 = w
-        .pieces()
-        .map(|([a, b], _)| a[0] * b[1] - b[0] * a[1])
-        .sum();
-    double.abs() / w.length().max(1e-9)
+    signed(w).abs() / w.length().max(1e-9)
 }
 
 /// Wände mit fester Breite. Schmale Stellen bleiben für [`thin_gaps`] übrig.
@@ -205,6 +217,22 @@ mod tests {
             outer: 0.4,
             inner: 0.5,
             overlap: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_thin_pin_keeps_its_wall() {
+        // 0,9 bis 1,6 mm: genau dort blieb die Spitze einer Figur in manchen Schichten leer
+        for k in 0..8 {
+            let r = 0.45 + 0.05 * f64::from(k);
+            let pin = crate::region::disk([3.0, 3.0], r);
+            for walls in [
+                fixed(&pin, &shell(2)),
+                crate::adaptive::adaptive(&pin, &shell(2)),
+            ] {
+                let covered: f64 = walls.walls.iter().map(Wall::area).sum();
+                assert!(covered > 0.5 * pin.area(), "Radius {r}: {covered}");
+            }
         }
     }
 

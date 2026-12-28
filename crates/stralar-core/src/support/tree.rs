@@ -20,6 +20,10 @@ const SPACING: f64 = 3.4;
 /// So weit öffnet sich ein Ast an der Spitze. Nachbarn bleiben knapp getrennt, sonst würde
 /// aus den Röhren eine Platte.
 const MOUTH: f64 = 1.4;
+/// Diesen Anteil einer Fläche müssen Spitzen treffen, bei großen gemessen an dem, was eine
+/// Spitze trägt, in mm².
+const CARRIED: f64 = 0.2;
+const HELD_BY_ONE: f64 = 6.0;
 /// So viele Spitzen sammelt ein Stamm zügig ein. Danach läuft er ruhig nach unten.
 const GATHER: f64 = 4.0;
 /// Ohne dichte Schicht tragen die Spitzen das Teil selbst.
@@ -39,8 +43,12 @@ const FLARE: f64 = 4.0;
 const FLARE_BY: f64 = 1.2;
 /// So weit steht die Standfläche der ersten Schicht über.
 const FOOT: f64 = 2.0;
-/// Durchgänge beim Glätten.
+/// Durchgänge beim Glätten, und wie weit jeder über das Ziel hinausgeht. So kommt auch ein
+/// langer Stamm gerade.
 const ROUNDS: usize = 80;
+const EAGER: f64 = 1.8;
+/// So viel Spielraum in mm² behält ein Ast. Aus einem Splitter käme er nicht mehr heraus.
+const LEEWAY: f64 = 0.03;
 /// Genauigkeit der Bereiche.
 const DETAIL: f64 = 0.02;
 
@@ -51,6 +59,8 @@ struct Node {
     radius: f64,
     /// Kommt bis zum Druckbett.
     plate: bool,
+    /// Steht schon über seinem Platz auf dem Teil und geht nur noch gerade hinunter.
+    lands: bool,
     /// Wunschort: Mitte der Spitzen, die er trägt.
     hint: Spot,
     /// Zahl der Spitzen darüber.
@@ -83,16 +93,19 @@ pub fn shapes(
             }
         }
         // Auf dem Teil steht der Ast auf einer dichten Scheibe
+        let ends = |k: usize| {
+            let ends = tree[i - k]
+                .iter()
+                .filter(move |n| n.lands || n.below.is_none() && i > k);
+            let disks = ends.filter_map(|n| Some(disk(n.at?, n.radius + 0.5)));
+            Region::all(&disks.collect::<Vec<_>>())
+        };
         for k in 0..s.floor.min(i + 1) {
-            let ends = tree[i - k].iter().filter(|n| n.below.is_none() && i > k);
-            let disks: Vec<Region> = ends
-                .filter_map(|n| Some(disk(n.at?, n.radius + 0.5)))
-                .collect();
+            let mut disks = ends(k).minus(&room.closed[i]);
+            if let Some(g) = ground.at(i - k).filter(|_| !disks.is_empty()) {
+                disks = disks.within(&g.grown(room.steps[i] * k as f64));
+            }
             if !disks.is_empty() {
-                let mut disks = Region::all(&disks).minus(&room.closed[i]);
-                if let Some(g) = ground.at(i - k) {
-                    disks = disks.within(&g.grown(room.steps[i] * k as f64));
-                }
                 out.add_dense(&disks, k);
             }
         }
@@ -160,15 +173,29 @@ fn spread(
         // Die Äste beginnen unter den dichten Schichten
         if let Some(contact) = contacts.get(i + s.roof).filter(|c| !c.is_empty()) {
             let z = cuts[i].z;
-            for at in places(&contact.minus(&room.closed[i]), s) {
-                let near = |(t, h): &(Spot, f64)| far(*t, at).hypot(h - z) < 0.7 * spacing(s);
-                let recent = tips.iter().rev().take_while(|t| t.1 - z < spacing(s));
-                if recent.into_iter().any(near) {
+            for island in contact.minus(&room.closed[i]).islands() {
+                let places = places(&island, s);
+                let near = |(t, h): &(Spot, f64), at| far(*t, at).hypot(h - z) < 0.7 * spacing(s);
+                for at in &places {
+                    let mut recent = tips.iter().rev().take_while(|t| t.1 - z < spacing(s));
+                    if recent.any(|t| near(t, *at)) {
+                        continue;
+                    }
+                    if let Some(tip) = tip(room, i, *at, s, watch)? {
+                        tips.push((*at, z));
+                        tree[i].push(tip);
+                    }
+                }
+                // Ein Ast in der Nähe genügt nicht, wenn die Fläche nur an ihm streift
+                if carried(&island, &tips, z, s) {
                     continue;
                 }
-                if let Some(tip) = tip(room, i, at, s, watch)? {
-                    tips.push((at, z));
-                    tree[i].push(tip);
+                for at in places {
+                    if let Some(tip) = tip(room, i, at, s, watch)? {
+                        tips.push((at, z));
+                        tree[i].push(tip);
+                        break;
+                    }
                 }
             }
         }
@@ -212,6 +239,7 @@ fn tip(room: &mut Room, i: usize, at: Spot, s: &Support, watch: Watch) -> Option
                     area: disk(at, 0.05),
                     radius,
                     plate,
+                    lands: false,
                     hint: at,
                     tips: 1.0,
                     above: Vec::new(),
@@ -234,24 +262,47 @@ fn lower(
     s: &Support,
     watch: Watch,
 ) -> Option<Option<Node>> {
+    let same = |area: Region| Node {
+        area,
+        radius: node.radius,
+        plate: false,
+        lands: true,
+        hint: node.hint,
+        tips: node.tips,
+        above: Vec::new(),
+        below: None,
+        at: None,
+    };
+    if node.lands {
+        // Das Teil schneidet den Fuß zurecht, bis nichts mehr übrig ist
+        let left = node.area.minus(&room.closed[layer].grown(-node.radius));
+        return Some((!left.is_empty()).then(|| same(node.area.clone())));
+    }
+    if !node.plate && !s.plate_only {
+        let firm = node.area.within(room.firm(layer + 1, node.radius, watch)?);
+        if firm.area() > 1e-3 {
+            return Some(Some(same(firm)));
+        }
+    }
     let reach = speeds.map(|by| node.area.rounded(by, DETAIL));
     for plate in [true, false] {
         if (plate && !node.plate) || (!plate && s.plate_only) {
             continue;
         }
-        // Lieber ruhig und dünn als hastig und dick
-        for (radius, reach) in [
-            (thicker, &reach[0]),
-            (node.radius, &reach[0]),
-            (thicker, &reach[1]),
-            (node.radius, &reach[1]),
+        // Lieber ruhig und dünn als hastig und dick, aber nie in eine Sackgasse
+        for (radius, reach, least) in [
+            (thicker, &reach[0], LEEWAY),
+            (node.radius, &reach[0], LEEWAY),
+            (thicker, &reach[1], LEEWAY),
+            (node.radius, &reach[1], 1e-4),
         ] {
             let area = reach.minus(room.blocked(layer, radius, plate, watch)?);
-            if area.area() > 1e-4 {
+            if area.area() > least {
                 return Some(Some(Node {
                     area,
                     radius,
                     plate,
+                    lands: false,
                     hint: node.hint,
                     tips: node.tips,
                     above: Vec::new(),
@@ -259,6 +310,29 @@ fn lower(
                     at: None,
                 }));
             }
+        }
+    }
+    // Eng und noch kein Boden darunter: Lieber spitz zulaufen, als in der Luft zu enden
+    let least = if node.tips > 1.0 {
+        s.branch / 2.0
+    } else {
+        TIPS[1]
+    };
+    let slim = (node.radius - speeds[1]).max(least);
+    if !s.plate_only
+        && slim < node.radius
+        && node
+            .area
+            .within(room.firm(layer + 1, TIPS[1], watch)?)
+            .is_empty()
+    {
+        let area = reach[1].minus(room.blocked(layer, slim, false, watch)?);
+        if area.area() > 1e-4 {
+            return Some(Some(Node {
+                radius: slim,
+                lands: false,
+                ..same(area)
+            }));
         }
     }
     Some(None)
@@ -278,7 +352,7 @@ fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
         }
         let edge = b.area.bounds();
         let met = out.iter().enumerate().find_map(|(k, (a, bounds))| {
-            if a.plate != b.plate {
+            if a.plate != b.plate || a.lands || b.lands {
                 return None;
             }
             let (big, small) = if a.radius >= b.radius {
@@ -293,7 +367,7 @@ fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
                 return None;
             }
             let both = small.area.rounded(early, DETAIL).within(&big.area);
-            (both.area() > 1e-3).then_some((k, both, big.radius))
+            (both.area() > LEEWAY).then_some((k, both, big.radius))
         });
         let Some((k, area, radius)) = met else {
             out.push((b, edge));
@@ -347,11 +421,14 @@ fn firm(node: &Node, ground: &Region) -> Option<Region> {
 fn smooth(tree: &mut [Vec<Node>], room: &mut Room, watch: Watch) -> Option<()> {
     for round in 0..ROUNDS {
         watch.done(round as f64 / ROUNDS as f64);
-        for i in 0..tree.len().saturating_sub(1) {
+        let layers = tree.len().saturating_sub(1);
+        for i in 0..layers {
+            // Abwechselnd hinauf und hinunter, dann wandert eine Änderung gleich weiter
+            let i = if round % 2 == 0 { i } else { layers - 1 - i };
             let moved: Vec<Option<Spot>> = tree[i]
                 .iter()
                 .map(|node| {
-                    if node.above.is_empty() || (node.below.is_none() && i > 0) {
+                    if node.above.is_empty() || node.lands || (node.below.is_none() && i > 0) {
                         return None;
                     }
                     let at = node.at?;
@@ -362,7 +439,7 @@ fn smooth(tree: &mut [Vec<Node>], room: &mut Room, watch: Watch) -> Option<()> {
                     if let Some(low) = node.below.and_then(|b| tree[i - 1][b].at) {
                         goal = along(goal, minus(low, goal), 0.5);
                     }
-                    Some(along(at, minus(goal, at), 0.5))
+                    Some(along(at, minus(goal, at), EAGER))
                 })
                 .collect();
             for (node, to) in tree[i].iter_mut().zip(moved) {
@@ -380,6 +457,17 @@ fn smooth(tree: &mut [Vec<Node>], room: &mut Room, watch: Watch) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Ob die Spitzen genug von `island` tragen, damit sie nicht zur Seite kippt.
+fn carried(island: &Region, tips: &[(Spot, f64)], z: f64, s: &Support) -> bool {
+    let recent = tips.iter().rev().take_while(|t| t.1 - z < spacing(s));
+    // Was höher endet, ist hier unten nur noch der Ast selbst und trägt weniger
+    let left = recent
+        .map(|t| (t.0, MOUTH - (t.1 - z)))
+        .filter(|t| t.1 > 0.0);
+    let disks: Vec<Region> = left.map(|(at, radius)| disk(at, radius)).collect();
+    island.within(&Region::all(&disks)).area() > CARRIED * island.area().min(HELD_BY_ONE)
 }
 
 fn spacing(s: &Support) -> f64 {

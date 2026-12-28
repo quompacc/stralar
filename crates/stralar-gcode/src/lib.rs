@@ -4,6 +4,7 @@
 
 mod arcs;
 mod check;
+mod clear;
 mod progress;
 mod read;
 mod template;

@@ -1,3 +1,4 @@
+use crate::clear::collisions;
 use crate::read::Program;
 
 /// Was der Drucker darf.
@@ -7,6 +8,8 @@ pub struct Limits {
     pub bed: [f32; 3],
     /// Fläche, in die nicht gedruckt werden darf (Ecken).
     pub excluded: Vec<[f32; 2]>,
+    /// Platz um die Düse und Höhe der Führungsstangen über ihr.
+    pub head: [f32; 2],
     /// Der Startablauf muss den Drucker referenzieren.
     pub needs_home: bool,
 }
@@ -146,6 +149,7 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         }
     }
     changes(program, &mut add);
+    collisions(program, limits.head, &mut add);
     // Nach dem Druck: nicht ins Teil und nicht über den Endanschlag
     let top = program.layers.iter().map(|l| l.z).fold(0.0, f32::max);
     for m in &program.moves[program.body.end..] {
@@ -242,6 +246,7 @@ mod tests {
             printer: "Bambu Lab X1 Carbon 0.4 nozzle".into(),
             bed: [256.0, 256.0, 250.0],
             excluded: vec![[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
+            head: [68.0, 34.0],
             needs_home: true,
         }
     }
@@ -316,6 +321,40 @@ mod tests {
     fn driving_through_the_part_at_the_end_is_refused() {
         let text = program("", ";LAYER:1\nG1 Z40", "G1 Z0.6\nG0 X100 Y100");
         assert!(found(&text).iter().any(|p| p.contains("fertige Teil")));
+    }
+
+    /// Ein Quadrat von `x` an, `size` breit, bis zur Höhe `top`.
+    fn block(x: f32, size: f32, top: f32) -> String {
+        let mut out = String::new();
+        let mut z = 0.2;
+        while z < top + 0.01 {
+            let (a, b) = (x + size, 120.0 + size);
+            out += &format!(
+                ";LAYER:1\nG1 Z{z:.2}\nG0 X{x} Y120\nM83\nG1 X{a} Y120 E0.5\nG1 Y{b} E0.5\nG1 X{x} E0.5\nG1 Y120 E0.5\nM82\n"
+            );
+            z += 0.2;
+        }
+        out
+    }
+
+    #[test]
+    fn the_head_never_meets_a_finished_part() {
+        let hits = |body: &str| {
+            let all = found(&program("", body, "G91\nG1 Z60\nG90"));
+            all.iter().filter(|p| p.contains("fertiges Teil")).count()
+        };
+        let pair = |top: f32, x: f32, over: f32| {
+            let way = format!("G1 Z{over}\nG0 X{x} Y120\n");
+            block(100.0, 20.0, top) + &way + &block(x, 20.0, 20.0)
+        };
+        // Der Abstand zählt von Rand zu Rand, 68 mm müssen frei sein
+        assert_eq!(hits(&pair(10.0, 189.0, 15.0)), 0);
+        assert_eq!(hits(&pair(10.0, 180.0, 15.0)), 1);
+        // Auf dem Weg hinüber zu tief
+        assert_eq!(hits(&pair(10.0, 189.0, 5.0)), 1);
+        // Weit genug weg, aber so hoch, dass die Stangen anstoßen
+        assert_eq!(hits(&pair(36.0, 189.0, 40.0)), 1);
+        assert_eq!(hits(&pair(33.0, 189.0, 40.0)), 0);
     }
 
     #[test]

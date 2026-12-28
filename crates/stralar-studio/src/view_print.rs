@@ -11,13 +11,15 @@ use stralar_printer::Stage;
 
 const ROW: f32 = 34.0;
 const SWITCH: f32 = 44.0;
+const WARNING: f32 = 28.0;
 
 /// Platz, den [`section`] braucht.
 pub fn height(s: &State) -> f32 {
     let Some(sliced) = &s.sliced else { return 0.0 };
     let hurdles = s.hurdles().len() as f32 * 28.0;
     let switches = if hurdles > 0.0 { 0.0 } else { 3.0 * SWITCH };
-    64.0 + sliced.usage.len() as f32 * ROW + hurdles + switches + 16.0
+    let warning = if sliced.turns > 1 { WARNING } else { 0.0 };
+    64.0 + sliced.usage.len() as f32 * ROW + warning + hurdles + switches + 16.0
 }
 
 pub fn section(ui: &mut Ui, s: &mut State, r: Rect) {
@@ -49,6 +51,14 @@ pub fn section(ui: &mut Ui, s: &mut State, r: Rect) {
         y += ROW;
     }
     y += 4.0;
+    if sliced.turns > 1 {
+        // Wie hoch der Drucker beim Anhalten steigt, bestimmt er selbst. Neben fertigen Teilen
+        // könnte es zu wenig sein
+        ui.icon(Icon::Warning, r.x, y, 18.0, t.warning);
+        let text = "Teil für Teil: bitte nicht anhalten";
+        ui.text_in(r.x + 28.0, y + 9.0, r.w - 28.0, 14.0, Medium, t.text, text);
+        y += WARNING;
+    }
     let hurdles = s.hurdles();
     for text in &hurdles {
         ui.icon(Icon::Warning, r.x, y, 18.0, t.warning);

@@ -1,3 +1,4 @@
+use crate::turns;
 use stralar_data::{Filament, FilamentLibrary, Place, Plate, Printer, Process, Settings};
 use stralar_mesh::{Coat, Mark, Part};
 
@@ -106,6 +107,9 @@ impl Job {
         }
         if self.settings.is_on(Place::Process, "spiralMode") && self.colors().len() > 1 {
             return Some("Vase geht nur mit einem Material".into());
+        }
+        if let Some(why) = turns::obstacle(self) {
+            return Some(why);
         }
         for slot in self.tool_order() {
             let f = self.slots[slot].filament();

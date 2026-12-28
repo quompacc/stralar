@@ -24,7 +24,8 @@ dass sich der Druck ändert.
 | Stützen, Trennschicht | `support/` | fertig |
 | Umrandung, Rand, Ohren, Windschutz, Floß | `adhesion.rs` | fertig |
 | Naht, auch schräg | `seam.rs`, `order.rs` | fertig |
-| Reihenfolge und Fahrwege | `order.rs`, `travel.rs` | fertig für „Schicht für Schicht“ |
+| Reihenfolge und Fahrwege | `order.rs`, `travel.rs` | fertig |
+| Teil für Teil | `stralar-engine/src/turns.rs`, Prüfung in `stralar-gcode/src/clear.rs` | fertig für ein Material |
 | Überhang jeder Wandstelle messen | `overhang.rs` | fertig |
 | Tempo, Kühlung, Filament, Rückzug | `stralar-engine`: `pace.rs`, `cool.rs`, `head.rs` | fertig |
 | Abläufe der Drucker, G-Code, Druckzeit | `stralar-gcode`: `template.rs`, `write.rs`, `arcs.rs`, `time.rs` | fertig |
@@ -32,8 +33,7 @@ dass sich der Druck ändert.
 | Materialwechsel | `stralar-engine/src/change.rs` | fertig für Drucker mit einer Düse |
 | Alles zusammen | `stralar-engine/src/own.rs` | fertig |
 
-Offen: Farben aufmalen, mehrere Materialien auf H2C, H2D und X2D (zwei Düsen) und Teil
-für Teil drucken. Letzteres braucht die Maße des Druckkopfs je Drucker, sonst fährt er in fertige Teile.
+Offen: mehrere Materialien auf H2C, H2D und X2D (zwei Düsen).
 
 ## Bewusst anders als der alte Kern
 
@@ -123,6 +123,20 @@ deshalb senkrechte Schlitze. Am Drucker noch nicht geprüft.
   So glänzt die Fläche überall gleich.
 - Jede Leerfahrt weiß, ob sie über Luft, eine Wand oder etwas Sichtbares führt. Nur dort muss das
   Filament immer zurück.
+
+### Teil für Teil
+
+- Teile, die sich fast berühren, gehen gemeinsam. Alle anderen brauchen so viel Abstand, wie der Kopf um die
+  Düse reicht (X1 Carbon 68 mm). Nur eines darf höher sein, als die Führungsstangen über der Düse liegen
+  (34 mm), und das kommt zuletzt. „Anordnen“ hält den Abstand von selbst ein.
+- Die Maße stehen je Drucker in `drucker.json`, bei Widerspruch zwischen Orca und Bambu das vorsichtigere.
+- Zum nächsten Teil steigt der Kopf erst 5 mm über das höchste fertige und senkt sich dort senkrecht.
+- `clear.rs` prüft den fertigen G-Code ein zweites Mal, ohne den Plan zu kennen. Dort zählen auch
+  Ränder und Stützen. Stößt etwas an, lässt sich der Druck weder speichern noch senden.
+- **Anhalten**: Wie hoch der Drucker dabei steigt, bestimmt er selbst. Sicher ist das neben fertigen Teilen
+  nicht, deshalb steht vor dem Start ein Hinweis. Die Teile gehen von vorn nach hinten, damit auf dem Weg zur
+  Parkposition hinten nichts steht; nur das hohe Teil hält sich nicht daran.
+- Am Drucker noch nicht geprüft.
 
 ## Besondere Einstellungen
 

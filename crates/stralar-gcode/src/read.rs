@@ -367,6 +367,10 @@ fn finish(p: &mut Program, started: bool) {
         let range = p.layer_moves(i);
         let z = p.moves[range].iter().find(|m| m.prints()).map(|m| m.to[2]);
         let z = z.unwrap_or(below);
+        // Beim Drucken Teil für Teil fängt das nächste wieder unten an
+        if z < below {
+            below = 0.0;
+        }
         p.layers[i].z = z;
         p.layers[i].height = z - below;
         below = z;

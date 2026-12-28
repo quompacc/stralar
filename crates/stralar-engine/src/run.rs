@@ -92,6 +92,8 @@ pub struct Sliced {
     /// Druckzeit ohne Aufheizen und die übrigen Abläufe davor und danach.
     pub seconds: f64,
     pub usage: Vec<Usage>,
+    /// So oft fängt der Druck unten an. Mehr als 1 heißt: Teil für Teil.
+    pub turns: usize,
     /// Leer heißt: darf gedruckt werden.
     pub problems: Vec<Problem>,
 }
@@ -118,6 +120,7 @@ pub(crate) fn finish(job: &Job, raw: &str, tools: &[usize], tell: &dyn Fn(f64)) 
         program,
         seconds,
         usage,
+        turns: 1,
         problems,
     }
 }
@@ -138,6 +141,7 @@ fn limits(job: &Job) -> Limits {
         printer: job.printer.name.clone(),
         bed: [bed.x, bed.y, bed.z],
         excluded: job.printer.bed_exclude_area.clone(),
+        head: [job.printer.clearance.radius, job.printer.clearance.rods],
         needs_home: true,
     }
 }

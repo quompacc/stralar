@@ -6,6 +6,7 @@ use crate::cool::Cooling;
 use crate::head::{Head, Section};
 use crate::params::packed;
 use crate::run::{Error, Progress, Sliced, finish, machine};
+use crate::turns::turns;
 use crate::values::{Extent, values, variant};
 use stralar_core::{
     Faces, Halt, Painted, Watch, cut, fine_heights, heights, marks, order, plan, tints, vase_fits,
@@ -22,6 +23,8 @@ const ORDERED: [f64; 2] = [0.40, 0.57];
 const COOLED: [f64; 2] = [0.48, 0.63];
 const WRITTEN: [f64; 2] = [0.62, 0.72];
 
+/// So viel Luft bleibt über fertigen Teilen auf dem Weg zum nächsten.
+const OVER: f64 = 5.0;
 /// Tempo der Fahrt zum ersten Punkt in mm/s.
 const ARRIVAL: f64 = 300.0;
 
@@ -37,12 +40,20 @@ pub fn slice(job: &Job, progress: &Progress) -> Result<Sliced, Error> {
         ));
     }
     let held = usize::from(job.params().support.is_some());
-    let layers = layers(job, progress)?;
-    let raw = write(job, &layers)?;
+    let jobs = turns(job);
+    let mut turns = Vec::with_capacity(jobs.len());
+    for (i, own) in jobs.iter().enumerate() {
+        // Jeder Abschnitt zählt für sich bis `COOLED`
+        let before = i as f64 * COOLED[held];
+        let tell = |share| progress.tell((before + share) / jobs.len() as f64);
+        turns.push(layers(own, progress, &tell)?);
+    }
+    let raw = write(job, &turns)?;
     progress.tell(WRITTEN[held]);
     let slots: Vec<usize> = (0..job.slots.len()).collect();
     let tell = |share| progress.tell(WRITTEN[held] + (1.0 - WRITTEN[held]) * share);
-    let out = finish(job, &raw, &slots, &tell);
+    let mut out = finish(job, &raw, &slots, &tell);
+    out.turns = turns.len();
     progress.tell(1.0);
     Ok(out)
 }
@@ -84,10 +95,13 @@ fn faces(job: &Job) -> Faces {
 }
 
 /// Bewegungen jeder Schicht, gekühlt.
-fn layers(job: &Job, progress: &Progress) -> Result<Vec<Layer>, Error> {
+fn layers(
+    job: &Job,
+    progress: &Progress,
+    tell: &(dyn Fn(f64) + Sync),
+) -> Result<Vec<Layer>, Error> {
     let stop = || progress.is_cancelled();
-    let tell = |share| progress.tell(share);
-    let watch = Watch::new(&stop, &tell);
+    let watch = Watch::new(&stop, tell);
     let triangles: Vec<Triangle> = job.parts.iter().flat_map(|p| p.placed()).collect();
     let mut p = packed(job.params(), f64::from(job.printer.nozzle_diameter));
     let held = usize::from(p.support.is_some());
@@ -154,10 +168,11 @@ fn layers(job: &Job, progress: &Progress) -> Result<Vec<Layer>, Error> {
     Ok(out)
 }
 
-/// Kleinster und größter gedruckter Punkt einer Schicht.
-fn extent(layer: &Layer) -> [[f64; 2]; 2] {
+/// Kleinster und größter gedruckter Punkt auf dem Bett.
+fn extent(turns: &[Vec<Layer>]) -> [[f64; 2]; 2] {
     let mut out = [[f64::MAX; 2], [f64::MIN; 2]];
-    let acts = layer.sections.iter().flat_map(|s| &s.acts);
+    let first = turns.iter().filter_map(|t| t.first());
+    let acts = first.flat_map(|l| &l.sections).flat_map(|s| &s.acts);
     for a in acts.filter(|a| a.kind != Kind::Travel) {
         for i in 0..2 {
             out[0][i] = out[0][i].min(a.to[i]);
@@ -175,22 +190,42 @@ fn side_fan(w: &mut Writer, job: &Job, tool: usize) {
     }
 }
 
-fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
+fn side_fan_off(w: &mut Writer, job: &Job) {
+    if job.printer.side_fan {
+        w.raw("M106 P2 S0");
+    }
+}
+
+/// Der Weg zum nächsten Teil: zurückziehen, über alles Fertige steigen, hinüber und erst dort
+/// wieder hinunter. `done` ist die größte Höhe bisher.
+fn next_turn(w: &mut Writer, job: &Job, [x, y, z]: [f64; 3], done: f64, speed: f64) {
+    let (e, back) = Head::new(job, job.main_slot()).retraction();
+    let over = (done + OVER).min(f64::from(job.printer.bed_size.z)).max(z);
+    w.raw(&format!(
+        "G1 E{:.3} F{:.0}\nG1 Z{over:.3} F1200\nG1 X{x:.3} Y{y:.3} F{speed:.0}\nG1 Z{z:.3} F1200",
+        -e,
+        back * 60.0,
+    ));
+    w.forget();
+}
+
+/// `turns` sind die Schichten jedes Abschnitts. Schicht für Schicht gibt es nur einen.
+fn write(job: &Job, turns: &[Vec<Layer>]) -> Result<String, Error> {
     let p = job.printer;
-    let start = layers[0].sections[0].tool;
+    let start = turns[0][0].sections[0].tool;
     let mut f = variant(job, start);
     // Das Teil steht auf dem Bett, also gilt seine Temperatur
     let bed = variant(job, job.main_slot())
         .bed(job.plate)
         .ok_or_else(|| Error::Obstacle("Filament passt nicht zur Platte".into()))?;
     let extent = Extent {
-        first: extent(&layers[0]),
-        top: layers.iter().map(|l| l.z).fold(0.0, f64::max),
+        first: extent(turns),
+        top: turns.iter().flatten().map(|l| l.z).fold(0.0, f64::max),
     };
     let mut values = values(job, start, bed, &extent);
     let fill = |text: &str, values: &Values| fill_in(text, values).map_err(Error::Engine);
     let first = f.nozzle_temperature_initial_layer;
-    let count = layers.len();
+    let count: usize = turns.iter().map(Vec::len).sum();
     let speed = job.printer.motion.speed_xy.min(ARRIVAL) * 60.0;
     let bend = job.settings.is_on(Process, "enableArcFitting");
     let tolerance = job.settings.number(Process, "arcFittingTolerance");
@@ -208,13 +243,22 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
         bed.0, bed.0
     ));
     let (mut tool, mut changes) = (start, 0);
-    for (i, layer) in layers.iter().enumerate() {
+    let numbered = turns.iter().enumerate();
+    let numbered = numbered.flat_map(|(n, t)| t.iter().enumerate().map(move |(i, l)| (n, i, l)));
+    let mut done = 0.0f64;
+    for (number, (turn, i, layer)) in numbered.enumerate() {
         w.raw(&format!(
-            ";LAYER:{i}\n; layer num/total_layer_count: {}/{count}\nM73 L{}\nM991 S0 P{i}",
-            i + 1,
-            i + 1
+            ";LAYER:{number}\n; layer num/total_layer_count: {}/{count}\nM73 L{}\nM991 S0 P{number}",
+            number + 1,
+            number + 1
         ));
-        if i == 0 {
+        if i == 0 && turn > 0 {
+            next_turn(&mut w, job, layer.sections[0].from, done, speed);
+            if first != f.nozzle_temperature {
+                w.raw(&format!("M104 S{first}"));
+            }
+            side_fan_off(&mut w, job);
+        } else if i == 0 {
             // Zurückziehen, erst hoch, dann zum Teil
             let ([x, y, z], (e, back)) =
                 (layer.sections[0].from, Head::new(job, start).retraction());
@@ -227,7 +271,8 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
         if i == 1 && first != f.nozzle_temperature {
             w.raw(&format!("M104 S{}", f.nozzle_temperature));
         }
-        if i == 1 && bed.0 != bed.1 {
+        // Unter fertigen Teilen bliebe das Bett sonst für das nächste zu kalt
+        if i == 1 && turn + 1 == turns.len() && bed.0 != bed.1 {
             w.raw(&format!("M140 S{}", bed.1));
         }
         if i == Cooling::new(job, f).off && f.side_fan.is_some_and(|v| v > 0.0) {
@@ -264,6 +309,7 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
                 }
             }
         }
+        done = done.max(layer.z);
     }
     for key in ["current_extruder", "current_filament_id"] {
         values.insert(key, (tool as f64).into());
@@ -271,9 +317,7 @@ fn write(job: &Job, layers: &[Layer]) -> Result<String, Error> {
     w.raw(&fill(f.end_gcode(), &values)?);
     w.raw(&fill(p.end_gcode(), &values)?);
     w.raw("M106 S0");
-    if p.side_fan {
-        w.raw("M106 P2 S0");
-    }
+    side_fan_off(&mut w, job);
     w.raw("M104 S0\nM140 S0\nM84\n; EXECUTABLE_BLOCK_END");
     Ok(w.finish())
 }

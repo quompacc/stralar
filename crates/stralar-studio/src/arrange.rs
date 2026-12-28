@@ -1,7 +1,7 @@
 //! Verteilt Teile auf der Druckplatte.
 
-/// Abstand zwischen Teilen und zum Rand der Platte, in mm.
-const GAP: f32 = 5.0;
+/// Üblicher Abstand zwischen Teilen und der zum Rand der Platte, in mm.
+pub const GAP: f32 = 5.0;
 const RIM: f32 = 2.0;
 
 /// Rechteck auf der Platte: links, vorne, rechts, hinten.
@@ -11,10 +11,15 @@ pub fn overlap(a: &Area, b: &Area, gap: f32) -> bool {
     a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap && b[1] < a[3] + gap
 }
 
-/// Gibt jedem Teil einer Größe seine Mitte, dicht beieinander und um die Mitte der
+/// Gibt jedem Teil einer Größe seine Mitte, im Abstand `gap`, dicht beieinander und um die Mitte der
 /// Platte. `None` bekommt, was nicht mehr darauf passt.
-pub fn arrange(sizes: &[[f32; 2]], bed: [f32; 2], blocked: &[Area]) -> Vec<Option<[f32; 2]>> {
-    let mut centred = pack(sizes, bed, &[]);
+pub fn arrange(
+    sizes: &[[f32; 2]],
+    bed: [f32; 2],
+    blocked: &[Area],
+    gap: f32,
+) -> Vec<Option<[f32; 2]>> {
+    let mut centred = pack(sizes, bed, &[], gap);
     let edge = |i: usize, most: bool| {
         let all = centred.iter().flatten().map(|a| a[i]);
         all.fold(
@@ -28,7 +33,7 @@ pub fn arrange(sizes: &[[f32; 2]], bed: [f32; 2], blocked: &[Area]) -> Vec<Optio
     }
     let meets = |a: &Area| blocked.iter().any(|b| overlap(a, b, 0.0));
     let best = if centred.iter().flatten().any(meets) {
-        pack(sizes, bed, blocked)
+        pack(sizes, bed, blocked, gap)
     } else {
         centred
     };
@@ -38,7 +43,7 @@ pub fn arrange(sizes: &[[f32; 2]], bed: [f32; 2], blocked: &[Area]) -> Vec<Optio
 }
 
 /// Legt die großen Teile zuerst, jedes dorthin, wo der belegte Platz am kleinsten bleibt.
-fn pack(sizes: &[[f32; 2]], bed: [f32; 2], blocked: &[Area]) -> Vec<Option<Area>> {
+fn pack(sizes: &[[f32; 2]], bed: [f32; 2], blocked: &[Area], gap: f32) -> Vec<Option<Area>> {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by(|a, b| {
         let big = |i: usize| sizes[i][0] * sizes[i][1];
@@ -64,7 +69,7 @@ fn pack(sizes: &[[f32; 2]], bed: [f32; 2], blocked: &[Area]) -> Vec<Option<Area>
                 let (w, h) = (used[0].max(a[2]) / bed[0], used[1].max(a[3]) / bed[1]);
                 let cost = [w.max(h), x + y];
                 if best.is_none_or(|b| cost < b.1)
-                    && !out.iter().flatten().any(|o| overlap(&a, o, GAP - 0.01))
+                    && !out.iter().flatten().any(|o| overlap(&a, o, gap - 0.01))
                     && !blocked.iter().any(|b| overlap(&a, b, 0.0))
                 {
                     best = Some((a, cost));
@@ -74,7 +79,7 @@ fn pack(sizes: &[[f32; 2]], bed: [f32; 2], blocked: &[Area]) -> Vec<Option<Area>
         if let Some((a, _)) = best {
             for k in 0..2 {
                 used[k] = used[k].max(a[k + 2]);
-                let next = a[k + 2] + GAP;
+                let next = a[k + 2] + gap;
                 if !starts[k].contains(&next) {
                     starts[k].push(next);
                 }
@@ -93,7 +98,7 @@ mod tests {
     const CORNER: Area = [0.0, 0.0, 18.0, 28.0];
 
     fn areas(sizes: &[[f32; 2]], blocked: &[Area]) -> Vec<Area> {
-        let at = arrange(sizes, BED, blocked);
+        let at = arrange(sizes, BED, blocked, GAP);
         let list = at.iter().zip(sizes).filter_map(|(c, s)| {
             let (c, h) = ((*c)?, [s[0] / 2.0, s[1] / 2.0]);
             Some([c[0] - h[0], c[1] - h[1], c[0] + h[0], c[1] + h[1]])
@@ -132,6 +137,9 @@ mod tests {
 
     #[test]
     fn a_single_part_lies_in_the_middle() {
-        assert_eq!(arrange(&[[30.0, 50.0]], BED, &[CORNER]), [Some([128.0; 2])]);
+        assert_eq!(
+            arrange(&[[30.0, 50.0]], BED, &[CORNER], GAP),
+            [Some([128.0; 2])]
+        );
     }
 }

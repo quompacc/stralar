@@ -226,6 +226,15 @@ fn wrong(f: &Field, plain: &str) -> Vec<String> {
             j.parts[0] = Part::new("Klotz".into(), block);
             j.parts[0].at = [128.0, 128.0];
         }
+        if f.key == "printSequence" {
+            // Eine Reihenfolge gibt es erst ab zwei Teilen
+            let block = |y| {
+                let mut p = Part::new("Klotz".into(), boxed([0.0; 3], [10.0, 10.0, 8.0]));
+                p.at = [128.0, y];
+                p
+            };
+            j.parts = vec![block(200.0), block(50.0)];
+        }
         for (place, key, value) in needs(&f.key) {
             j.settings.set(place, key, value);
         }
@@ -235,14 +244,15 @@ fn wrong(f: &Field, plain: &str) -> Vec<String> {
         j
     };
     let before = with(None);
-    let first = if needs(&f.key).is_empty() && f.key != "spiralMode" {
-        plain.to_owned()
-    } else {
-        match code(&before) {
-            Ok(c) => c,
-            Err(e) => return vec![format!("{}: vorher {e}", f.key)],
-        }
-    };
+    let first =
+        if needs(&f.key).is_empty() && !["spiralMode", "printSequence"].contains(&f.key.as_str()) {
+            plain.to_owned()
+        } else {
+            match code(&before) {
+                Ok(c) => c,
+                Err(e) => return vec![format!("{}: vorher {e}", f.key)],
+            }
+        };
     let now = before.settings.get(f.place, &f.key).clone();
     let (mut works, mut same) = (false, Vec::new());
     for value in others(f, &now) {

@@ -36,6 +36,17 @@ pub struct Motion {
     pub jerk_e: f64,
 }
 
+/// Wie viel Platz der Druckkopf braucht, wenn neben ihm schon etwas Fertiges steht.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Clearance {
+    /// So weit reicht er um die Düse, von oben gesehen.
+    #[serde(rename = "umkreis")]
+    pub radius: f32,
+    /// So hoch über der Düse liegen die Stangen, an denen er fährt. Sie gehen über das ganze Bett.
+    #[serde(rename = "stangen")]
+    pub rods: f32,
+}
+
 /// Wie der Drucker das Material wechselt.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Exchange {
@@ -79,6 +90,8 @@ pub struct Printer {
     /// Kann die Abluft filtern.
     #[serde(rename = "filtert")]
     pub filters: bool,
+    #[serde(rename = "kopf")]
+    pub clearance: Clearance,
     #[serde(rename = "bewegung")]
     pub motion: Motion,
     /// Düsen nebeneinander.

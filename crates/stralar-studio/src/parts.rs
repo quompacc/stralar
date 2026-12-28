@@ -1,6 +1,6 @@
 //! Alles, was mit den Teilen auf der Platte geschieht, und der Weg zurück.
 
-use crate::arrange::{Area, arrange, overlap};
+use crate::arrange::{Area, GAP, arrange, overlap};
 use crate::state::{Page, State, Way};
 use std::path::PathBuf;
 use stralar_data::Place;
@@ -169,6 +169,15 @@ impl State {
         }
     }
 
+    /// Abstand zwischen Teilen. Teil für Teil muss der Druckkopf dazwischenpassen.
+    fn gap(&self) -> f32 {
+        if self.settings.get(Place::Process, "printSequence") == "by object" {
+            self.printer.clearance.radius + 1.0
+        } else {
+            GAP
+        }
+    }
+
     /// Ein freier Platz, möglichst nah an der Mitte.
     fn free_place(&self, size: [f32; 3]) -> Option<[f32; 2]> {
         let bed = [self.printer.bed_size.x, self.printer.bed_size.y];
@@ -178,6 +187,7 @@ impl State {
             self.parts.iter().map(area).collect::<Vec<_>>(),
             self.blocked(),
         );
+        let gap = self.gap();
         let free = |at: [f32; 2]| {
             let a = [
                 at[0] - half[0],
@@ -185,7 +195,7 @@ impl State {
                 at[0] + half[0],
                 at[1] + half[1],
             ];
-            !taken.iter().any(|b| overlap(&a, b, 4.0))
+            !taken.iter().any(|b| overlap(&a, b, gap))
                 && !blocked.iter().any(|b| overlap(&a, b, 0.0))
         };
         // Etwas zu Großes darf in die Mitte: Dort sieht man, was übersteht
@@ -227,7 +237,7 @@ impl State {
             .map(|p| [p.size()[0], p.size()[1]])
             .collect();
         let bed = [self.printer.bed_size.x, self.printer.bed_size.y];
-        let places = arrange(&sizes, bed, &self.blocked());
+        let places = arrange(&sizes, bed, &self.blocked(), self.gap());
         let mut edge = bed[0];
         let mut left = 0;
         for ((p, at), size) in self.parts.iter_mut().zip(places).zip(sizes) {
@@ -493,5 +503,20 @@ pub mod tests {
         let good = s.parts.iter().filter(|p| s.on_plate(p)).count();
         assert_eq!(good, 2);
         assert!(s.job().obstacle().is_some());
+    }
+
+    #[test]
+    fn one_by_one_leaves_room_for_the_head() {
+        let mut s = State::new();
+        let by_object = serde_json::json!("by object");
+        s.set(Place::Process, "printSequence", by_object);
+        for _ in 0..3 {
+            s.add(block([20.0, 20.0, 10.0]));
+        }
+        assert_eq!(s.job().obstacle(), None);
+        s.parts[0].at = s.parts[1].at.map(|v| v + 30.0);
+        assert!(s.job().obstacle().unwrap().contains("Abstand"));
+        s.arrange();
+        assert_eq!(s.job().obstacle(), None);
     }
 }

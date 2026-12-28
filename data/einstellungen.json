@@ -1856,6 +1856,23 @@
      },
      {
       "ort": "process",
+      "key": "printSequence",
+      "name": "Reihenfolge",
+      "art": "auswahl",
+      "optionen": [
+       [
+        "by layer",
+        "Schicht für Schicht"
+       ],
+       [
+        "by object",
+        "Teil für Teil"
+       ]
+      ],
+      "standard": "by layer"
+     },
+     {
+      "ort": "process",
       "key": "toolBatching",
       "name": "Wechsel sparen",
       "art": "auswahl",

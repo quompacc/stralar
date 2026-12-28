@@ -51,10 +51,8 @@ STANDARD = {"process": defs("defaultProcessSettings"), "support": defs("defaultS
 STANDARD["process"].update(slowdownStartSpeed=200, slowdownEndSpeed=100, slowdownStartHeight=50)
 JOBNAME = {"treeBranchAngle": "treeSupportBranchAngle", "treeBranchDiameter": "treeSupportBranchDiameter",
            "treeWallCount": "treeSupportWallCount"}
-# Im alten Programm ohne Wirkung. Werden nicht gezeigt. „printSequence“ (Teil für Teil) braucht
-# erst eine Prüfung, dass der Druckkopf an fertigen Teilen vorbeikommt.
+# Im alten Programm ohne Wirkung. Werden nicht gezeigt.
 OHNE_WIRKUNG = {"interfaceShells", "overrideFilamentScarfSeamSetting", "seamSlopeGap", "standbyTemperatureDelta",
-                "printSequence",
                 # Volle Schichten über Füllung werden immer gespannt
                 "internalBridgeSupportThickness",
                 # Sagt dasselbe wie die Dichte der Stützen und wurde nie gelesen
@@ -221,7 +219,7 @@ NAMEN = {
     "primeTowerLiftSpeed": "Tempo beim Anheben", "primeTowerEnableFramework": "Gerüst", "primeTowerFlatIroning": "Glätten",
     "enableTowerInterfaceFeatures": "Trennschicht im Turm", "enableTowerInterfaceCooldownDuringTower": "Im Turm abkühlen",
     "bottomColorPenetrationLayers": "Deckende Schichten unten", "topColorPenetrationLayers": "Deckende Schichten oben",
-    "flushMultiplier": "Spülmenge", "spiralMode": "Vase", "toolBatching": "Wechsel sparen", "enableArcFitting": "Bögen fahren",
+    "flushMultiplier": "Spülmenge", "spiralMode": "Vase", "printSequence": "Reihenfolge", "toolBatching": "Wechsel sparen", "enableArcFitting": "Bögen fahren",
     "arcFittingTolerance": "Abweichung bei Bögen", "reduceInfillRetraction": "In der Füllung nicht zurückziehen",
     "wipeTowerNoSparseLayers": "Turm ohne leere Schichten",
 }
@@ -247,6 +245,7 @@ AUSWAHL = {
                             "crosshatch": "Wechselgitter", "locked-zag": "Haut und Kern"},
     "lockedSkinInfillPattern": {"line": "Linien", "grid": "Gitter", "triangle": "Dreieck", "honeycomb": "Wabe", "gyroid": "Gyroid",
                                 "crosshatch": "Wechselgitter"},
+    "printSequence": {"by layer": "Schicht für Schicht", "by object": "Teil für Teil"},
     "draftShield": {"disabled": "Aus", "limited": "Wie Umrandung", "enabled": "Volle Höhe"},
 }
 AUSWAHL["bottomSurfacePattern"] = AUSWAHL["topSurfacePattern"]
@@ -308,10 +307,10 @@ fehlt = set(re.findall(r'data-(?:process|support)="(\w+)"', html)) - {f["key"] f
 assert not fehlt, fehlt
 
 # ------------------------------------------------------- Drucker und Druckprofile
-def orca(ordner):
+def orca(ordner, quelle=ORCA):
     """Alle Profile einer Sorte, Vorfahren eingerechnet."""
     roh = {}
-    for p in glob.glob(os.path.join(ORCA, "BBL", ordner, "**/*.json"), recursive=True):
+    for p in glob.glob(os.path.join(quelle, "BBL", ordner, "**/*.json"), recursive=True):
         j = json.load(open(p, encoding="utf-8"))
         if "name" in j:
             roh[j["name"]] = j
@@ -346,6 +345,7 @@ def erste(r, k, sonst=None):
 glatte = lambda v: int(v) if v == int(v) else v
 kat = json.load(open(os.path.join(ALT, "presets/stralar/catalog.json"), encoding="utf-8"))
 maschine, ablauf = orca("machine"), orca("process")
+bei_bambu = orca("machine", BAMBU)
 for p in kat["printers"]:
     r = maschine(p["name"])
     p["seitenluefter"] = bool(erste(r, "auxiliary_fan", 0))
@@ -361,6 +361,12 @@ for p in kat["printers"]:
         # 2 heißt: Das Filament bestimmt, ob vor dem Schneiden weit zurückgezogen wird
         "weitZurueck": erste(r, "enable_long_retraction_when_cut", 0) == 2,
     }
+    # Platz um die Düse, von oben gesehen, und Höhe der Führungsstangen über ihr. Alles darin
+    # stößt an, wenn daneben schon etwas Fertiges steht. Beim P2S sind sich die Quellen nicht
+    # einig, dann gilt die vorsichtigere
+    masse = [[erste(q, "extruder_clearance_" + k) for q in (r, bei_bambu(p["name"]))] for k in ("max_radius", "height_to_rod")]
+    p["kopf"] = {"umkreis": max(masse[0]), "stangen": min(masse[1])}
+    assert p["kopf"]["umkreis"] > 40 and p["kopf"]["stangen"] > 20, p["name"]
     p["bewegung"] = {
         "retraction": erste(r, "retraction_length"), "retractionSpeed": erste(r, "retraction_speed"),
         "minTravel": erste(r, "retraction_minimum_travel"), "wipe": erste(r, "wipe_distance") if erste(r, "wipe") else 0,

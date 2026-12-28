@@ -2,6 +2,7 @@
 
 use crate::Job;
 use crate::change::far_back;
+use crate::turns::one_by_one;
 use stralar_data::{Place::Process, Plate, Variant};
 use stralar_gcode::{Value, Values};
 
@@ -219,6 +220,11 @@ pub fn values(job: &Job, tool: usize, bed: (f64, f64), extent: &Extent) -> Value
         Value::List(slots.map(|_| "".into()).collect()),
     );
     out.insert("curr_bed_type", plate.into());
-    out.insert("print_sequence", "by layer".into());
+    let sequence = if one_by_one(job) {
+        "by object"
+    } else {
+        "by layer"
+    };
+    out.insert("print_sequence", sequence.into());
     out
 }

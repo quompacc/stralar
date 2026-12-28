@@ -5,6 +5,7 @@ use crate::state::Page;
 use crate::theme::{DARK, LIGHT};
 use crate::view_side::with_nozzle;
 use std::sync::Arc;
+use stralar_data::Place;
 use stralar_printer::{Activity, Identity, Phase, Picture, Pin, Sight, Status, Tray, View};
 
 fn tray(place: &str, name: Option<&str>, material: &str, color: Option<[u8; 3]>) -> Tray {
@@ -177,6 +178,26 @@ fn printing_needs_everything_in_place() {
         let why = "Die Verbindung ist abgerissen, es wurde nichts gestartet";
         b.app.state.device.out.stage = Some(stralar_printer::Stage::Failed(why.into()));
         b.picture(&format!("{look}-senden-fehler"));
+    }
+}
+
+#[test]
+fn one_by_one_warns_before_the_start() {
+    for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
+        let Some(mut b) = ready(theme) else { return };
+        let by_object = "by object".into();
+        let s = &mut b.app.state;
+        s.set(Place::Process, "printSequence", by_object);
+        s.add(super::tests::table());
+        s.arrange();
+        s.start(|| ());
+        b.wait();
+        let sliced = b.app.state.sliced.clone().unwrap();
+        assert_eq!((sliced.turns, sliced.problems.len()), (2, 0));
+        b.app.state.page = Page::Preview;
+        b.picture(&format!("{look}-vorschau-nacheinander"));
+        b.app.state.page = Page::Device;
+        b.picture(&format!("{look}-senden-nacheinander"));
     }
 }
 

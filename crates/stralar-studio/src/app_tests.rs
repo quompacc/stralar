@@ -280,6 +280,10 @@ fn the_tools_work_from_the_window() {
         assert!((b.app.state.cut_place(0) - 27.0).abs() < 0.5);
         b.app.state.cut_at = Some(12.0);
         b.picture(&format!("{look}-schneiden"));
+        b.click(270.0, 199.0);
+        assert!(b.app.state.pins.on);
+        b.picture(&format!("{look}-stifte"));
+        b.click(270.0, 199.0);
         b.click(490.0, 150.0);
         assert_eq!(b.app.state.parts.len(), 2);
         assert_eq!(b.app.state.parts[0].size()[2].round(), 12.0);

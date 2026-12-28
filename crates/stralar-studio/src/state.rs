@@ -2,8 +2,9 @@
 
 use crate::camera::{Camera, Side};
 use crate::compose::Lettering;
+use crate::cutting::{Keep, Pins};
 use crate::device::Device;
-use crate::parts::{History, Keep};
+use crate::parts::History;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -92,6 +93,7 @@ pub struct State {
     pub cut_axis: usize,
     pub cut_at: Option<f32>,
     pub cut_keep: Keep,
+    pub pins: Pins,
     /// Was der Pinsel aufträgt, `None` wischt weg.
     pub brush: Option<Mark>,
     /// Durchmesser in mm.
@@ -173,6 +175,7 @@ impl State {
             cut_axis: 2,
             cut_at: None,
             cut_keep: Keep::Both,
+            pins: Pins::default(),
             brush: Some(Mark::Here),
             brush_size: 6.0,
             brush_way: Way::Brush,

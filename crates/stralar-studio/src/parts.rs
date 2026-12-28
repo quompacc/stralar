@@ -32,14 +32,6 @@ impl History {
     }
 }
 
-/// Welche Hälfte nach dem Schneiden bleibt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Keep {
-    Both,
-    Low,
-    High,
-}
-
 impl State {
     pub fn remember(&mut self) {
         let h = &mut self.history;
@@ -139,14 +131,14 @@ impl State {
         self.tell_room(fits);
     }
 
-    fn tell_room(&mut self, fits: bool) {
+    pub(crate) fn tell_room(&mut self, fits: bool) {
         if !fits {
             self.message = Some("Kein Platz mehr auf der Platte".into());
         }
     }
 
     /// Legt ein Teil dazu und wählt es aus. `false`, wenn es neben der Platte liegt.
-    fn put(&mut self, mut part: Part) -> bool {
+    pub(crate) fn put(&mut self, mut part: Part) -> bool {
         let place = self.free_place(part.size());
         part.at = place.unwrap_or_else(|| self.beside(part.size()));
         self.parts.push(part);
@@ -285,45 +277,6 @@ impl State {
         self.parts_changed();
     }
 
-    /// Stelle des Schnitts, gemessen ab der unteren, linken oder vorderen Kante des Teils.
-    pub fn cut_place(&self, i: usize) -> f32 {
-        let most = self.parts[i].size()[self.cut_axis];
-        self.cut_at.unwrap_or(most / 2.0).clamp(0.0, most)
-    }
-
-    pub fn cut(&mut self, i: usize) {
-        let part = &self.parts[i];
-        let at = part.bounds().min[self.cut_axis] + self.cut_place(i);
-        let halves = match part.split(self.cut_axis, at) {
-            Ok(h) => h,
-            Err(e) => return self.message = Some(e.to_string()),
-        };
-        self.remember();
-        let [mut low, mut high] = halves;
-        let mut fits = true;
-        if self.cut_keep == Keep::Both {
-            let names = CUT_SIDES[self.cut_axis];
-            low.name = format!("{} {}", low.name, names[0].to_lowercase());
-            high.name = format!("{} {}", high.name, names[1].to_lowercase());
-        }
-        match self.cut_keep {
-            Keep::High => self.parts[i] = high,
-            Keep::Low => self.parts[i] = low,
-            Keep::Both => {
-                self.parts[i] = low;
-                // Aneinander gedruckt wären die Hälften wieder eins
-                fits = self.put(high);
-            }
-        }
-        self.selected = Some(i);
-        self.cut_at = None;
-        if self.cut_keep == Keep::Both {
-            self.look_at_parts();
-        }
-        self.parts_changed();
-        self.tell_room(fits);
-    }
-
     /// Malt auf Teil `i` an der getroffenen Stelle, von `look` aus gesehen.
     pub fn paint(&mut self, coat: Coat, i: usize, at: Point, look: Point, hit: &Hit) {
         if !self.parts[i].can_paint(coat, hit.index) {
@@ -390,10 +343,7 @@ impl State {
     }
 }
 
-/// Namen der beiden Hälften je Achse, die kleinere Seite zuerst.
-pub const CUT_SIDES: [[&str; 2]; 3] = [["Links", "Rechts"], ["Vorne", "Hinten"], ["Unten", "Oben"]];
-
-fn area(p: &Part) -> Area {
+pub(crate) fn area(p: &Part) -> Area {
     let b = p.bounds();
     [b.min[0], b.min[1], b.max[0], b.max[1]]
 }
@@ -466,30 +416,6 @@ pub mod tests {
         assert!(s.open("Teil", b"PK\x03\x04 kein Archiv").is_err());
         assert!(s.open("Teil", b"irgendwas").is_err());
         assert!(s.parts.is_empty());
-    }
-
-    #[test]
-    fn cutting_keeps_what_was_asked_for() {
-        for (keep, heights) in [
-            (Keep::Both, vec![4.0, 6.0]),
-            (Keep::Low, vec![4.0]),
-            (Keep::High, vec![6.0]),
-        ] {
-            let mut s = State::new();
-            s.add(block([30.0, 20.0, 10.0]));
-            (s.cut_keep, s.cut_at) = (keep, Some(4.0));
-            s.cut(0);
-            let got: Vec<f32> = s.parts.iter().map(|p| p.size()[2].round()).collect();
-            assert_eq!(got, heights);
-            assert!(s.parts.iter().all(|p| s.on_plate(p)));
-            if keep == Keep::Both {
-                assert!(!overlap(&area(&s.parts[0]), &area(&s.parts[1]), 1.0));
-                assert_eq!(s.parts[1].name, "Klotz oben");
-            }
-            s.undo();
-            assert_eq!(s.parts.len(), 1);
-            assert_eq!(s.parts[0].size()[2].round(), 10.0);
-        }
     }
 
     #[test]

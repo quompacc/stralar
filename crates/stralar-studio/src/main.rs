@@ -8,6 +8,7 @@ mod app;
 mod arrange;
 mod camera;
 mod compose;
+mod cutting;
 mod device;
 mod font;
 mod gfx;

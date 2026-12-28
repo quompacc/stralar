@@ -4,7 +4,7 @@ use super::*;
 use std::collections::HashMap;
 
 /// Ein stehendes Prisma: gleiche Umrisse unten und oben, Löcher im Uhrzeigersinn.
-fn prism(rings: &[Vec<[f32; 2]>], from: f32, to: f32) -> Vec<Triangle> {
+pub(crate) fn prism(rings: &[Vec<[f32; 2]>], from: f32, to: f32) -> Vec<Triangle> {
     let mut out = Vec::new();
     for t in fill(rings.to_vec()).unwrap() {
         let at = |z: f32| t.map(|p| [p[0], p[1], z]);
@@ -22,7 +22,7 @@ fn prism(rings: &[Vec<[f32; 2]>], from: f32, to: f32) -> Vec<Triangle> {
     out
 }
 
-fn square(a: f32, b: f32) -> Vec<[f32; 2]> {
+pub(crate) fn square(a: f32, b: f32) -> Vec<[f32; 2]> {
     vec![[a, a], [b, a], [b, b], [a, b]]
 }
 
@@ -33,7 +33,7 @@ fn circle(r: f32, n: i32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-fn volume(p: &Part) -> f64 {
+pub(crate) fn volume(p: &Part) -> f64 {
     let one = |[a, b, c]: Triangle| {
         let [a, b, c] = [a, b, c].map(|p| p.map(f64::from));
         a[0] * (b[1] * c[2] - b[2] * c[1])
@@ -44,7 +44,7 @@ fn volume(p: &Part) -> f64 {
 }
 
 /// Jede Kante hat genau einen Nachbarn in Gegenrichtung.
-fn is_tight(p: &Part) -> bool {
+pub(crate) fn is_tight(p: &Part) -> bool {
     let bits = |p: Point| p.map(|v| (v + 0.0).to_bits());
     let mut open: HashMap<_, i32> = HashMap::new();
     for t in p.placed() {
@@ -69,7 +69,7 @@ fn both_halves_are_closed_and_lose_nothing() {
         let b = p.bounds();
         for k in [0.13, 0.5, 0.8] {
             let at = b.min[axis] + (b.max[axis] - b.min[axis]) * k;
-            let [low, high] = p.split(axis, at).unwrap();
+            let [low, high] = p.split(axis, at, &[]).unwrap();
             assert!(is_tight(&low) && is_tight(&high), "{axis} {k}");
             assert!((volume(&low) + volume(&high) - all).abs() < all * 1e-4);
             assert!((low.size()[axis] + high.size()[axis] - p.size()[axis]).abs() < 0.01);
@@ -108,7 +108,7 @@ fn a_cut_exactly_on_a_step_separates_cleanly() {
     mesh.extend(post);
     let p = Part::new("Zapfen".into(), mesh);
     assert!(is_tight(&p));
-    let [low, high] = p.split(2, 5.0).unwrap();
+    let [low, high] = p.split(2, 5.0, &[]).unwrap();
     assert!(is_tight(&low) && is_tight(&high));
     assert!(
         (high.size()[0] - 20.0).abs() < 0.01,
@@ -122,11 +122,11 @@ fn a_cut_beside_the_part_or_through_a_gap_is_refused() {
     let mut mesh = prism(&[square(0.0, 40.0)], 0.0, 30.0);
     let p = Part::new("Klotz".into(), mesh.clone());
     for at in [-3.0, 0.0, 30.0, 44.0] {
-        assert_eq!(p.split(2, at).unwrap_err(), SplitError::Beside, "{at}");
+        assert_eq!(p.split(2, at, &[]).unwrap_err(), SplitError::Beside, "{at}");
     }
     mesh.pop();
     let p = Part::new("Offen".into(), mesh);
-    assert_eq!(p.split(2, 15.0).unwrap_err(), SplitError::Broken);
+    assert_eq!(p.split(2, 15.0, &[]).unwrap_err(), SplitError::Broken);
 }
 
 /// Manche Zeichenprogramme lassen Flächen im Inneren zurück. Sie dürfen nichts abtrennen.
@@ -142,8 +142,8 @@ fn a_loose_sheet_inside_does_not_stop_the_cut() {
         let mut mesh = solid.clone();
         let sheet = [a, b].map(|t| if flip { [t[0], t[2], t[1]] } else { t });
         mesh.extend(sheet);
-        let [low, _] = Part::new("Klotz".into(), mesh).split(2, 12.0).unwrap();
-        let [want, _] = whole.split(2, 12.0).unwrap();
+        let [low, _] = Part::new("Klotz".into(), mesh).split(2, 12.0, &[]).unwrap();
+        let [want, _] = whole.split(2, 12.0, &[]).unwrap();
         let lid = |p: &Part| -> f32 {
             let top = p
                 .placed()

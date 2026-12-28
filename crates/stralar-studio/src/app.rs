@@ -250,6 +250,8 @@ impl App {
                 view_preview::panel(ui, s, side, clock);
             }
             Page::Prepare => {
+                s.follow_pins(ui.input.down);
+                view_tools::pins(ui, s, area);
                 view_tools::measured(ui, s, area);
                 if s.expert {
                     view_expert::panel(ui, s, side, &run);

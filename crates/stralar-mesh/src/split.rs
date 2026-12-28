@@ -1,7 +1,7 @@
 //! Trennt ein Teil an einer Ebene in zwei geschlossene Hälften.
 
 use crate::fill::{area, fill};
-use crate::{Part, Point, Triangle};
+use crate::{Part, Pin, Point, Triangle};
 use std::collections::HashMap;
 
 /// So nahe an der Ebene gilt eine Ecke als genau darauf, in mm.
@@ -28,8 +28,9 @@ impl std::fmt::Display for SplitError {
 
 impl Part {
     /// Schneidet quer zur Achse an der Stelle `at` der Druckplatte. Erst kommt die Hälfte
-    /// darunter, dann die darüber, beide am alten Ort und auf dem Bett.
-    pub fn split(&self, axis: usize, at: f32) -> Result<[Part; 2], SplitError> {
+    /// darunter, dann die darüber, beide am alten Ort und auf dem Bett. Für jeden der `pins`
+    /// bekommen beide ein Loch.
+    pub fn split(&self, axis: usize, at: f32, pins: &[Pin]) -> Result<[Part; 2], SplitError> {
         let mesh = self.turned(axis, at);
         let on = flat_side(&mesh);
         let mut halves = [Vec::new(), Vec::new()];
@@ -48,8 +49,13 @@ impl Part {
             halves[side].push([a, ab, ac]);
             halves[1 - side].extend([[ab, b, c], [ab, c, ac]]);
         }
-        let lid =
-            fill(rings(&lines(&mesh, on)).ok_or(SplitError::Broken)?).ok_or(SplitError::Broken)?;
+        let mut borders = rings(&lines(&mesh, on)).ok_or(SplitError::Broken)?;
+        borders.extend(pins.iter().map(Pin::hole));
+        let lid = fill(borders).ok_or(SplitError::Broken)?;
+        for p in pins {
+            halves[0].extend(p.pocket(false));
+            halves[1].extend(p.pocket(true));
+        }
         for t in lid {
             let [a, b, c] = t.map(|p| [p[0], p[1], 0.0]);
             halves[0].push([a, b, c]);
@@ -91,7 +97,7 @@ impl Part {
     }
 
     /// Die Dreiecke so getauscht, dass die Ebene waagerecht auf Höhe 0 liegt.
-    fn turned(&self, axis: usize, at: f32) -> Vec<Triangle> {
+    pub(crate) fn turned(&self, axis: usize, at: f32) -> Vec<Triangle> {
         self.placed()
             .map(|t| {
                 t.map(|p| {
@@ -104,7 +110,7 @@ impl Part {
     }
 }
 
-fn back(p: Point, axis: usize, at: f32) -> Point {
+pub(crate) fn back(p: Point, axis: usize, at: f32) -> Point {
     let mut q = [0.0; 3];
     q[(axis + 1) % 3] = p[0];
     q[(axis + 2) % 3] = p[1];
@@ -262,4 +268,4 @@ fn aside(way: &[[f32; 2]], rings: &mut [Vec<[f32; 2]>]) -> bool {
 
 #[cfg(test)]
 #[path = "split_tests.rs"]
-mod tests;
+pub(crate) mod tests;

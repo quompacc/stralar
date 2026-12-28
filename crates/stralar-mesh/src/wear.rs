@@ -278,7 +278,7 @@ mod tests {
             let p = spotted(mirrored);
             let all = colored(&p, Some(1));
             // Schräg zur Einteilung, etwas neben der Mitte
-            let [a, b] = p.split(0, 3.0).unwrap();
+            let [a, b] = p.split(0, 3.0, &[]).unwrap();
             let (left, right) = (colored(&a, Some(1)), colored(&b, Some(1)));
             assert!(
                 (left + right - all).abs() < all * 0.02,
@@ -286,7 +286,7 @@ mod tests {
             );
             assert!(left > right * 1.3);
             // Waagerecht: Das obere Stück steht danach wieder auf der Platte
-            let [low, high] = p.split(2, 1.0).unwrap();
+            let [low, high] = p.split(2, 1.0, &[]).unwrap();
             assert_eq!(colored(&low, Some(1)), 0.0);
             assert!((colored(&high, Some(1)) - all).abs() < all * 0.02);
         }

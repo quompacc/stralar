@@ -259,6 +259,15 @@ liegenden Flächen. Beide Netze müssen geschlossen sein, überzählige Flächen
 Bemalung und Materialien kommen mit (`wear.rs`): Jedes neue Dreieck übernimmt, was vorher an seiner
 Stelle lag. Das gilt auch beim Schneiden.
 
+## Schneiden mit Stiften
+
+`pins.rs` in `mesh` sucht in jeder Schnittfläche Stellen, an denen ein Loch in beiden Hälften samt 1,5 mm
+Wand ganz im Teil liegt, und nimmt den dicksten Stift (3 bis 8 mm), von dem zwei weit auseinander Platz
+haben. Beide Hälften bekommen Löcher, die Stifte sind ein eigenes Teil: Mit Zapfen könnte keine Hälfte auf
+der Schnittfläche liegen, und stehend gedruckt brächen sie an einer Schicht ab. Ein Loch ist ringsum
+0,15 mm weiter als der Stift, an der Schnittfläche etwas mehr, und innen spitz, damit es ohne Stützen geht.
+Die Passung ist am Drucker noch nicht geprüft.
+
 ## Fortschritt
 
 `watch.rs` begleitet jede Rechnung: Sie lässt sich abbrechen und meldet ihren Anteil. Die Grenzen der

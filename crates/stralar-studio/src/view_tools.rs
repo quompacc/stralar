@@ -1,15 +1,15 @@
 //! Werkzeuge links oben und ihr Feld darunter.
 
+use crate::cutting::{CUT_SIDES, Keep};
 use crate::font::Weight::{Bold, Regular};
 use crate::icons::Icon;
 use crate::mouse::on_screen;
-use crate::parts::{CUT_SIDES, Keep};
 use crate::state::{Ask, State, Tool};
 use crate::theme::Color;
 use crate::ui::{Rect, Ui, rect};
 use crate::widgets::ui_id;
 use crate::{view_compose, view_paint};
-use stralar_mesh::Coat;
+use stralar_mesh::{Coat, Pin};
 
 /// Was ein Eintrag der Leiste tut.
 #[derive(Clone, Copy, PartialEq)]
@@ -72,7 +72,8 @@ fn bar(area: Rect) -> Rect {
 pub fn height(tool: Tool) -> f32 {
     match tool {
         Tool::Move | Tool::Turn | Tool::Size | Tool::Mirror | Tool::Measure => 48.0,
-        Tool::Cut | Tool::Paint(_) => 94.0,
+        Tool::Paint(_) => 94.0,
+        Tool::Cut => 138.0,
         Tool::Join => 142.0,
         Tool::Text => 188.0,
     }
@@ -296,6 +297,50 @@ fn cut_panel(ui: &mut Ui, s: &mut State, p: usize, r: Rect) {
     if ui.button(b, None, "Schneiden", true, true) {
         s.cut(p);
     }
+    let t = ui.theme;
+    let y = r.y + 116.0;
+    ui.text(r.x + 14.0, y, 14.0, Bold, t.text, "Stifte");
+    if s.cut_keep != Keep::Both {
+        ui.text(
+            r.x + 72.0,
+            y,
+            14.0,
+            Regular,
+            t.dim,
+            "Nur wenn beide bleiben",
+        );
+        return;
+    }
+    if ui.switch(rect(r.x + 14.0, y - 13.0, 104.0, 26.0), s.pins.on) {
+        s.pins.on = !s.pins.on;
+        s.follow_pins(false);
+    }
+    if s.pins.on && s.pins.is_known() {
+        ui.text(
+            r.x + 132.0,
+            y,
+            14.0,
+            Regular,
+            t.dim,
+            &pins_text(&s.pins.found),
+        );
+    }
+}
+
+/// Wie viele Stifte der Schnitt bekommt und wie dick sie sind.
+fn pins_text(pins: &[Pin]) -> String {
+    let Some(first) = pins.first() else {
+        return "Hier ist kein Platz dafür".into();
+    };
+    let sizes = pins.iter().map(|p| p.size);
+    let (low, high) = sizes.fold((first.size, first.size), |(a, b), s| (a.min(s), b.max(s)));
+    let thick = if low == high {
+        show(low)
+    } else {
+        format!("{} bis {}", show(low), show(high))
+    };
+    let name = if pins.len() == 1 { "Stift" } else { "Stifte" };
+    format!("{} {name}, {thick} mm dick", pins.len())
 }
 
 fn measure_panel(ui: &mut Ui, s: &State, x: f32, y: f32) {
@@ -328,6 +373,21 @@ fn measure_panel(ui: &mut Ui, s: &State, x: f32, y: f32) {
 /// Auf Hundertstel, wie an einem Messschieber.
 fn length(v: f32) -> String {
     format!("{v:.2} mm").replace('.', ",")
+}
+
+/// Zeichnet die Löcher für die Stifte über das Teil, denn sie liegen darin.
+pub fn pins(ui: &mut Ui, s: &State, area: Rect) {
+    if s.tool != Tool::Cut || s.selected.is_none() || !s.wants_pins() {
+        return;
+    }
+    let t = ui.theme;
+    ui.push_clip(area);
+    for [a, b] in s.pin_lines() {
+        if let (Some(a), Some(b)) = (on_screen(s, area, a), on_screen(s, area, b)) {
+            ui.line(a, b, 2.0, t.warning);
+        }
+    }
+    ui.pop_clip();
 }
 
 /// Zeichnet die Messpunkte und die Strecke über die Teile, auch wenn sie dahinter liegen.

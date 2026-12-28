@@ -16,9 +16,9 @@ const SHARE: f32 = 0.25;
 /// So viel ist ein Loch ringsum weiter als die Dicke des Stifts, in mm.
 const PLAY: f32 = 0.15;
 /// So viel dicker als seine Dicke ist ein Stift ringsum gezeichnet, in mm. Enge Rundungen ziehen
-/// sich beim Drucken nach innen: Am X1 Carbon wurden aus 6,0 mm nur 5,7, aus einem Loch von
-/// 6,3 mm aber 6,2. Mit dem Zuschlag bleibt gut ein Zehntel Spiel.
-const THICKER: f32 = 0.19;
+/// sich beim Drucken nach innen. Am X1 Carbon probiert, im Loch von 6,3 mm: 6,0 mm wackelt,
+/// 6,28 geht gerade so hinein, 6,38 nur mit Druck. Zum Kleben soll es leicht gehen.
+const THICKER: f32 = 0.1;
 /// So viel weitet sich ein Loch zur Schnittfläche hin, in mm. Die unterste Schicht drückt sich
 /// breit und machte es sonst eng, und überschüssiger Kleber hat Platz.
 const MOUTH: f32 = 0.4;

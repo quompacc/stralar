@@ -267,8 +267,9 @@ haben. Beide Hälften bekommen Löcher, die Stifte sind ein eigenes Teil: Mit Za
 der Schnittfläche liegen. Gedruckt werden sie aufrecht, damit sie rund sind und passen. Die obere Hälfte
 kommt mit den Löchern nach oben, wenn sie auch auf ihrer anderen Seite steht. Ein Loch ist ringsum
 0,15 mm weiter als die Dicke des Stifts, an der Schnittfläche etwas mehr, und innen spitz, damit es ohne
-Stützen geht. Der Stift ist ringsum 0,19 mm dicker gezeichnet, denn gemessen kamen 6,0 mm mit 5,7 aus dem
-Drucker (Loch: 6,3 mit 6,2). Der Zuschlag ist noch nicht am Drucker geprüft.
+Stützen geht. Der Stift ist ringsum 0,1 mm dicker gezeichnet, weil enge
+Rundungen beim Drucken schrumpfen. Probiert am X1 Carbon, im Loch von 6,3 mm: 6,0 mm wackelt, 6,28 mm geht
+gerade so hinein, 6,38 mm nur mit Druck.
 
 ## Eigene Filamente und Druckprofile
 

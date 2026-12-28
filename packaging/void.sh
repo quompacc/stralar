@@ -34,7 +34,7 @@ cd "$out"
 rm -f stralar-studio-*.xbps
 # Fenster und Grafik lädt das Programm erst beim Start, das sieht man ihm nicht an
 xbps-create -q -A "$arch" -n "$name" -s "Slicer für 3D-Drucker" -l AGPL-3.0-only \
-	-D "glibc>=2.38_1 libgcc>=4.4.0_1 wayland>=1.20.0_1 libxkbcommon>=1.0.0_1 vulkan-loader>=1.3.0_1 libglvnd>=1.3.0_1 xdg-desktop-portal>=1.14.0_1 hicolor-icon-theme>=0_1" \
+	-D "glibc>=2.39_1 libgcc>=4.4.0_1 wayland>=1.20.0_1 libxkbcommon>=1.0.0_1 vulkan-loader>=1.3.0_1 libglvnd>=1.3.0_1 xdg-desktop-portal>=1.14.0_1 hicolor-icon-theme>=0_1" \
 	"$root"
 xbps-rindex -a "$name.$arch.xbps"
 echo

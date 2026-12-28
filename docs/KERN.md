@@ -201,6 +201,10 @@ anderen suchen die Datei an anderer Stelle.
   und lässt sich bestätigen, dass die Platte leer ist.
 - **Abbrechen beim Heizen und Messen**: Der X1 Carbon beendet erst den laufenden Schritt. Das liegt wohl am
   Drucker, in Foren steht dasselbe. Die Oberfläche sagt es deshalb dazu.
+- **Abstreifen bei X1 und P1**: Am Anfang zieht der Ablauf 2 statt 0,5 mm zurück, kühlt 3 s und fährt mehrmals
+  am Abstreifer vorbei, erst dann vom Schacht weg. Auch beim Materialwechsel sind es zwei Fahrten mehr. Vorher
+  fiel der Klumpen beim X1 Carbon neben den Schacht und klemmte zwischen Platte und Rückwand. Am Drucker noch
+  nicht geprüft.
 - Die Meldungen mit `M1002` in den Abläufen bleiben stehen. Ohne sie weiß der Drucker nicht, dass er noch
   misst, und nennt es schon Drucken.
 - Der Startbefehl geht höchstens einmal hinaus. Reißt die Verbindung vorher ab, verfällt er. Bleibt die

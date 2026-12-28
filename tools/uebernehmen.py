@@ -336,6 +336,29 @@ def ablauf_text(text):
     return "\n".join(out)
 
 
+# Bei X1 und P1 bleibt der gespülte Klumpen oft an der Düse und fällt neben den Schacht. Am Anfang
+# zieht der Ablauf nur 0,5 mm zurück und streift kaum ab, beim Materialwechsel dagegen 2 mm, mit
+# Pause zum Abkühlen und mehreren Fahrten. Das gilt jetzt auch am Anfang. Alle Stellen liegen auf
+# Wegen, die Bambus Abläufe ohnehin fahren. Danach kommt das Filament wieder so weit vor wie sonst.
+STREIFEN = "G1 X100 F5000\nG1 X70 F10000\n"
+SCHNELL = "G1 X100 F5000\nG1 X70 F15000\n"
+SCHUETTELN = "G1 X76 F15000\nG1 X65 F15000\n"
+START = [
+    ("G1 E-0.5 F300\nG1 X70 F9000\n" + 2 * SCHUETTELN,
+     "G1 E-2 F1800\nM400 S3\nG1 X70 F9000\n" + 2 * SCHUETTELN + 3 * STREIFEN + 2 * SCHUETTELN),
+    ("G1 X60 Y265\nG92 E0\nG1 E-0.5 F300\n" + 4 * SCHNELL,
+     "G1 X60 Y265\nG1 E1.5 F300\nG92 E0\nG1 E-0.5 F300\n" + 6 * SCHNELL),
+]
+WECHSEL = [("G1 Y265 F5000\nG1 X70 F10000\n" + 2 * STREIFEN, "G1 Y265 F5000\nG1 X70 F10000\n" + 4 * STREIFEN)]
+
+
+def gruendlicher(text, stellen):
+    for alt, neu in stellen:
+        assert text.count(alt) == 1, alt
+        text = text.replace(alt, neu)
+    return text
+
+
 def erste(r, k, sonst=None):
     v = r.get(k, sonst)
     v = v[0] if isinstance(v, list) else v
@@ -361,6 +384,9 @@ for p in kat["printers"]:
         # 2 heißt: Das Filament bestimmt, ob vor dem Schneiden weit zurückgezogen wird
         "weitZurueck": erste(r, "enable_long_retraction_when_cut", 0) == 2,
     }
+    if p["model"].startswith(("X1", "P1")):
+        p["machineStartGcode"] = gruendlicher(p["machineStartGcode"], START)
+        p["wechsel"]["ablauf"] = gruendlicher(p["wechsel"]["ablauf"], WECHSEL)
     # Platz um die Düse, von oben gesehen, und Höhe der Führungsstangen über ihr. Alles darin
     # stößt an, wenn daneben schon etwas Fertiges steht. Beim P2S sind sich die Quellen nicht
     # einig, dann gilt die vorsichtigere

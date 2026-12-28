@@ -185,6 +185,20 @@ deshalb senkrechte Schlitze. Auf dem X1 Carbon sind die Stämme seitdem geschlos
 - **Entfernt**: „Linienabstand“ der Säulen (sagte dasselbe wie die Dichte und wurde nie gelesen) und
   „Dicke innerer Brücken“ (volle Schichten über Füllung werden immer gespannt).
 
+## Voron mit Klipper
+
+Der Voron-Nachbau (350 × 350, Höhe 290 mm, Düse 0,4 oder 0,8) steht in `tools/uebernehmen.py`. Grenzen und Ablauf kommen
+aus seiner `printer.cfg`, die Druckprofile von Orca. Bisher entsteht nur eine Datei für Mainsail, gesendet wird nichts.
+
+- **Start**: `PRINT_START` macht alles selbst, davor heizt nichts. Es zählt Filament fortlaufend (`M82`), sonst käme die
+  zweite Linie doppelt so dick. Wo es vorn seine Linien zieht, ist die Platte gesperrt.
+- **Nur bekannte Befehle** (`KLIPPER` in `check.rs`): Bögen und Meldungen von Bambu Lab fehlen. `M106 P3` hieße hier
+  „Bauteillüfter“, deshalb bleiben die Abläufe der Filamente weg.
+- **Beschleunigung** höchstens 6000 mm/s²: Klipper übernähme mit `M204` auch mehr, als eingestellt ist.
+- **Ein Material**: Was mit Wechseln zu tun hat, fehlt in der Profi-Ansicht (`Printer::offers`).
+- **Vorschaubild** (`cover.rs`): steht am Anfang der Datei, Mainsail zeigt es an.
+- Am Drucker noch nicht geprüft. Platz um den Druckkopf (Teil für Teil) ist der Wert von Orca, nicht nachgemessen.
+
 ## Verbindung zum Drucker
 
 `stralar-printer` spricht im eigenen Netz mit Druckern von Bambu Lab. Es liest

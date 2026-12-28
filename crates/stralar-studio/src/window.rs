@@ -167,7 +167,7 @@ impl Program {
     }
 
     /// Dateidialoge laufen nebenher, das Fenster bleibt bedienbar.
-    fn ask(&self, ask: Ask) {
+    fn ask(&mut self, ask: Ask) {
         let Some(s) = &self.screen else { return };
         let proxy = self.proxy.clone();
         let dialog = rfd::AsyncFileDialog::new().set_parent(&*s.window);
@@ -207,10 +207,18 @@ impl Program {
                     .set_file_name(format!("{name}.gcode"))
                     .add_filter("G-Code", &["gcode"])
                     .save_file();
+                // Der Drucker von Bambu Lab bekommt sein Bild beim Senden, Mainsail liest es hier
+                let klipper = self.app.state.printer.klipper;
+                let screen = self.screen.as_mut().filter(|_| klipper);
+                let picture = screen.and_then(|s| self.app.portrait(&mut s.gfx));
                 std::thread::spawn(move || {
                     if let Some(file) = pollster::block_on(pick) {
                         let path = file.path().to_owned();
-                        let done = std::fs::write(&path, &sliced.gcode)
+                        let text = match &picture {
+                            Some(p) => stralar_printer::with_cover(&sliced.gcode, p).into(),
+                            None => std::borrow::Cow::from(&sliced.gcode),
+                        };
+                        let done = std::fs::write(&path, text.as_bytes())
                             .map(|()| path)
                             .map_err(|e| e.to_string());
                         let _ = proxy.send_event(News::Saved(done));

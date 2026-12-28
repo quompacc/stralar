@@ -100,6 +100,12 @@ pub struct Printer {
     #[serde(rename = "wechsel")]
     pub exchange: Exchange,
     pub default_process_id: Option<String>,
+    /// Läuft mit Klipper statt mit der Firmware von Bambu Lab.
+    #[serde(default)]
+    pub klipper: bool,
+    /// Höchste Temperatur von Düse und Bett, falls niedriger als überall.
+    #[serde(default, rename = "hoechstens")]
+    pub hottest: Option<[f32; 2]>,
     machine_start_gcode: String,
     machine_end_gcode: String,
 }
@@ -111,6 +117,27 @@ impl Printer {
 
     pub fn end_gcode(&self) -> &str {
         &self.machine_end_gcode
+    }
+
+    /// Ob er während des Drucks das Material wechseln kann.
+    pub fn swaps(&self) -> bool {
+        !self.exchange.gcode.is_empty()
+    }
+
+    /// Ob diese Einstellung bei ihm etwas bewirken kann.
+    pub fn offers(&self, key: &str) -> bool {
+        let swapping = key.contains("PrimeTower")
+            || key.starts_with("primeTower")
+            || [
+                "supportFilament",
+                "supportInterfaceFilament",
+                "supportInterfaceContactOnly",
+                "toolBatching",
+            ]
+            .contains(&key);
+        // Klipper versteht Bögen nur, wenn es eigens dafür eingerichtet ist
+        let bends = ["enableArcFitting", "arcFittingTolerance"].contains(&key);
+        (self.swaps() || !swapping) && !(self.klipper && bends)
     }
 }
 
@@ -193,10 +220,12 @@ mod tests {
 
     #[test]
     fn every_printer_has_its_own_start_and_end_and_a_profile() {
-        assert_eq!(printers().len(), 56);
+        assert_eq!(printers().len(), 58);
         for p in printers() {
             assert!(p.start_gcode().len() > 50, "{}", p.id);
-            assert!(p.end_gcode().len() > 20, "{}", p.id);
+            assert!(p.klipper || p.end_gcode().len() > 20, "{}", p.id);
+            assert_eq!(p.klipper, p.start_gcode().contains("PRINT_START"));
+            assert_eq!(p.klipper, !p.swaps());
             let m = &p.motion;
             assert!((0.1..=3.0).contains(&m.retraction) && m.hop < 1.0);
             assert!(m.speed_xy >= 200.0 && m.accel_xy >= 1000.0 && m.speed_e >= 10.0);

@@ -7,6 +7,7 @@
 mod camera;
 mod cert;
 mod control;
+mod cover;
 mod fit;
 mod ftp;
 mod link;
@@ -24,6 +25,7 @@ mod zip;
 pub use camera::{Camera, Picture, Sight};
 pub use cert::{Identity, Pin};
 pub use control::Control;
+pub use cover::with_cover;
 pub use fit::{Misfit, can_send, misfits};
 pub use link::{Answer, Link, Login, Phase, View};
 pub use parcel::{Parcel, Spool};

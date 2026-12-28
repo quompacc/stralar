@@ -34,6 +34,11 @@ pub fn slice(job: &Job, progress: &Progress) -> Result<Sliced, Error> {
         return Err(Error::Obstacle(reason));
     }
     let several = job.tool_order().len() > 1;
+    if several && !job.printer.swaps() {
+        return Err(Error::Obstacle(
+            "Dieser Drucker druckt nur aus einem Material".into(),
+        ));
+    }
     if several && job.printer.nozzles > 1 {
         return Err(Error::Obstacle(
             "Mehrere Materialien gehen auf diesem Drucker noch nicht".into(),
@@ -227,7 +232,9 @@ fn write(job: &Job, turns: &[Vec<Layer>]) -> Result<String, Error> {
     let first = f.nozzle_temperature_initial_layer;
     let count: usize = turns.iter().map(Vec::len).sum();
     let speed = job.printer.motion.speed_xy.min(ARRIVAL) * 60.0;
-    let bend = job.settings.is_on(Process, "enableArcFitting");
+    let bend = job.settings.is_on(Process, "enableArcFitting") && p.offers("enableArcFitting");
+    // Die Abläufe der Filamente stellen nur Lüfter von Bambu Lab
+    let own = |text: &'static str| if p.klipper { "" } else { text };
     let tolerance = job.settings.number(Process, "arcFittingTolerance");
     let mut w = Writer::default();
     w.raw(&format!(
@@ -236,7 +243,7 @@ fn write(job: &Job, turns: &[Vec<Layer>]) -> Result<String, Error> {
     ));
     w.raw("G90\nM83\nG21");
     w.raw(&fill(p.start_gcode(), &values)?);
-    w.raw(&fill(f.start_gcode(), &values)?);
+    w.raw(&fill(own(f.start_gcode()), &values)?);
     // Was der Ablauf auch hinterlässt: Ab hier gilt das
     w.raw(&format!(
         "G90\nG21\nM83\nM140 S{}\nM104 S{first}\nM190 S{}\nM109 S{first}\nG92 E0",
@@ -247,10 +254,15 @@ fn write(job: &Job, turns: &[Vec<Layer>]) -> Result<String, Error> {
     let numbered = numbered.flat_map(|(n, t)| t.iter().enumerate().map(move |(i, l)| (n, i, l)));
     let mut done = 0.0f64;
     for (number, (turn, i, layer)) in numbered.enumerate() {
+        let now = number + 1;
+        // Daraus zeigt der Drucker, bei welcher Schicht er ist
+        let tell = if p.klipper {
+            format!("SET_PRINT_STATS_INFO TOTAL_LAYER={count} CURRENT_LAYER={now}")
+        } else {
+            format!("M73 L{now}\nM991 S0 P{number}")
+        };
         w.raw(&format!(
-            ";LAYER:{number}\n; layer num/total_layer_count: {}/{count}\nM73 L{}\nM991 S0 P{number}",
-            number + 1,
-            number + 1
+            ";LAYER:{number}\n; layer num/total_layer_count: {now}/{count}\n{tell}"
         ));
         if i == 0 && turn > 0 {
             next_turn(&mut w, job, layer.sections[0].from, done, speed);
@@ -314,7 +326,7 @@ fn write(job: &Job, turns: &[Vec<Layer>]) -> Result<String, Error> {
     for key in ["current_extruder", "current_filament_id"] {
         values.insert(key, (tool as f64).into());
     }
-    w.raw(&fill(f.end_gcode(), &values)?);
+    w.raw(&fill(own(f.end_gcode()), &values)?);
     w.raw(&fill(p.end_gcode(), &values)?);
     w.raw("M106 S0");
     side_fan_off(&mut w, job);

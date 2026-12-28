@@ -277,7 +277,8 @@ impl Job {
     fn tools(&self) -> Tools {
         let slot = |key: &str| {
             let n = self.settings.number(Process, key) as usize;
-            n.checked_sub(1).filter(|n| *n < self.slots.len())
+            let swaps = self.printer.swaps();
+            n.checked_sub(1).filter(|n| swaps && *n < self.slots.len())
         };
         Tools {
             model: self.main_slot(),

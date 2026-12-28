@@ -12,7 +12,7 @@ mod time;
 mod write;
 
 pub use arcs::{Piece, arcs};
-pub use check::{Limits, Problem, check};
+pub use check::{HOTTEST, Limits, Problem, check};
 pub use progress::rewrite_progress;
 pub use read::{Change, Kind, Layer, Move, Program, read};
 pub use template::{Value, Values, fill_in};

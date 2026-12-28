@@ -83,7 +83,9 @@ impl Job {
     pub fn tool_order(&self) -> Vec<usize> {
         let s = &self.settings;
         let mut order = self.colors();
-        if s.is_on(Place::Support, "enabled") || paints_support(&self.parts) {
+        let held = s.is_on(Place::Support, "enabled") || paints_support(&self.parts);
+        // Ohne Wechsel kommen auch die Stützen aus dem Material des Teils
+        if held && self.printer.swaps() {
             for key in ["supportFilament", "supportInterfaceFilament"] {
                 let slot = s.number(Place::Process, key) as usize;
                 if slot > 0 && slot <= self.slots.len() && !order.contains(&(slot - 1)) {

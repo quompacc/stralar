@@ -233,12 +233,21 @@ fn found<'a>(group: &'a Group, search: &str) -> Vec<&'a Field> {
         .collect()
 }
 
+/// Warum diese Einstellung gerade nichts bewirkt.
+fn waits(s: &State, f: &Field, painted: bool) -> Option<String> {
+    if !s.printer.offers(&f.key) {
+        return Some(format!("Ohne Wirkung am {}", s.printer.model));
+    }
+    let missing = s.settings.waits_for(f, painted)?;
+    Some(format!("Wirkt erst mit „{missing}“"))
+}
+
 /// Die Gruppen des Reiters oder der Suche. Im Reiter fehlt, was gerade nichts bewirkt. Selbst
 /// Geändertes bleibt, damit es nicht vergessen geht.
 fn groups(s: &State, painted: bool) -> Vec<(String, Vec<&'static Field>)> {
     let search = s.search.trim().to_lowercase();
     let useful = |f: &&'static Field| {
-        s.settings.is_changed(f.place, &f.key) || s.settings.waits_for(f, painted).is_none()
+        s.settings.is_changed(f.place, &f.key) || waits(s, f, painted).is_none()
     };
     let all: Vec<(String, Vec<_>)> = if search.is_empty() {
         let own = tabs()[s.tab - 1].groups.iter();
@@ -267,7 +276,12 @@ fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
     ui.push_clip(r);
     let mut y = r.y + 10.0 - up;
     if groups.is_empty() {
-        ui.text(r.x + PAD, y + 24.0, 14.0, Regular, t.dim, "Nichts gefunden");
+        let text = if s.search.trim().is_empty() {
+            format!("Am {} gibt es hier nichts einzustellen", s.printer.model)
+        } else {
+            "Nichts gefunden".into()
+        };
+        ui.text(r.x + PAD, y + 24.0, 14.0, Regular, t.dim, &text);
     }
     for (name, list) in groups {
         ui.text_in(
@@ -282,7 +296,7 @@ fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
         y += 44.0;
         for f in list {
             if y > r.y - LINE && y < r.bottom() {
-                let waits = s.settings.waits_for(f, painted);
+                let waits = waits(s, f, painted);
                 field(ui, s, f, waits, rect(r.x + PAD, y, r.w - 2.0 * PAD, LINE));
             }
             y += LINE;
@@ -292,7 +306,7 @@ fn fields(ui: &mut Ui, s: &mut State, r: Rect) {
     ui.pop_clip();
 }
 
-/// `waits` nennt die Einstellung, ohne die diese nichts bewirkt.
+/// `waits` sagt, warum diese gerade nichts bewirkt.
 fn field(ui: &mut Ui, s: &mut State, f: &'static Field, waits: Option<String>, r: Rect) {
     let t = ui.theme;
     let mine = id(&f.key, usize::from(f.place == Place::Support));
@@ -315,8 +329,7 @@ fn field(ui: &mut Ui, s: &mut State, f: &'static Field, waits: Option<String>, r
         x += 26.0;
     }
     let (y, room) = (r.y + LINE / 2.0, control.x - x - 8.0);
-    if let Some(name) = waits {
-        let note = format!("Wirkt erst mit „{name}“");
+    if let Some(note) = waits {
         ui.text_in(x, y - 8.0, room, 14.0, Regular, t.dim, &f.name);
         ui.text_in(x, y + 10.0, room, 12.0, Regular, t.dim, &note);
     } else {

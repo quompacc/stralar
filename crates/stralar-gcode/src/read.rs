@@ -283,6 +283,8 @@ pub fn read(text: &str) -> Program {
                     line: n,
                 });
             }
+            // Das Makro sucht den Nullpunkt. Täte es das nicht, führe Klipper gar nicht erst los
+            "PRINT_START" => p.homes.push(n),
             "G28" => {
                 p.homes.push(n);
                 if code.split_whitespace().count() == 1 {

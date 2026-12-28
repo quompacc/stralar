@@ -153,6 +153,26 @@ pub fn table() -> Part {
 }
 
 #[test]
+fn the_voron_shows_only_what_it_can_do() {
+    let Some(mut b) = Bench::new(DARK) else {
+        return;
+    };
+    let voron = crate::view_side::with_nozzle("Voron 350", 0.4).unwrap();
+    b.app.state.set_printer(voron);
+    b.app.state.add(table());
+    b.app.state.look_at_parts();
+    b.app.state.expert = true;
+    b.app.state.tab = 1;
+    b.picture("voron-profi");
+    b.app.state.start(|| ());
+    b.wait();
+    let s = b.app.state.sliced.clone().expect("sliced");
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    b.app.state.page = Page::Preview;
+    b.picture("voron-vorschau");
+}
+
+#[test]
 fn every_page_draws_and_reacts() {
     for (theme, look) in [(DARK, "dunkel"), (LIGHT, "hell")] {
         let Some(mut b) = Bench::new(theme) else {

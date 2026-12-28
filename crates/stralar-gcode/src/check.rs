@@ -12,6 +12,10 @@ pub struct Limits {
     pub head: [f32; 2],
     /// Der Startablauf muss den Drucker referenzieren.
     pub needs_home: bool,
+    /// Höchste Temperatur von Düse und Bett.
+    pub hottest: [f32; 2],
+    /// Der Drucker läuft mit Klipper. Dann sind nur Befehle erlaubt, die er kennt.
+    pub klipper: bool,
 }
 
 /// Ein Grund, nicht zu drucken.
@@ -22,11 +26,39 @@ pub struct Problem {
     pub line: Option<u32>,
 }
 
-const NOZZLE_MAX: f32 = 350.0;
-const BED_MAX: f32 = 130.0;
+/// Heißer darf es nirgends werden, Düse und Bett.
+pub const HOTTEST: [f32; 2] = [350.0, 130.0];
+/// Was Klipper versteht. Unbekanntes überginge es: Ein Bogen fehlte dann einfach, und `M106 P3`
+/// stellte statt des Gehäuselüfters den am Bauteil.
+const KLIPPER: [&str; 24] = [
+    "G0",
+    "G1",
+    "G4",
+    "G21",
+    "G28",
+    "G90",
+    "G91",
+    "G92",
+    "M73",
+    "M82",
+    "M83",
+    "M84",
+    "M104",
+    "M106",
+    "M107",
+    "M109",
+    "M140",
+    "M190",
+    "M204",
+    "M220",
+    "M221",
+    "M400",
+    "PRINT_START",
+    "PRINT_END",
+];
 /// Kälter fördert keine Düse.
 const COLD: f32 = 160.0;
-/// Tiefer darf die Düse in der gesperrten Ecke nicht halten.
+/// Tiefer darf die Düse im gesperrten Bereich nicht halten.
 const SAFE: f32 = 2.0;
 /// Größter Querschnitt einer Bahn in mm². Mehr heißt: Die Zählweise für
 /// Filament ist verstellt (M82/M83), und die Düse zieht Klumpen.
@@ -70,6 +102,11 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         if !whole_arc(code) {
             add("Ein Bogen ist unvollständig".into(), Some(n as u32));
         }
+        if limits.klipper
+            && let Some(c) = stranger(code)
+        {
+            add(format!("Klipper kennt {c} nicht"), Some(n as u32));
+        }
     }
     if program.layers.is_empty() || program.body.is_empty() {
         add("Die Datei druckt nichts".into(), None);
@@ -83,7 +120,7 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         );
     }
     for (line, bed, t) in &program.heats {
-        if *t > if *bed { BED_MAX } else { NOZZLE_MAX } {
+        if *t > limits.hottest[usize::from(*bed)] {
             add(
                 format!(
                     "{} auf {t:.0} °C ist zu heiß",
@@ -119,7 +156,7 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         // Dort steht das Messer. Ein Materialwechsel fährt neben dem Bett daran vorbei
         if !m.prints() && m.length_xy() > 0.1 && z < SAFE && corner(m.to) {
             add(
-                "Eine Fahrt endet in der gesperrten Ecke".into(),
+                "Eine Fahrt endet im gesperrten Bereich".into(),
                 Some(m.line),
             );
         }
@@ -134,10 +171,7 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
                 );
             }
             if corner(m.to) {
-                add(
-                    "Eine Bahn liegt in der gesperrten Ecke".into(),
-                    Some(m.line),
-                );
+                add("Eine Bahn liegt im gesperrten Bereich".into(), Some(m.line));
             }
             let length = m.length_xy();
             if length > 0.5 && m.extruded * FILAMENT_AREA / length > THICKEST {
@@ -167,6 +201,14 @@ pub fn check(text: &str, program: &Program, limits: &Limits) -> Vec<Problem> {
         }
     }
     out
+}
+
+/// Der Befehl, wenn Klipper ihn nicht kennt oder anders versteht.
+fn stranger(code: &str) -> Option<&str> {
+    let command = code.split_whitespace().next()?;
+    let known = KLIPPER.contains(&command) || command == "SET_PRINT_STATS_INFO";
+    let other_fan = command == "M106" && code.contains(" P");
+    (!known || other_fan).then_some(if other_fan { code } else { command })
 }
 
 /// Ein Bogen nennt immer beide Maße seiner Mitte, auch eine 0. Fehlt eins, fährt der
@@ -248,6 +290,8 @@ mod tests {
             excluded: vec![[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
             head: [68.0, 34.0],
             needs_home: true,
+            hottest: HOTTEST,
+            klipper: false,
         }
     }
 
@@ -307,8 +351,8 @@ mod tests {
     fn leaving_the_build_volume_is_refused() {
         assert!(found(&program("", "G1 X300 Y100 E1.5", ""))[0].contains("neben dem Druckbett"));
         assert!(found(&program("", "G0 X900 Y100", ""))[0].contains("Bauraum"));
-        assert!(found(&program("", "G1 X10 Y10 E3", ""))[0].contains("gesperrten Ecke"));
-        assert!(found(&program("", "G0 X5 Y5 Z0.6", ""))[0].contains("gesperrten Ecke"));
+        assert!(found(&program("", "G1 X10 Y10 E3", ""))[0].contains("gesperrten Bereich"));
+        assert!(found(&program("", "G0 X5 Y5 Z0.6", ""))[0].contains("gesperrten Bereich"));
         assert!(found(&program("", "", "G1 Z350"))[0].contains("250 mm"));
     }
 
@@ -386,5 +430,33 @@ mod tests {
         assert!(found(&program("", &low, ""))[0].contains("zu dicht"));
         let other = whole.replace("M621 S1A", "M621 S2A");
         assert!(found(&program("", &other, ""))[0].contains("keinen Ablauf"));
+    }
+
+    #[test]
+    fn klipper_gets_only_what_it_knows() {
+        let klipper = Limits {
+            klipper: true,
+            hottest: [300.0, 120.0],
+            ..limits()
+        };
+        let found = |start: &str, body: &str| {
+            let text = program(start, body, "PRINT_END");
+            let all = check(&text, &read(&text), &klipper);
+            all.into_iter().map(|p| p.text).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            found("PRINT_START BED=60", "M106 S128"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            found("", "M106 P3 S200"),
+            ["Klipper kennt M106 P3 S200 nicht"]
+        );
+        assert_eq!(found("", "M991 S0 P1"), ["Klipper kennt M991 nicht"]);
+        assert_eq!(
+            found("", "G2 X120 Y110 I1 J1 E1")[0],
+            "Klipper kennt G2 nicht"
+        );
+        assert_eq!(found("M104 S310", ""), ["Düse auf 310 °C ist zu heiß"]);
     }
 }

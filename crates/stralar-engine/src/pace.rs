@@ -100,6 +100,10 @@ impl Pace {
             std::f64::consts::TAU * number("smallPerimeterThreshold"),
             number("smallPerimeterSpeed"),
         );
+        // Klipper übernähme auch mehr, als der Drucker verträgt
+        let most = m.accel_xy;
+        let kinds = kinds.map(|(v, a)| (v, a.min(most)));
+        let (first_accel, travel_accel) = (first_accel.min(most), travel_accel.min(most));
         Self {
             kinds,
             first,
@@ -120,7 +124,7 @@ impl Pace {
             travel: or("travelSpeed", m.speed_xy).min(m.speed_xy),
             travel_z: or("travelSpeedZ", m.speed_z).min(m.speed_z),
             travel_accel: [
-                or("initialLayerTravelAcceleration", travel_accel),
+                or("initialLayerTravelAcceleration", travel_accel).min(most),
                 travel_accel,
             ],
         }

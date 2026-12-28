@@ -307,10 +307,10 @@ fehlt = set(re.findall(r'data-(?:process|support)="(\w+)"', html)) - {f["key"] f
 assert not fehlt, fehlt
 
 # ------------------------------------------------------- Drucker und Druckprofile
-def orca(ordner, quelle=ORCA):
+def orca(ordner, quelle=ORCA, hersteller="BBL"):
     """Alle Profile einer Sorte, Vorfahren eingerechnet."""
     roh = {}
-    for p in glob.glob(os.path.join(quelle, "BBL", ordner, "**/*.json"), recursive=True):
+    for p in glob.glob(os.path.join(quelle, hersteller, ordner, "**/*.json"), recursive=True):
         j = json.load(open(p, encoding="utf-8"))
         if "name" in j:
             roh[j["name"]] = j
@@ -414,6 +414,71 @@ for p in kat["processes"]:
     p.update({k: bool(erste(r, o, 0)) for k, o in SCHALTER.items()})
     p.update({k: GLEICH.get(p[k], p[k]) for k in ("lockedSkeletonInfillPattern", "lockedSkinInfillPattern") if k in p})
     p["support"] = {"speed": erste(r, "support_speed"), "interfaceSpeed": erste(r, "support_interface_speed")}
+
+# ------------------------------------------------------------ Voron mit Klipper
+# Der Voron-Nachbau mit 350er Bett. Grenzen, Tempo und Ablauf stehen in seiner printer.cfg und gehen
+# vor, der Rest kommt von Orca (Trident 350). PRINT_START heizt, sucht den Nullpunkt, richtet das Bett
+# aus, vermisst es und zieht vorn zwei Linien. Es zählt Filament fortlaufend (M82): Mit M83 käme die
+# zweite Linie doppelt so dick. Auf diesen Linien darf nichts stehen, der Streifen ist gesperrt.
+VORON_START = ("M82\nPRINT_START BED=[bed_temperature_initial_layer_single] "
+               "EXTRUDER={nozzle_temperature_initial_layer[initial_extruder]}")
+bei_voron, voron = orca("machine", hersteller="Voron"), orca("process", hersteller="Voron")
+for duese, ueblich in (("0.4", "0.20mm Standard @Voron"), ("0.8", "0.40mm Standard 0.8 nozzle @Voron")):
+    r = bei_voron(f"Voron Trident 350 {duese} nozzle")
+    kat["printers"].append({
+        "id": f"voron-350-{duese}", "vendor": "Voron", "model": "Voron 350", "series": "Voron",
+        "name": f"Voron 350 {duese} nozzle", "bedSize": {"x": 350, "y": 350, "z": 290},
+        "nozzleDiameter": float(duese), "nozzleVariant": duese, "maxJerkXY": 6, "maxJerkZ": 0.2,
+        "pressureAdvance": 0.025, "enableJerk": False, "enablePressureAdvance": False, "filamentDiameter": 1.75,
+        "bedExcludeArea": [[48, 0], [252, 0], [252, 9], [48, 9]], "klipper": True, "hoechstens": [300, 120],
+        "defaultProcessId": "voron-" + ueblich.split("mm")[0].replace(".", "-") + f"-{duese}",
+        "machineStartGcode": VORON_START, "machineEndGcode": "PRINT_END",
+        "seitenluefter": False, "filtert": False, "duesen": 1,
+        "wechsel": {"ablauf": "", "duese": 0, "sekunden": 0, "rueckzug": 0, "weitZurueck": False},
+        "kopf": {"umkreis": erste(r, "extruder_clearance_radius"), "stangen": erste(r, "extruder_clearance_height_to_rod")},
+        "bewegung": {
+            "retraction": erste(r, "retraction_length"), "retractionSpeed": erste(r, "retraction_speed"),
+            "minTravel": erste(r, "retraction_minimum_travel"), "wipe": 2, "hop": erste(r, "z_hop"), "hopBelow": 289,
+            "speedXy": 300, "speedZ": 15, "speedE": 120, "accelXy": 6000, "accelZ": 45, "accelE": 1596,
+            "jerkXy": 6, "jerkZ": 0.2, "jerkE": 1},
+    })
+# So heißen die Werte bei Orca, wenn der Name nicht schon passt
+VORON_NAMEN = {"firstLayerHeight": "initial_layer_print_height", "wallCount": "wall_loops",
+               "bottomSolidLayers": "bottom_shell_layers", "topSolidLayers": "top_shell_layers",
+               "solidInfillSpeed": "internal_solid_infill_speed", "firstLayerSpeed": "initial_layer_speed",
+               "infillDensity": "sparse_infill_density", "infillAngle": "infill_direction", "solidInfillAngle": "infill_direction",
+               "skeletonInfillLineWidth": "sparse_infill_line_width", "skinInfillLineWidth": "sparse_infill_line_width",
+               "sparseInfillAcceleration": "default_acceleration", "overhang24Speed": "overhang_2_4_speed",
+               "overhang34Speed": "overhang_3_4_speed", "overhang44Speed": "overhang_4_4_speed"}
+
+
+def voron_wert(alt, neu):
+    neu = neu[0] if isinstance(neu, list) else neu
+    if isinstance(alt, bool):
+        return bool(int(neu))
+    if isinstance(alt, str):
+        return neu
+    return glatte(float(neu[:-1]) / 100 if neu.endswith("%") else float(neu))
+
+
+vorlage = next(p for p in kat["processes"] if p["name"] == "0.20mm Standard @BBL X1C")
+for datei in sorted(glob.glob(os.path.join(ORCA, "Voron/process/*.json"))):
+    j = json.load(open(datei, encoding="utf-8"))
+    duese = next((d for d in ("0.4", "0.8") if f"Voron Trident 350 {d} nozzle" in voron(j["name"]).get("compatible_printers", [])), None)
+    if j.get("instantiation") != "true" or duese is None:
+        continue
+    r = voron(j["name"])
+    p = {}
+    for k, v in vorlage.items():
+        o = VORON_NAMEN.get(k, re.sub(r"(?<!^)([A-Z])", r"_\1", k).lower())
+        p[k] = voron_wert(v, r[o]) if o in r and k not in ("name", "id", "support") else v
+    # Klipper bremst nicht von selbst auf seine Grenzen, wenn die Datei mehr verlangt
+    p.update({k: min(v, 6000) for k, v in p.items() if k.endswith("Acceleration")})
+    p["travelSpeed"] = min(p["travelSpeed"], 300)
+    p["id"] = "voron-" + j["name"].split("mm")[0].replace(".", "-") + f"-{duese}"
+    p["name"], p["compatiblePrinterIds"] = re.sub(r" 0\.8 nozzle", "", j["name"]), [f"voron-350-{duese}"]
+    p["support"] = {"speed": erste(r, "support_speed"), "interfaceSpeed": erste(r, "support_interface_speed")}
+    kat["processes"].append(p)
 schreibe("drucker.json", {"drucker": kat["printers"]})
 schreibe("profile.json", {"profile": kat["processes"]})
 druckername = {p["name"]: p["id"] for p in kat["printers"]}

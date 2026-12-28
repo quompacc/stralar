@@ -208,7 +208,7 @@ fn the_tower_goes_where_it_is_wanted() {
 #[test]
 fn every_printer_with_one_nozzle_changes_material() {
     let mut bad = Vec::new();
-    for p in printers() {
+    for p in printers().iter().filter(|p| p.swaps()) {
         match slice(&two_materials(p), &Progress::default()) {
             Ok(s) if s.problems.is_empty() && p.nozzles == 1 && s.usage.len() == 2 => {}
             Err(Error::Obstacle(e)) if p.nozzles > 1 && e.contains("noch nicht") => {}

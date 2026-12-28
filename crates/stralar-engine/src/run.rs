@@ -151,5 +151,7 @@ fn limits(job: &Job) -> Limits {
         excluded: job.printer.bed_exclude_area.clone(),
         head: [job.printer.clearance.radius, job.printer.clearance.rods],
         needs_home: true,
+        hottest: job.printer.hottest.unwrap_or(stralar_gcode::HOTTEST),
+        klipper: job.printer.klipper,
     }
 }

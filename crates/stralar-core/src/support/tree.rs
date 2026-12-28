@@ -15,19 +15,22 @@ use crate::cut::Cut;
 use crate::region::{Region, Spot, disk};
 use crate::thin::{along, far, minus};
 
-/// Abstand der Astspitzen unter einer dichten Schicht. Sie überspannt das.
-const SPACING: f64 = 4.0;
-/// So weit reicht die Krone eines Astes unter der dichten Schicht. Damit treffen sich
-/// Nachbarn, und die Schicht hängt nirgends durch.
-const CROWN: f64 = 2.5;
+/// Abstand der Zweige unter einer dichten Schicht. Sie überspannt das.
+const SPACING: f64 = 2.8;
+/// Radius eines Zweigs an der Spitze. Zum Ast wird er erst auf dem Weg nach unten.
+const TWIG: f64 = 0.5;
+/// So weit reicht das Blatt an der Spitze eines Zweigs. Damit treffen sich Nachbarn, und die
+/// dichte Schicht hängt nirgends durch.
+const LEAF: f64 = 1.7;
 /// Ohne dichte Schicht tragen die Spitzen das Teil selbst.
 const SPACING_BARE: f64 = 2.2;
 /// Radien für Spitzen, wo die volle Dicke keinen Platz hat.
-const TIPS: [f64; 2] = [0.6, 0.3];
+const TIPS: [f64; 2] = [0.5, 0.3];
 /// Neigung in Grad, mit der sich Äste aufeinander zu bewegen. Steiler geht es nur,
 /// wenn sie einem Hindernis ausweichen müssen.
 const CALM: f64 = 25.0;
-/// Radius je Millimeter Weg nach unten, 5°.
+/// Zunahme des Radius je Millimeter Weg nach unten: vom Zweig zum Ast, danach 5°.
+const SLENDER: f64 = 0.2;
 const THICKEN: f64 = 0.0875;
 /// Dicker wird kein Stamm im Radius.
 const THICKEST: f64 = 10.0;
@@ -68,7 +71,7 @@ pub fn shapes(
     width: f64,
     watch: Watch,
 ) -> Option<Vec<Shape>> {
-    let mut tree = spread(contacts, &mut room, cuts, s, width, watch.part(0.0, 0.6))?;
+    let mut tree = spread(contacts, &mut room, cuts, s, watch.part(0.0, 0.6))?;
     settle(&mut tree, ground, s.plate_only);
     smooth(&mut tree, &mut room, watch.part(0.6, 0.8))?;
     crate::parallel(contacts.len(), watch.part(0.8, 1.0), |i| {
@@ -123,7 +126,7 @@ fn crown(
     let mut all = Vec::new();
     let mut below = usize::MAX;
     for down in 0.. {
-        let radius = CROWN - down as f64 * step;
+        let radius = LEAF - down as f64 * step;
         let top = i + down;
         let (Some(nodes), Some(contact)) = (tree.get(top), contacts.get(top + s.roof)) else {
             break;
@@ -152,7 +155,6 @@ fn spread(
     room: &mut Room,
     cuts: &[Cut],
     s: &Support,
-    width: f64,
     watch: Watch,
 ) -> Option<Vec<Vec<Node>>> {
     let n = contacts.len();
@@ -186,10 +188,16 @@ fn spread(
         let calm = most.min(h * CALM.to_radians().tan());
         let mut next: Vec<Node> = Vec::with_capacity(tree[i].len());
         for (k, node) in tree[i].iter().enumerate() {
+            // Zweige streben schnell zusammen, damit es weiter unten nur noch wenige sind
+            let calm = if node.radius < s.branch / 2.0 {
+                most
+            } else {
+                calm
+            };
             // Bis zur Astdicke zügig, danach langsam dicker
             let full = s.branch / 2.0;
             let radius = if node.radius < full {
-                (node.radius + width / 4.0).min(full)
+                (node.radius + SLENDER * h).min(full)
             } else {
                 (node.radius + THICKEN * h).min(THICKEST)
             };
@@ -211,7 +219,8 @@ fn tip(room: &mut Room, i: usize, at: Spot, s: &Support, watch: Watch) -> Option
         if !plate && s.plate_only {
             break;
         }
-        for radius in [s.branch / 2.0].into_iter().chain(TIPS) {
+        let first = if s.roof > 0 { TWIG } else { s.branch / 2.0 };
+        for radius in [first.min(s.branch / 2.0)].into_iter().chain(TIPS) {
             if !room.blocked(i, radius, plate, watch)?.contains(at) {
                 return Some(Some(Node {
                     area: disk(at, 0.05),
@@ -272,14 +281,17 @@ fn lower(
 /// Vereint Äste, deren Bereiche sich treffen. Der gemeinsame Bereich ist der, den
 /// beide erreichen.
 fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
-    let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
+    // Mit ihren Kästen: Die meisten liegen weit auseinander, das zeigt sich dort sofort
+    type Boxed = (Node, Option<(Spot, Spot)>);
+    let mut out: Vec<Boxed> = Vec::with_capacity(nodes.len());
     let mut open = nodes;
     open.reverse();
     while let Some(b) = open.pop() {
         if watch.stopped() {
             return None;
         }
-        let met = out.iter().enumerate().find_map(|(k, a)| {
+        let edge = b.area.bounds();
+        let met = out.iter().enumerate().find_map(|(k, (a, bounds))| {
             if a.plate != b.plate {
                 return None;
             }
@@ -290,7 +302,7 @@ fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
             };
             // Der dickere verschluckt den dünneren schon etwas vorher
             let early = (big.radius - small.radius).min(2.0 * most);
-            let (p, q) = (big.area.bounds()?, small.area.bounds()?);
+            let (p, q) = ((*bounds)?, edge?);
             if (0..2).any(|k| p.0[k] > q.1[k] + early || q.0[k] > p.1[k] + early) {
                 return None;
             }
@@ -298,10 +310,10 @@ fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
             (both.area() > 1e-3).then_some((k, both, big.radius))
         });
         let Some((k, area, radius)) = met else {
-            out.push(b);
+            out.push((b, edge));
             continue;
         };
-        let a = out.remove(k);
+        let (a, _) = out.remove(k);
         let mut above = a.above;
         above.extend(b.above);
         // Noch einmal prüfen, vielleicht trifft der gemeinsame den nächsten
@@ -314,7 +326,7 @@ fn merge(nodes: Vec<Node>, most: f64, watch: Watch) -> Option<Vec<Node>> {
             ..b
         });
     }
-    Some(out)
+    Some(out.into_iter().map(|(n, _)| n).collect())
 }
 
 /// Legt von unten nach oben fest, wo jeder Ast wirklich steht.

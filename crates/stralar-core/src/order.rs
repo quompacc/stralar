@@ -343,6 +343,10 @@ fn places<'a>(area: &Region, groups: Vec<Group<'a>>) -> Vec<Place<'a>> {
         .collect()
 }
 
+/// Längster Abschnitt, der beim Kürzen der Runde umgedreht wird. Bei Tausenden Zweigen wäre
+/// jeder mögliche zu viel.
+const REACH: usize = 200;
+
 /// Bringt die Stücke in eine kurze Runde ab `from`.
 fn round_trip(places: Vec<Place>, from: Spot) -> Vec<Place> {
     let middle = |p: &Place| {
@@ -361,7 +365,7 @@ fn round_trip(places: Vec<Place>, from: Spot) -> Vec<Place> {
     for _ in 0..ROUNDS {
         let mut better = false;
         for i in 0..tour.len() {
-            for j in i + 1..tour.len() {
+            for j in i + 1..tour.len().min(i + 1 + REACH) {
                 let (a, b, c) = (spot(&tour, i), tour[i].0, tour[j].0);
                 let after = tour.get(j + 1).map(|d| d.0);
                 let old = far(a, b) + after.map_or(0.0, |d| far(c, d));

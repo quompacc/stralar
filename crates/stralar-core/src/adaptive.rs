@@ -27,7 +27,18 @@ const STEP: f64 = 0.6;
 /// Druck zeigte Schlitze, wo 0,15 mm offen geblieben waren.
 const HOLE: f64 = 0.2;
 
+/// Jedes Stück wird für sich gerechnet. Sie beeinflussen sich nicht, und bei Tausenden Zweigen
+/// einer Stütze wäre jedes gegen jedes zu langsam.
 pub fn adaptive(region: &Region, shell: &Shell) -> Walls {
+    let each = region.islands();
+    let each: Vec<Walls> = each.iter().map(|r| island(r, shell)).collect();
+    Walls {
+        inside: Region::all(each.iter().map(|w| &w.inside)),
+        walls: each.into_iter().flat_map(|w| w.walls).collect(),
+    }
+}
+
+fn island(region: &Region, shell: &Shell) -> Walls {
     let mut walls = Vec::new();
     let mut rest = region.clone();
     for i in 0..shell.count {
@@ -117,7 +128,7 @@ fn plug(hole: &Region, index: usize, width: f64) -> Option<Wall> {
     let d = [turn.cos(), turn.sin()];
     let reach = far(low, high);
     let line = vec![along(at, d, -reach), along(at, d, reach)];
-    let parts = hole.grown(0.1 * width).clip_lines(&[line]);
+    let parts = hole.grown(0.05 * width).clip_lines(&[line]);
     let (a, b) = parts
         .iter()
         .map(|l| (l[0], l[l.len() - 1]))
@@ -184,7 +195,7 @@ fn thin_beads(rest: &Region, wide: &Region, index: usize, width: f64) -> Vec<Wal
         out.push(w);
     }
     for w in &mut out {
-        trim(w, rest);
+        pull_in(w, rest);
         simplify(w);
     }
     out.retain(|w| w.points.len() > 1);
@@ -349,18 +360,12 @@ fn extend(w: &mut Wall, start: bool, rest: &Region, most: impl Fn(f64) -> f64) {
     }
 }
 
-/// Kürzt Enden, die neben der Fläche liegen. An einer Innenecke kann das der erste oder letzte
-/// Messpunkt tun.
-fn trim(w: &mut Wall, rest: &Region) {
-    if w.closed {
-        return;
+/// Holt Punkte zurück, die neben der Fläche liegen. An einer Innenecke kann ein Messpunkt auf
+/// der Winkelhalbierenden zu weit springen.
+fn pull_in(w: &mut Wall, rest: &Region) {
+    for p in w.points.iter_mut().filter(|p| !rest.contains(**p)) {
+        *p = rest.nearest(*p).unwrap_or(*p);
     }
-    let out = |p: &Spot| !rest.contains(*p);
-    let first = w.points.iter().take_while(|p| out(p)).count();
-    let last = w.points.iter().rev().take_while(|p| out(p)).count();
-    let kept = first..w.points.len().saturating_sub(last).max(first);
-    w.points = w.points[kept.clone()].to_vec();
-    w.widths = w.widths[kept].to_vec();
 }
 
 fn off(p: Spot, a: Spot, b: Spot) -> f64 {

@@ -156,15 +156,24 @@ impl Region {
     /// Die einzelnen Stücke, jedes mit seinen Löchern.
     pub fn islands(&self) -> Vec<Region> {
         let (outer, holes): (Vec<_>, Vec<_>) = self.0.iter().partition(|p| area(p) > 0.0);
+        let boxes: Vec<_> = outer.iter().map(|p| bounds(*p)).collect();
         let mut out: Vec<(f64, Region)> = outer
             .into_iter()
             .map(|p| (area(p), Region(vec![p.clone()])))
             .collect();
         for h in holes {
             // Bei Inseln in Löchern gehört das Loch zum kleinsten Rand, der es umschließt
+            let (size, own) = (-area(h), bounds(h));
+            let near = |b: &Option<(Spot, Spot)>| {
+                b.zip(own)
+                    .is_some_and(|(b, h)| (0..2).all(|k| b.0[k] <= h.1[k] && h.0[k] <= b.1[k]))
+            };
             let home = out
                 .iter_mut()
-                .filter(|(a, r)| *a > -area(h) && h.iter().any(|p| winds(&r.0[0], p) != 0))
+                .zip(&boxes)
+                .filter(|((a, _), b)| *a > size && near(b))
+                .map(|(o, _)| o)
+                .filter(|(_, r)| h.iter().any(|p| winds(&r.0[0], p) != 0))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, r)) = home {
                 r.0.push(h.clone());

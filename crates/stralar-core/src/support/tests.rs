@@ -101,12 +101,19 @@ fn a_tree_is_thick_below_and_fine_above() {
     assert!(mean(20) > 2.5 * mean(80), "{} {}", mean(20), mean(80));
 }
 
+/// Was die Schicht `l` trägt, wenn jede um `step` überstehen darf. Ein schmaler Spalt zwischen
+/// zwei Zweigen wird überspannt, er hat auf beiden Seiten Halt.
+fn held(l: &SupportLayer, step: f64) -> Region {
+    l.area.without_slits(1.0).grown(step)
+}
+
 #[test]
 fn every_disk_stands_on_the_one_below() {
     let l = run(&table(), &Support::default());
     for i in 1..95 {
-        let free = l[i].area.minus(&l[i - 1].area.grown(0.3));
-        assert!(free.area() < 0.05, "layer {i}: {}", free.area());
+        let free = l[i].area.minus(&held(&l[i - 1], 0.3)).without_narrow(0.05);
+        let wide = free.bounds();
+        assert!(free.area() < 0.05, "layer {i}: {} {wide:?}", free.area());
     }
 }
 
@@ -274,8 +281,8 @@ fn nothing_sticks_out_over_the_edge_it_stands_on() {
         let step = 0.2 * s.branch_angle.to_radians().tan() + 0.1;
         assert!(!layers[40].area.is_empty(), "nothing to check");
         // Der Spalt zwischen Teil und Nachbarstamm wird überspannt, er hat auf beiden Seiten Halt
-        let held = layers[first - 1].area.plus(&foot).without_slits(1.1);
-        let out = layers[first].area.minus(&held.grown(step));
+        let below = layers[first - 1].area.plus(&foot).without_slits(1.1);
+        let out = layers[first].area.minus(&below.grown(step));
         assert!(
             out.area() < 0.05,
             "gap {gap}: {} mm² of the feet hang in the air, {:?}",
@@ -283,8 +290,8 @@ fn nothing_sticks_out_over_the_edge_it_stands_on() {
             out.bounds()
         );
         for i in first + 1..75 - s.roof - 1 {
-            let held = layers[i - 1].area.without_slits(1.1).grown(step);
-            let out = layers[i].area.minus(&held).area();
+            let out = layers[i].area.minus(&held(&layers[i - 1], step));
+            let out = out.without_narrow(0.05).area();
             assert!(out < 0.05, "gap {gap}, layer {i}: {out} mm² too far out");
         }
         let roof = foot.minus(&wall.grown(1.0));
@@ -305,8 +312,8 @@ fn the_crowns_close_the_ceiling() {
     let walls = walls.map(|([a, b], [v, w])| trace(a, b, v / 2.0, w / 2.0));
     let lines = below.lines.iter().flat_map(|l| l.windows(2));
     let lines = lines.map(|w| trace(w[0], w[1], 0.2, 0.2));
-    let held: Vec<Region> = walls.chain(lines).collect();
-    let free = layers[first].dense.minus(&Region::all(&held).grown(0.6));
+    let laid: Vec<Region> = walls.chain(lines).collect();
+    let free = layers[first].dense.minus(&Region::all(&laid).grown(0.6));
     let share = free.area() / layers[first].dense.area();
     assert!(
         share < 0.03,

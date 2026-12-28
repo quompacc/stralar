@@ -227,7 +227,10 @@ fn standing(mut shapes: Vec<Shape>, outlines: &[Region], s: &Support, cuts: &[Cu
             if s.kind == Kind::Tree {
                 // Weiter als ein Ast sich neigt, trägt die Schicht darunter nicht. Der Spalt
                 // zwischen Stütze und Teil zählt mit, sonst bliebe er darüber offen.
-                let held = Region::all(ground.iter().copied());
+                // Wo das Teil weitergeht, ist es Wand und kein Boden.
+                let top = foot[i].filter(|_| !s.plate_only);
+                let top = top.map(|k| outlines[k].minus(&outlines[i]));
+                let held = Region::all([&below].into_iter().chain(&top));
                 let held = held.without_slits(2.0 * s.side_gap);
                 shape.base = shape
                     .base

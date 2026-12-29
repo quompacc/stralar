@@ -15,10 +15,10 @@ fn a_dovetail_is_shown_and_cut() {
         b.app.state.look_at_parts();
         b.frame();
         b.tool("Schneiden");
-        b.click(470.0, 194.0);
+        b.click(470.0, 182.0);
         assert_eq!(b.app.state.bond.hold, Hold::Tail);
         b.picture(&format!("{look}-schwalbe"));
-        b.click(490.0, 150.0);
+        b.click(490.0, 138.0);
         assert_eq!(b.app.state.parts.len(), 2);
         b.picture(&format!("{look}-schwalbe-geschnitten"));
     }

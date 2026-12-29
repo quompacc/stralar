@@ -1,6 +1,7 @@
 //! Fenster, Eingaben und Dateidialoge.
 
 use crate::app::App;
+use crate::frame::Wish;
 use crate::gfx::Gfx;
 use crate::state::Ask;
 use crate::theme::{DARK, LIGHT};
@@ -12,10 +13,11 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, NamedKey};
-use winit::window::{Theme, Window, WindowId};
+use winit::window::{CursorIcon, ResizeDirection, Theme, Window, WindowId};
 
 enum News {
     Dark(bool),
+    Close,
     /// Im Hintergrund hat sich etwas getan.
     Done,
     Open(Vec<PathBuf>),
@@ -37,6 +39,7 @@ struct Program {
     /// Hat das Portal schon gesprochen, zählt nur noch das.
     told: bool,
     clock: Option<(u32, u32)>,
+    pointer: CursorIcon,
     waiting: Vec<PathBuf>,
 }
 
@@ -60,6 +63,11 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
     if let Some(v) = store::load(store::DEVICE) {
         app.state.import_devices(&v);
     }
+    #[cfg(target_os = "linux")]
+    {
+        app.frame.minimizes = system::minimizes();
+        app.frame.square = system::is_square();
+    }
     let mut p = Program {
         app,
         proxy,
@@ -67,6 +75,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
         failed: None,
         told: false,
         clock: None,
+        pointer: CursorIcon::Default,
         waiting: files,
     };
     events.run_app(&mut p).map_err(|e| e.to_string())?;
@@ -82,7 +91,9 @@ impl Screen {
         #[cfg(target_os = "linux")]
         let look = {
             use winit::platform::wayland::WindowAttributesExtWayland;
+            // Der Rahmen kommt aus `frame.rs`
             look.with_name("de.stralar.Studio", "stralar-studio")
+                .with_decorations(false)
         };
         let window = Arc::new(events.create_window(look).map_err(|e| e.to_string())?);
         let instance = wgpu::Instance::new(
@@ -122,6 +133,25 @@ impl Screen {
     }
 }
 
+fn direction(edge: [i8; 2]) -> Option<ResizeDirection> {
+    Some(match edge {
+        [0, -1] => ResizeDirection::North,
+        [0, 1] => ResizeDirection::South,
+        [-1, 0] => ResizeDirection::West,
+        [1, 0] => ResizeDirection::East,
+        [-1, -1] => ResizeDirection::NorthWest,
+        [1, -1] => ResizeDirection::NorthEast,
+        [-1, 1] => ResizeDirection::SouthWest,
+        [1, 1] => ResizeDirection::SouthEast,
+        _ => return None,
+    })
+}
+
+fn pointer(edge: Option<[i8; 2]>) -> CursorIcon {
+    let along = edge.and_then(direction);
+    along.map_or(CursorIcon::Default, CursorIcon::from)
+}
+
 impl Program {
     fn draw(&mut self) {
         let Some(s) = &mut self.screen else { return };
@@ -137,6 +167,7 @@ impl Program {
         };
         let view = texture.texture.create_view(&Default::default());
         let size = [s.config.width, s.config.height];
+        self.app.frame.filled = s.window.is_maximized();
         let proxy = self.proxy.clone();
         let wake = move || {
             let _ = proxy.send_event(News::Done);
@@ -155,8 +186,44 @@ impl Program {
         if self.app.ui.again {
             s.window.request_redraw();
         }
+        let pointer = pointer(self.app.frame.edge);
+        if pointer != self.pointer {
+            s.window.set_cursor(pointer);
+            self.pointer = pointer;
+        }
         if let Some(ask) = self.app.state.ask.take() {
             self.ask(ask);
+        }
+        if let Some(wish) = self.app.frame.wish.take() {
+            self.fulfil(wish);
+        }
+    }
+
+    fn fulfil(&mut self, wish: Wish) {
+        let Some(s) = &self.screen else { return };
+        let done = match wish {
+            Wish::Move => s.window.drag_window(),
+            Wish::Pull(edge) => direction(edge).map_or(Ok(()), |d| s.window.drag_resize_window(d)),
+            Wish::Minimize => {
+                s.window.set_minimized(true);
+                Ok(())
+            }
+            Wish::Fill => {
+                s.window.set_maximized(!s.window.is_maximized());
+                Ok(())
+            }
+            Wish::Close => {
+                let _ = self.proxy.send_event(News::Close);
+                Ok(())
+            }
+        };
+        if let Err(e) = done {
+            eprintln!("stralar-studio: Fenster folgt nicht: {e}");
+        }
+        // Das Loslassen geht dann an den Desktop, hier käme es nie an
+        if matches!(wish, Wish::Move | Wish::Pull(_)) {
+            self.app.ui.input.down = false;
+            self.app.ui.active = None;
         }
     }
 
@@ -230,13 +297,6 @@ impl Program {
 
     fn set_dark(&mut self, dark: bool) {
         self.app.ui.theme = if dark { DARK } else { LIGHT };
-        // Wo der Desktop keinen Rahmen zeichnet, wie GNOME, soll auch die eigene Titelleiste
-        // passen. Anderswo folgt sie dem System von selbst
-        #[cfg(target_os = "linux")]
-        if let Some(s) = &self.screen {
-            let theme = if dark { Theme::Dark } else { Theme::Light };
-            s.window.set_theme(Some(theme));
-        }
         self.redraw();
     }
 
@@ -266,10 +326,6 @@ impl ApplicationHandler<News> for Program {
                 }
                 s.window.request_redraw();
                 self.screen = Some(s);
-                // Hat das System schon vor dem Fenster geantwortet, weiß die Titelleiste es noch nicht
-                if self.told {
-                    self.set_dark(self.app.ui.theme.dark);
-                }
             }
             Err(e) => {
                 self.failed = Some(e);
@@ -281,8 +337,13 @@ impl ApplicationHandler<News> for Program {
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, news: News) {
+    fn user_event(&mut self, events: &ActiveEventLoop, news: News) {
         match news {
+            News::Close => {
+                self.save();
+                events.exit();
+                return;
+            }
             News::Dark(dark) => {
                 self.told = true;
                 self.set_dark(dark);
@@ -308,6 +369,9 @@ impl ApplicationHandler<News> for Program {
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let input = &mut self.app.ui.input;
         match event {
+            // Die Anordnung des Desktops kann sich inzwischen geändert haben
+            #[cfg(target_os = "linux")]
+            WindowEvent::Focused(true) => self.app.frame.square = system::is_square(),
             WindowEvent::CloseRequested => {
                 self.save();
                 events.exit();
@@ -394,7 +458,7 @@ impl ApplicationHandler<News> for Program {
                 self.save();
                 return;
             }
-            WindowEvent::CursorLeft { .. } | WindowEvent::Focused(true) => {}
+            WindowEvent::CursorLeft { .. } => {}
             _ => return,
         }
         self.redraw();

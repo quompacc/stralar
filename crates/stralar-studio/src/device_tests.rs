@@ -57,16 +57,16 @@ fn the_printer_page_shows_and_compares() {
         let Some(mut b) = Bench::new(theme) else {
             return;
         };
-        b.click(790.0, 32.0);
+        b.click(790.0, 26.0);
         assert_eq!(b.app.state.page, Page::Device);
         b.picture(&format!("{look}-drucker-leer"));
         b.app.state.device.address = "192.168.178.40".into();
         b.app.state.device.code = "12345678".into();
         b.app.state.device.view = view("X1 Carbon", 0.4);
         b.picture(&format!("{look}-drucker"));
-        b.click(1200.0, 130.0);
+        b.click(1200.0, 118.0);
         b.picture(&format!("{look}-drucker-liste"));
-        b.click(300.0, 780.0);
+        b.click(300.0, 768.0);
         let mut idle = view("X1 Carbon", 0.4);
         let status = idle.status.as_mut().unwrap();
         status.activity = Activity::Finished;
@@ -86,7 +86,7 @@ fn the_printer_page_shows_and_compares() {
         b.app.state.device.view = view("A1 mini", 0.6);
         b.picture(&format!("{look}-drucker-falsch"));
         assert_eq!(b.app.state.printer.model, "X1 Carbon");
-        b.click(1150.0, 432.0);
+        b.click(1150.0, 420.0);
         let want = with_nozzle("A1 mini", 0.6).unwrap();
         assert_eq!(b.app.state.printer.id, want.id);
     }
@@ -99,16 +99,16 @@ fn address_and_code_can_be_typed() {
     };
     b.app.state.page = Page::Device;
     b.frame();
-    b.click(1150.0, 336.0);
+    b.click(1150.0, 324.0);
     b.write("10.0.0.7");
-    b.click(1150.0, 414.0);
+    b.click(1150.0, 402.0);
     b.write("abc");
     b.write("d");
     let d = &b.app.state.device;
     assert_eq!((d.address.as_str(), d.code.as_str()), ("10.0.0.7", "abcd"));
     // Noch einmal hinein und eins löschen: Der alte Code ist ganz ausgewählt
-    b.click(300.0, 500.0);
-    b.click(1150.0, 414.0);
+    b.click(300.0, 488.0);
+    b.click(1150.0, 402.0);
     b.write("neu");
     assert_eq!(b.app.state.device.code, "neu");
 }
@@ -245,17 +245,17 @@ fn stopping_asks_first() {
         set(&mut b, Activity::Printing);
         b.picture(&format!("{look}-druckt"));
         // Der Knopf ganz rechts in der Karte des Drucks
-        b.click(860.0, 245.0);
+        b.click(860.0, 233.0);
         assert!(b.app.state.device.sure);
         b.picture(&format!("{look}-abbrechen"));
         // Derselbe Platz heißt jetzt „Nein“: Ein Doppelklick bricht nichts ab
-        b.click(860.0, 245.0);
+        b.click(860.0, 233.0);
         assert!(!b.app.state.device.sure && !b.app.state.device.is_asked());
         b.app.state.device.pretend_stop();
         set(&mut b, Activity::Preparing);
         b.picture(&format!("{look}-bricht-ab"));
         // Bis der Drucker reagiert, geht kein zweiter Befehl hinaus
-        b.click(860.0, 245.0);
+        b.click(860.0, 233.0);
         assert!(!b.app.state.device.sure);
         set(&mut b, Activity::Paused);
         b.picture(&format!("{look}-angehalten"));
@@ -274,7 +274,7 @@ fn each_printer_keeps_its_own_connection() {
         b.picture(&format!("{look}-voron-verbinden"));
         assert_eq!(b.app.state.device.view.phase, Phase::Offline);
         assert_eq!(b.app.state.device.address, "");
-        b.click(1150.0, 336.0);
+        b.click(1150.0, 324.0);
         b.write("10.0.0.9");
         assert!(b.app.state.device.is_ready(), "no code needed");
         assert!(b.app.state.place_text(0).ends_with('1'));

@@ -3,6 +3,7 @@
 use crate::camera::{Camera, Side, add, dot, sub};
 use crate::compose::Lettering;
 use crate::font::Weight::{Bold, Regular};
+use crate::frame::Frame;
 use crate::gfx::{Bead, Beads, Gfx, Mesh, Scene, Vertex};
 use crate::icons::Icon;
 use crate::mouse::Drag;
@@ -48,6 +49,7 @@ type CutAt = (u64, usize, usize, f32, [f32; 2]);
 pub struct App {
     pub state: State,
     pub ui: Ui,
+    pub frame: Frame,
     /// Rechte oder mittlere Taste.
     pub second: bool,
     /// Rad über der 3D-Ansicht.
@@ -100,6 +102,7 @@ impl App {
         Self {
             state: State::new(),
             ui: Ui::new(theme),
+            frame: Frame::new(),
             second: false,
             area: Rect::default(),
             drag: None,
@@ -128,6 +131,7 @@ impl App {
         let scale = self.ui.scale;
         self.ui.size = [size[0] as f32 / scale, size[1] as f32 / scale];
         self.ui.begin();
+        self.frame.edges(&mut self.ui);
         self.build(clock, wake);
         self.ui.end();
         self.upload(gfx);
@@ -282,7 +286,7 @@ impl App {
         if s.page != Page::Device {
             s.device.close_camera();
         }
-        view_top::top(ui, s);
+        view_top::top(ui, s, &mut self.frame);
         if !s.page.is_flat() {
             view_top::message(ui, s, self.area);
             self.state.aspect = self.area.w / self.area.h.max(1.0);

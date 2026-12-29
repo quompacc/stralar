@@ -51,6 +51,36 @@ async fn follow(tell: &impl Fn(bool)) -> zbus::Result<()> {
 #[cfg(not(target_os = "linux"))]
 pub fn watch(_: impl Fn(bool) + Send + 'static) {}
 
+/// Der Desktop nennt sich so.
+#[cfg(target_os = "linux")]
+fn runs_on(desktop: &str) -> bool {
+    let name = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    name.split(':').any(|n| n.eq_ignore_ascii_case(desktop))
+}
+
+/// niri kann Fenster nicht ablegen, dort täte der Knopf nichts. Der Kompositor von NIWOE
+/// spricht dieselbe Sprache, kann es aber: Er ist am Namen seiner Leitung zu erkennen.
+#[cfg(target_os = "linux")]
+pub fn minimizes() -> bool {
+    std::env::var("NIRI_SOCKET").map_or(true, |s| s.contains("niwoe-compositor"))
+}
+
+/// Ob NIWOE gerade eckige Knöpfe hat: in den kompakten Anordnungen.
+#[cfg(target_os = "linux")]
+pub fn is_square() -> bool {
+    let settings = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config")))
+        .and_then(|dir| std::fs::read_to_string(dir.join("niwoe/config.toml")).ok());
+    runs_on("NIWOE") && settings.is_some_and(|text| is_compact(&text))
+}
+
+#[cfg(target_os = "linux")]
+fn is_compact(settings: &str) -> bool {
+    let mut lines = settings.lines().filter_map(|l| l.split_once('='));
+    lines.any(|(key, value)| key.trim() == "layout" && value.trim().starts_with("\"compact"))
+}
+
 /// Öffnet eine Seite im Browser.
 pub fn browse(url: &str) {
     let mut command = if cfg!(windows) {
@@ -80,4 +110,15 @@ pub fn clock() -> Option<(u32, u32)> {
         parts.next()?.trim().parse().ok()?,
         parts.next()?.parse().ok()?,
     ))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn the_compact_layouts_are_known() {
+        assert!(super::is_compact("[general]\nlayout = \"compact\"\n"));
+        assert!(super::is_compact("layout=\"compact-free\""));
+        assert!(!super::is_compact("keyboard_layout = \"compact\""));
+        assert!(!super::is_compact("layout = \"floating\""));
+    }
 }

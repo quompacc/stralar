@@ -11,6 +11,7 @@ mod compose;
 mod cutting;
 mod device;
 mod font;
+mod frame;
 mod gfx;
 mod icons;
 mod mouse;

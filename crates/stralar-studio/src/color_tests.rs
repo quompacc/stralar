@@ -22,9 +22,9 @@ fn colours_are_painted_kept_and_printed() {
         };
         b.tool("Farbe malen");
         // Vierter Platz, vordere Kante der Tischplatte als ganze Fläche
-        b.click(515.0, 105.0);
+        b.click(515.0, 93.0);
         assert_eq!(b.app.state.ink, Some(3));
-        b.click(296.0, 149.0);
+        b.click(296.0, 137.0);
         assert_eq!(b.app.state.brush_way, Way::Face);
         let [x, y] = on(&b, [0.0, -20.0, 27.0]);
         b.click(x, y);
@@ -45,7 +45,7 @@ fn colours_are_painted_kept_and_printed() {
         let [x, y] = on(&b, [8.0, 0.0, 30.0]);
         b.click(x, y);
         b.picture(&format!("{look}-farbe-text"));
-        b.click(480.0, 241.0);
+        b.click(480.0, 229.0);
         assert_eq!(b.app.state.job().colors(), [0, 1, 2, 3]);
         b.app.state.start(|| ());
         b.wait();
@@ -107,7 +107,7 @@ fn only_the_separating_layers_count_as_interface() {
             s.look_at_parts();
             s.page = Page::Prepare;
             b.frame();
-            b.click(1150.0, 818.0);
+            b.click(1150.0, 806.0);
             b.wait();
             b.frame();
             let s = &mut b.app.state;

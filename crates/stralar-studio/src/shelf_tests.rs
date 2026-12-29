@@ -20,7 +20,7 @@ fn own_filaments_and_profiles_work_from_the_window() {
         b.frame();
         b.picture(&format!("{look}-profil-offen"));
         // „Sichern“ neben der Auswahl, dann gleich tippen
-        b.click(1290.0, 310.0);
+        b.click(1290.0, 298.0);
         assert!(b.app.state.shelf.naming.is_some());
         b.write("Halter");
         b.picture(&format!("{look}-profil-name"));
@@ -38,10 +38,10 @@ fn own_filaments_and_profiles_work_from_the_window() {
         b.app.state.page = Page::Filament(0);
         b.app.state.candidate = Some(b.app.state.pick_of(0));
         b.picture(&format!("{look}-filament-vorlage"));
-        b.click(1150.0, 176.0 + 10.0 * 38.0);
+        b.click(1150.0, 164.0 + 10.0 * 38.0);
         assert_eq!(b.app.state.candidate, Some(Pick::Own(0)));
         // Die erste Zeile ist die Düse
-        b.click(1290.0, 64.0 + 82.0 + 19.0);
+        b.click(1290.0, 52.0 + 82.0 + 19.0);
         b.write("213");
         b.picture(&format!("{look}-filament-eigen"));
         let own = b.app.state.shelf.filaments[0].filament().clone();
@@ -51,7 +51,7 @@ fn own_filaments_and_profiles_work_from_the_window() {
                 .nozzle_temperature,
             213.0
         );
-        b.click(1150.0, 800.0);
+        b.click(1150.0, 788.0);
         assert_eq!(b.app.state.page, Page::Prepare);
         assert_eq!(b.app.state.pick_of(0), Pick::Own(0));
         b.picture(&format!("{look}-filament-eingelegt"));

@@ -2,20 +2,21 @@
 
 use crate::camera::Side;
 use crate::font::Weight::{Bold, Regular};
+use crate::frame::{self, Frame};
 use crate::icons::Icon;
 use crate::state::{Page, State};
 use crate::ui::{Rect, Ui, rect};
 use crate::widgets::mix;
 
-pub const TOP: f32 = 64.0;
+pub const TOP: f32 = frame::HEIGHT;
 
-pub fn top(ui: &mut Ui, s: &mut State) {
+pub fn top(ui: &mut Ui, s: &mut State, frame: &mut Frame) {
     let t = ui.theme;
     let w = ui.size[0];
     ui.fill(rect(0.0, 0.0, w, TOP), 0.0, t.surface);
     ui.fill(rect(0.0, TOP - 1.0, w, 1.0), 0.0, t.border);
-    ui.icon(Icon::Printer, 18.0, 20.0, 24.0, t.accent);
-    ui.text(52.0, 32.0, 15.0, Bold, t.text, "Stralar Studio");
+    ui.icon(Icon::Layers, 18.0, 15.0, 22.0, t.accent);
+    ui.text(50.0, TOP / 2.0, 15.0, Bold, t.text, "Stralar Studio");
     if let Some(p) = s.parts.first() {
         let more = if s.parts.len() > 1 {
             {
@@ -26,7 +27,15 @@ pub fn top(ui: &mut Ui, s: &mut State) {
         } else {
             p.name.clone()
         };
-        ui.text_in(168.0, 32.0, w / 2.0 - 354.0, 14.0, Regular, t.dim, &more);
+        ui.text_in(
+            168.0,
+            TOP / 2.0,
+            w / 2.0 - 354.0,
+            14.0,
+            Regular,
+            t.dim,
+            &more,
+        );
     }
     let page = match s.page {
         Page::Prepare => Some(0),
@@ -35,7 +44,7 @@ pub fn top(ui: &mut Ui, s: &mut State) {
         Page::Filament(_) => None,
     };
     match ui.segments(
-        rect(w / 2.0 - 166.0, 10.0, 332.0, 44.0),
+        rect(w / 2.0 - 166.0, 8.0, 332.0, 36.0),
         &["Vorbereiten", "Vorschau", "Drucker"],
         page,
     ) {
@@ -48,13 +57,14 @@ pub fn top(ui: &mut Ui, s: &mut State) {
     // Gilt nur für die Einstellungen, steht deshalb nur dort
     if s.page == Page::Prepare
         && let Some(m) = ui.segments(
-            rect(w - 180.0, 10.0, 160.0, 44.0),
+            rect(frame.start(w) - 176.0, 8.0, 160.0, 36.0),
             &["Einfach", "Profi"],
             Some(usize::from(s.expert)),
         )
     {
         s.expert = m == 1;
     }
+    frame.bar(ui);
 }
 
 /// Blickrichtungen und, nur beim Vorbereiten, der Weg zurück.

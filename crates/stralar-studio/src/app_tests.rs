@@ -7,7 +7,7 @@ use crate::theme::{DARK, LIGHT};
 use std::path::Path;
 use stralar_data::{Place, tabs};
 
-const SIZE: [u32; 2] = [1360, 860];
+const SIZE: [u32; 2] = [1360, 848];
 
 pub struct Bench {
     pub app: App,
@@ -63,7 +63,7 @@ impl Bench {
     /// Klickt ein Werkzeug links oben an.
     pub fn tool(&mut self, name: &str) {
         let i = crate::view_tools::LIST.iter().position(|t| t.1 == name);
-        self.click(80.0, 104.0 + 36.0 * i.expect("a tool") as f32);
+        self.click(80.0, 92.0 + 36.0 * i.expect("a tool") as f32);
     }
 
     pub fn write(&mut self, text: &str) {
@@ -183,13 +183,13 @@ fn every_page_draws_and_reacts() {
         b.app.state.look_at_parts();
         b.app.state.set(Place::Support, "enabled", true.into());
         b.picture(&format!("{look}-einfach"));
-        b.click(1200.0, 130.0);
+        b.click(1200.0, 118.0);
         assert!(b.app.ui.popup.is_some(), "the material list opens");
         b.picture(&format!("{look}-material"));
-        b.click(300.0, 780.0);
+        b.click(300.0, 768.0);
         assert!(b.app.ui.popup.is_none(), "a click elsewhere closes it");
         // Oben rechts auf Profi
-        b.click(1300.0, 32.0);
+        b.click(1190.0, 26.0);
         assert!(b.app.state.expert);
         b.picture(&format!("{look}-profi"));
         b.app.state.tab = 1;
@@ -223,7 +223,7 @@ fn a_setting_can_be_typed_found_and_reset() {
     };
     b.app.state.expert = true;
     b.frame();
-    b.click(1000.0, 348.0);
+    b.click(1000.0, 336.0);
     b.write("Schichthöhe");
     assert_eq!(b.app.state.search, "Schichthöhe");
     let f = tabs()
@@ -233,7 +233,7 @@ fn a_setting_can_be_typed_found_and_reset() {
         .find(|f| f.key == "layerHeight")
         .unwrap();
     // Erstes Treffer-Feld: rechts in der ersten Zeile unter der Überschrift
-    b.click(1300.0, 454.0 + 10.0 + 44.0 + 22.0);
+    b.click(1300.0, 442.0 + 10.0 + 44.0 + 22.0);
     b.write("0,16");
     b.app.ui.input.keys.push(Key::Enter);
     b.frame();
@@ -301,10 +301,10 @@ fn the_tools_work_from_the_window() {
         assert!((b.app.state.cut_place(0) - 27.0).abs() < 0.5);
         b.app.state.cut_at = Some(12.0);
         b.picture(&format!("{look}-schneiden"));
-        b.click(290.0, 194.0);
+        b.click(290.0, 182.0);
         assert_eq!(b.app.state.bond.hold, Hold::Pins);
         b.picture(&format!("{look}-stifte"));
-        b.click(490.0, 150.0);
+        b.click(490.0, 138.0);
         assert_eq!(b.app.state.parts.len(), 3);
         assert_eq!(b.app.state.parts[0].size()[2].round(), 12.0);
         b.picture(&format!("{look}-geschnitten"));
@@ -324,10 +324,10 @@ fn the_tools_work_from_the_window() {
         assert!((p[0] - q[0]).abs() > 59.99 && (p[1] - q[1]).abs() < 0.01);
         b.picture(&format!("{look}-messen"));
         // Ziehen dreht nur den Blick, es setzt keinen Punkt
-        b.app.ui.input.mouse = [470.0, 500.0];
+        b.app.ui.input.mouse = [470.0, 488.0];
         (b.app.ui.input.pressed, b.app.ui.input.down) = (true, true);
         b.frame();
-        b.app.ui.input.mouse = [520.0, 500.0];
+        b.app.ui.input.mouse = [520.0, 488.0];
         b.frame();
         b.app.ui.input.down = false;
         b.frame();
@@ -364,7 +364,7 @@ fn everything_stays_in_its_place() {
                 b.app.ui.popup.map(|p| p.0),
                 Some(crate::widgets::ui_id(name))
             );
-            b.click(500.0, 830.0);
+            b.click(500.0, 818.0);
             assert!(b.app.ui.popup.is_none());
         }
     }
@@ -458,7 +458,7 @@ fn the_simple_view_chooses_the_infill() {
         v.as_str().unwrap().to_owned()
     };
     // Mittlere Kachel der unteren Reihe
-    b.click(1150.0, 564.0);
+    b.click(1150.0, 552.0);
     assert_eq!(now(&b), "gyroid");
     b.app.state.reset_or_bring_back();
     assert_ne!(now(&b), "gyroid");
@@ -493,14 +493,14 @@ fn text_and_joining_work_from_the_window() {
         let on =
             |b: &Bench, p: [f32; 3]| crate::mouse::on_screen(&b.app.state, b.app.area, p).unwrap();
         b.tool("Text");
-        b.click(300.0, 106.0);
+        b.click(300.0, 94.0);
         b.write("Größe 8");
         assert_eq!(b.app.state.lettering.words, "Größe 8");
         let [x, y] = on(&b, [at[0], at[1], 30.0]);
         b.click(x, y);
         assert!(b.app.state.lettering.on.is_some());
         b.picture(&format!("{look}-text"));
-        b.click(480.0, 241.0);
+        b.click(480.0, 229.0);
         assert!(b.app.state.parts[0].triangles() > own);
         assert!((b.app.state.parts[0].size()[2] - 31.0).abs() < 1e-3);
         b.picture(&format!("{look}-text-fertig"));
@@ -510,7 +510,7 @@ fn text_and_joining_work_from_the_window() {
         b.click(x, y);
         b.picture(&format!("{look}-text-kante"));
         let before = b.app.state.parts[0].triangles();
-        b.click(480.0, 241.0);
+        b.click(480.0, 229.0);
         assert!(b.app.state.parts[0].triangles() > before);
         assert_eq!(b.app.state.parts[0].size()[1].round(), 40.0);
         // Ein zweites Teil hinein, beide überlappen sich
@@ -523,9 +523,9 @@ fn text_and_joining_work_from_the_window() {
         b.app.state.selected = Some(0);
         b.tool("Kombinieren");
         // Mittleres Feld: abziehen
-        b.click(350.0, 152.0);
+        b.click(350.0, 140.0);
         b.picture(&format!("{look}-verrechnen"));
-        b.click(480.0, 195.0);
+        b.click(480.0, 183.0);
         assert_eq!(b.app.state.parts.len(), 1);
         assert_eq!(b.app.state.message, None);
         b.picture(&format!("{look}-verrechnet"));
@@ -583,10 +583,10 @@ fn the_build_plate_is_chosen_at_the_top_of_both_views() {
         assert!(heat(&b), "the textured plate needs its own distance");
         b.app.state.page = Page::Prepare;
         b.app.state.device.out.cleared = true;
-        b.click(1150.0, 196.0);
+        b.click(1150.0, 184.0);
         b.picture(&format!("{look}-platte"));
         // Zweite Zeile der offenen Liste
-        b.click(1150.0, 290.0);
+        b.click(1150.0, 278.0);
         assert_eq!(b.app.state.plate, Plate::Hot);
         assert!(b.app.state.sliced.is_none() && !b.app.state.device.out.cleared);
         b.app.state.start(|| ());

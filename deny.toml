@@ -1,0 +1,14 @@
+# cargo deny check advisories sources; täglich über security.yml in niwoe-shell.
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser wird nicht mehr gepflegt, kein Ersatz; kommt über sctk-adwaita (Fensterrahmen) und liest nur Schriften des Systems (geprüft 30.12.2026)" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

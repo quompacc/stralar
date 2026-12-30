@@ -1,0 +1,9 @@
+# Nur Korrekturen bekannter Lücken, als Vorschlag; keine Aktualisierung um ihrer
+# selbst willen (0). Täglich geprüft wird im Repo niwoe-shell (security.yml).
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 0

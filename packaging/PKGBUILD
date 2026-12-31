@@ -1,0 +1,25 @@
+# Über packaging/arch.sh bauen; das gibt VERSION und den Quelltext vor.
+pkgname=stralar-studio
+pkgver=$VERSION
+pkgrel=1
+pkgdesc="Slicer für 3D-Drucker"
+arch=(x86_64)
+license=(AGPL-3.0-only)
+# Fenster und Grafik lädt das Programm erst beim Start, das sieht man ihm nicht an
+depends=(glibc libgcc wayland libxkbcommon vulkan-icd-loader libglvnd xdg-desktop-portal hicolor-icon-theme)
+options=(!debug !lto)
+
+build() {
+	cd "$startdir/quelle"
+	export RUSTFLAGS="--remap-path-prefix=$PWD=/stralar --remap-path-prefix=$CARGO_HOME=/cargo"
+	cargo build --release --locked -p stralar-studio --target-dir "$startdir/bau"
+}
+
+package() {
+	cd "$startdir/quelle"
+	install -Dm755 "$startdir/bau/release/stralar-studio" -t "$pkgdir/usr/bin"
+	install -Dm644 packaging/de.stralar.Studio.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 packaging/de.stralar.Studio.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 LICENSE assets/AdwaitaSans-LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	desktop-file-validate "$pkgdir/usr/share/applications/de.stralar.Studio.desktop"
+}

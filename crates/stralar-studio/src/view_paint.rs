@@ -17,7 +17,7 @@ pub fn inks(
     chosen: Option<u8>,
 ) -> Option<Option<u8>> {
     let t = ui.theme;
-    ui.fill(r, 12.0, t.raised);
+    ui.fill(r, r.h / 2.0, t.raised);
     let first = ui.width(none, 13.0, Bold) + 18.0;
     let w = (r.w - 8.0 - first) / slots.len() as f32;
     let mut out = None;
@@ -31,18 +31,14 @@ pub fn inks(
         let own = i.checked_sub(1).map(|k| k as u8);
         let on = chosen == own;
         if on {
-            ui.fill(c, 9.0, t.accent);
+            ui.panel(c, c.h / 2.0, t.control, t.rim);
         } else if ui.hovers(c) {
-            ui.fill(c, 9.0, t.selected);
+            ui.fill(c, c.h / 2.0, t.selected);
         }
-        let (ink, weight) = if on {
-            (t.on_accent, Bold)
-        } else {
-            (t.dim, Medium)
-        };
+        let (ink, weight) = if on { (t.text, Bold) } else { (t.dim, Medium) };
         if let Some(slot) = i.checked_sub(1).map(|k| &slots[k]) {
             let dot = rect(c.x + 7.0, c.y + c.h / 2.0 - 7.0, 14.0, 14.0);
-            ui.panel(dot, 7.0, color(slot.color), t.border);
+            ui.panel(dot, 7.0, color(slot.color), t.rim);
             let name = &slot.filament().material;
             let tx = dot.right() + 5.0;
             let room = c.right() - tx - 2.0;

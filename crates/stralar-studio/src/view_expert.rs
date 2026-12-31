@@ -91,7 +91,7 @@ fn tab_bar(ui: &mut Ui, s: &mut State, r: Rect) {
         );
         let on = !searching && s.tab == i;
         if on || ui.hovers(c) {
-            ui.fill(c, 9.0, if on { t.selected } else { t.raised });
+            ui.fill(c, c.h / 2.0, if on { t.selected } else { t.raised });
         }
         let (weight, ink) = if on { (Bold, t.text) } else { (Medium, t.dim) };
         ui.centered(c, 14.0, weight, ink, name);
@@ -153,10 +153,10 @@ fn machine(ui: &mut Ui, s: &mut State, r: Rect) {
             c,
             12.0,
             if on { t.selected } else { t.raised },
-            if on { t.accent } else { t.border },
+            if on { t.accent } else { crate::theme::NONE },
         );
         let dot = rect(c.x + 12.0, c.y + 14.0, 24.0, 24.0);
-        ui.panel(dot, 12.0, color(s.slots[i].color), t.border);
+        ui.panel(dot, 12.0, color(s.slots[i].color), t.rim);
         if ui.pressed(dot) {
             s.slots[i].color = next_color(s.slots[i].color);
             s.changed();

@@ -9,18 +9,19 @@ use std::time::{Duration, Instant};
 
 /// Höhe der Kopfzeile.
 pub const HEIGHT: f32 = 52.0;
-const BUTTON: f32 = 32.0;
-const ICON: f32 = 18.0;
+/// Platz eines Knopfes und die runde Scheibe, die darin zu sehen ist.
+const BUTTON: f32 = 34.0;
+const DISC: f32 = 26.0;
+const ICON: f32 = 16.0;
 const LINE: f32 = 1.5;
-const RADIUS: f32 = 8.0;
 /// Hinter dem letzten Knopf.
 const END: f32 = 12.0;
 /// So nah am Rand zieht die Maus an der Größe.
 const EDGE: f32 = 4.0;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
-/// Deckkraft unter der Maus und zusätzlich beim Drücken.
-const HOVER: f32 = 14.0 / 255.0;
-const PRESSED: f32 = 20.0 / 255.0;
+/// Deckkraft in Ruhe und was unter der Maus und beim Drücken dazukommt.
+const REST: f32 = 26.0 / 255.0;
+const MORE: f32 = 20.0 / 255.0;
 
 /// Was das Fenster tun soll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,8 +42,6 @@ pub struct Frame {
     /// Der Desktop kann Fenster ablegen.
     pub minimizes: bool,
     pub filled: bool,
-    /// Eckige Knöpfe, wie der Desktop.
-    pub square: bool,
     pub wish: Option<Wish>,
     /// Der Rand unter der Maus.
     pub edge: Option<[i8; 2]>,
@@ -57,7 +56,6 @@ impl Frame {
             own: cfg!(target_os = "linux"),
             minimizes: true,
             filled: false,
-            square: false,
             wish: None,
             edge: None,
             held: None,
@@ -114,7 +112,7 @@ impl Frame {
                 self.held = Some(wish);
             }
             let held = self.held == Some(wish);
-            self.button(ui, r, icon, held);
+            Self::button(ui, r, icon, held);
             if held && ui.input.released && ui.hovers(r) {
                 self.wish = Some(wish);
             }
@@ -131,13 +129,16 @@ impl Frame {
         }
     }
 
-    fn button(&self, ui: &mut Ui, r: Rect, icon: Icon, held: bool) {
+    fn button(ui: &mut Ui, r: Rect, icon: Icon, held: bool) {
         let ink = ui.theme.text;
-        if ui.hovers(r) {
-            let alpha = HOVER + if held { PRESSED } else { 0.0 };
-            let radius = if self.square { 0.0 } else { RADIUS };
-            ui.fill(r, radius, [ink[0], ink[1], ink[2], alpha]);
-        }
+        let more = match (ui.hovers(r), held) {
+            (true, true) => 2.0 * MORE,
+            (true, false) => MORE,
+            _ => 0.0,
+        };
+        let gap = (BUTTON - DISC) / 2.0;
+        let disc = rect(r.x + gap, r.y + gap, DISC, DISC);
+        ui.fill(disc, DISC / 2.0, [ink[0], ink[1], ink[2], REST + more]);
         let k = ICON / 24.0;
         let (x, y) = (r.x + (r.w - ICON) / 2.0, r.y + (r.h - ICON) / 2.0);
         for [ax, ay, bx, by] in strokes(icon) {

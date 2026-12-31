@@ -97,7 +97,7 @@ fn origin(s: &State, p: Pick) -> String {
 pub fn page(ui: &mut Ui, s: &mut State, slot: usize) {
     let t = ui.theme;
     let body = rect(0.0, TOP, ui.size[0], ui.size[1] - TOP);
-    ui.fill(body, 0.0, t.background);
+    ui.fill(body, 0.0, t.surface);
     let (area, side) = view_side::split(body);
     let mid = rect(area.x + 16.0, area.y + 16.0, area.w - 32.0, area.h - 16.0);
     if ui.button(
@@ -128,7 +128,7 @@ fn groups(ui: &mut Ui, s: &mut State, r: Rect) -> f32 {
         let c = rect(x, y, w, 36.0);
         let on = now == *name;
         if on || ui.hovers(c) {
-            ui.fill(c, 9.0, if on { t.selected } else { t.raised });
+            ui.fill(c, c.h / 2.0, if on { t.selected } else { t.raised });
         }
         let (weight, ink) = if on { (Bold, t.text) } else { (Medium, t.dim) };
         ui.centered(c, 14.0, weight, ink, name);
@@ -192,7 +192,7 @@ fn list(ui: &mut Ui, s: &mut State, r: Rect, top: f32) {
         );
         let on = s.candidate == Some(*i);
         if on {
-            ui.panel(c, 12.0, t.selected, t.accent);
+            ui.fill(c, 12.0, t.selected);
         } else if ui.hovers(c) {
             ui.fill(c, 12.0, t.raised);
         }

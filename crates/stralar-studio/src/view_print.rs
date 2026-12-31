@@ -43,7 +43,7 @@ pub fn section(ui: &mut Ui, s: &mut State, r: Rect) {
         // Die Farbe, die wirklich im Fach steckt
         let dot = s.tray(u.slot).and_then(|t| t.color);
         let dot = color(dot.unwrap_or(s.slots[u.slot].color));
-        ui.panel(rect(r.x, mid - 9.0, 18.0, 18.0), 9.0, dot, t.border);
+        ui.panel(rect(r.x, mid - 9.0, 18.0, 18.0), 9.0, dot, t.rim);
         let place = s.place_text(u.slot);
         let w = ui.width(&place, 13.0, Regular);
         let name = slot_name(s, u.slot);

@@ -1,6 +1,8 @@
-//! Hell oder dunkel, wie das System es vorgibt.
+//! Was das System vorgibt: Aussehen, Uhrzeit, Browser.
 
-/// Meldet die Einstellung sofort und bei jeder Änderung. `true` ist dunkel.
+use crate::theme::Theme;
+
+/// Meldet die Einstellung sofort und bei jeder Änderung am Aussehen. `true` ist dunkel.
 #[cfg(target_os = "linux")]
 pub fn watch(tell: impl Fn(bool) + Send + 'static) {
     std::thread::spawn(move || {
@@ -35,15 +37,19 @@ async fn follow(tell: &impl Fn(bool)) -> zbus::Result<()> {
     // Erst zuhören, dann fragen: So geht keine Änderung verloren
     let mut changes = std::pin::pin!(portal.receive_signal("SettingChanged").await?);
     let now: OwnedVariant = portal.call("Read", &(SPACE, KEY)).await?;
-    if let Some(n) = number(&now) {
-        tell(n != 2);
-    }
+    let mut dark = number(&now).is_none_or(|n| n != 2);
+    tell(dark);
     while let Some(change) = std::future::poll_fn(|cx| changes.as_mut().poll_next(cx)).await {
         let body = change.body();
         let (space, key, value): (String, String, Variant<'_>) = body.deserialize()?;
-        if let (SPACE, KEY, Some(n)) = (space.as_str(), key.as_str(), number(&value)) {
-            tell(n != 2);
+        if space != SPACE {
+            continue;
         }
+        if let (KEY, Some(n)) = (key.as_str(), number(&value)) {
+            dark = n != 2;
+        }
+        // Eine andere Farbwelt ändert nur den Akzent
+        tell(dark);
     }
     Ok(())
 }
@@ -65,20 +71,21 @@ pub fn minimizes() -> bool {
     std::env::var("NIRI_SOCKET").map_or(true, |s| s.contains("niwoe-compositor"))
 }
 
-/// Ob NIWOE gerade eckige Knöpfe hat: in den kompakten Anordnungen.
+/// Das Aussehen, das im NIWOE-Desktop eingestellt ist. Andere sagen nur hell oder dunkel.
 #[cfg(target_os = "linux")]
-pub fn is_square() -> bool {
+pub fn chosen() -> Option<Theme> {
+    if !runs_on("NIWOE") {
+        return None;
+    }
     let settings = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config")))
-        .and_then(|dir| std::fs::read_to_string(dir.join("niwoe/config.toml")).ok());
-    runs_on("NIWOE") && settings.is_some_and(|text| is_compact(&text))
+        .or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
+    crate::theme::from_settings(&std::fs::read_to_string(settings.join("niwoe/config.toml")).ok()?)
 }
 
-#[cfg(target_os = "linux")]
-fn is_compact(settings: &str) -> bool {
-    let mut lines = settings.lines().filter_map(|l| l.split_once('='));
-    lines.any(|(key, value)| key.trim() == "layout" && value.trim().starts_with("\"compact"))
+#[cfg(not(target_os = "linux"))]
+pub fn chosen() -> Option<Theme> {
+    None
 }
 
 /// Öffnet eine Seite im Browser.
@@ -110,15 +117,4 @@ pub fn clock() -> Option<(u32, u32)> {
         parts.next()?.trim().parse().ok()?,
         parts.next()?.parse().ok()?,
     ))
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    #[test]
-    fn the_compact_layouts_are_known() {
-        assert!(super::is_compact("[general]\nlayout = \"compact\"\n"));
-        assert!(super::is_compact("layout=\"compact-free\""));
-        assert!(!super::is_compact("keyboard_layout = \"compact\""));
-        assert!(!super::is_compact("layout = \"floating\""));
-    }
 }

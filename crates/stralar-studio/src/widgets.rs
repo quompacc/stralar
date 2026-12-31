@@ -2,6 +2,7 @@
 
 use crate::font::Weight::{Bold, Medium, Regular};
 use crate::icons::Icon;
+pub use crate::theme::mix;
 use crate::theme::{Color, NONE};
 use crate::ui::{Edit, Id, Key, Rect, Ui, id, rect};
 
@@ -18,21 +19,22 @@ impl Ui {
         let (mut fill, ink) = if main {
             (t.accent, t.on_accent)
         } else {
-            (t.raised, t.text)
+            (t.control, t.text)
         };
         let hover = enabled && self.hovers(r);
         if hover {
             fill = if main {
                 mix(fill, t.text, 0.12)
             } else {
-                t.selected
+                t.control_hover
             };
         }
         let mut ink = ink;
         if !enabled {
             (fill, ink) = (t.raised, mix(t.dim, t.raised, 0.35));
         }
-        self.panel(r, 12.0, fill, if main && enabled { NONE } else { t.border });
+        let rim = if main || !enabled { NONE } else { t.rim };
+        self.panel(r, r.h / 2.0, fill, rim);
         let size = 14.0;
         let mut w = self.width(text, size, Bold);
         let gap = if text.is_empty() { 0.0 } else { 8.0 };
@@ -53,16 +55,15 @@ impl Ui {
         let t = self.theme;
         let w = self.width("Abbrechen", 14.0, Bold) + 28.0;
         let bar = rect(r.x, r.y, r.w - w - 8.0, r.h);
-        self.fill(bar, 12.0, t.raised);
+        self.fill(bar, bar.h / 2.0, t.raised);
         self.push_clip(rect(
             bar.x,
             bar.y,
             bar.w * percent.min(100) as f32 / 100.0,
             bar.h,
         ));
-        self.fill(bar, 12.0, mix(t.raised, t.accent, 0.45));
+        self.fill(bar, bar.h / 2.0, mix(t.raised, t.accent, 0.45));
         self.pop_clip();
-        self.outline(bar, 12.0, t.border);
         let y = bar.y + bar.h / 2.0;
         self.text(bar.x + 14.0, y, 14.0, Medium, t.text, text);
         let number = format!("{percent} %");
@@ -81,7 +82,7 @@ impl Ui {
     pub fn icon_button(&mut self, r: Rect, icon: Icon, color: Color) -> bool {
         if self.hovers(r) {
             let c = self.theme.selected;
-            self.fill(r, 8.0, c);
+            self.fill(r, r.w.min(r.h) / 2.0, c);
         }
         let s = 18.0;
         self.icon(icon, r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, color);
@@ -91,7 +92,7 @@ impl Ui {
     /// Mehrere Möglichkeiten nebeneinander, höchstens eine gilt.
     pub fn segments(&mut self, r: Rect, options: &[&str], chosen: Option<usize>) -> Option<usize> {
         let t = self.theme;
-        self.fill(r, 12.0, t.raised);
+        self.fill(r, r.h / 2.0, t.raised);
         let even = (r.w - 8.0) / options.len() as f32;
         // Ein langer Name bekommt mehr, die anderen teilen sich den Rest
         let needs: Vec<f32> = options
@@ -114,15 +115,11 @@ impl Ui {
             x += w;
             let on = chosen == Some(i);
             if on {
-                self.fill(c, 9.0, t.accent);
+                self.panel(c, c.h / 2.0, t.control, t.rim);
             } else if self.hovers(c) {
-                self.fill(c, 9.0, t.selected);
+                self.fill(c, c.h / 2.0, t.selected);
             }
-            let (ink, weight) = if on {
-                (t.on_accent, Bold)
-            } else {
-                (t.dim, Medium)
-            };
+            let (ink, weight) = if on { (t.text, Bold) } else { (t.dim, Medium) };
             self.centered(c, 14.0, weight, ink, name);
             if self.pressed(c) && !on {
                 out = Some(i);
@@ -134,17 +131,17 @@ impl Ui {
     /// Schalter am rechten Rand einer Zeile. Die ganze Zeile reagiert.
     pub fn switch(&mut self, r: Rect, on: bool) -> bool {
         let t = self.theme;
-        let s = rect(r.right() - 44.0, r.y + r.h / 2.0 - 13.0, 44.0, 26.0);
+        let s = rect(r.right() - 36.0, r.y + r.h / 2.0 - 10.0, 36.0, 20.0);
         self.panel(
             s,
-            13.0,
-            if on { t.accent } else { t.raised },
-            if on { NONE } else { t.border },
-        );
-        let x = if on { s.right() - 23.0 } else { s.x + 3.0 };
-        self.fill(
-            rect(x, s.y + 3.0, 20.0, 20.0),
             10.0,
+            if on { t.accent } else { t.raised },
+            if on { NONE } else { t.dim },
+        );
+        let x = if on { s.right() - 17.0 } else { s.x + 3.0 };
+        self.fill(
+            rect(x, s.y + 3.0, 14.0, 14.0),
+            7.0,
             if on { t.on_accent } else { t.dim },
         );
         self.pressed(r)
@@ -167,12 +164,12 @@ impl Ui {
         self.panel(
             r,
             12.0,
-            if hover { t.selected } else { t.raised },
-            if open { t.accent } else { t.border },
+            if hover { t.control_hover } else { t.control },
+            if open { t.accent } else { t.rim },
         );
         let mut x = r.x + 12.0;
         if let Some(c) = dot {
-            self.panel(rect(x, r.y + r.h / 2.0 - 9.0, 18.0, 18.0), 9.0, c, t.border);
+            self.panel(rect(x, r.y + r.h / 2.0 - 9.0, 18.0, 18.0), 9.0, c, t.rim);
             x += 28.0;
         }
         let w = r.right() - 36.0 - x;
@@ -249,7 +246,7 @@ impl Ui {
                 }
                 let mut x = c.x + 10.0;
                 if let Some(d) = o.dot {
-                    ui.panel(rect(x, c.y + 11.0, 18.0, 18.0), 9.0, d, t.border);
+                    ui.panel(rect(x, c.y + 11.0, 18.0, 18.0), 9.0, d, t.rim);
                     x += 28.0;
                 }
                 let on = chosen == Some(i);
@@ -320,18 +317,9 @@ impl Ui {
         let border = match &self.edit {
             Some(e) if e.id == id => t.accent,
             _ if marked => t.warning,
-            _ => t.border,
+            _ => NONE,
         };
-        self.panel(
-            r,
-            9.0,
-            if hint.is_some() {
-                t.background
-            } else {
-                t.raised
-            },
-            border,
-        );
+        self.panel(r, 8.0, t.raised, border);
         let mut leave = false;
         if let Some(e) = self.edit.as_mut().filter(|e| e.id == id) {
             if e.all && e.text.is_empty() {
@@ -475,10 +463,6 @@ pub fn choices<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Choice<'a>> 
         .into_iter()
         .map(|name| Choice { name, dot: None })
         .collect()
-}
-
-pub fn mix(a: Color, b: Color, k: f32) -> Color {
-    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)
 }
 
 pub fn ui_id(name: &str) -> Id {

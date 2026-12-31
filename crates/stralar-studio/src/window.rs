@@ -52,7 +52,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
     system::watch(move |dark| {
         let _ = tell.send_event(News::Dark(dark));
     });
-    let mut app = App::new(DARK);
+    let mut app = App::new(system::chosen().unwrap_or(DARK));
     // Zuerst, denn der Stand verweist darauf
     if let Some(v) = store::load(store::SHELF) {
         app.state.shelf.import(&v);
@@ -66,7 +66,6 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         app.frame.minimizes = system::minimizes();
-        app.frame.square = system::is_square();
     }
     let mut p = Program {
         app,
@@ -296,7 +295,8 @@ impl Program {
     }
 
     fn set_dark(&mut self, dark: bool) {
-        self.app.ui.theme = if dark { DARK } else { LIGHT };
+        let plain = if dark { DARK } else { LIGHT };
+        self.app.ui.theme = system::chosen().unwrap_or(plain);
         self.redraw();
     }
 
@@ -322,7 +322,7 @@ impl ApplicationHandler<News> for Program {
             Ok(s) => {
                 self.app.ui.scale = s.window.scale_factor() as f32;
                 if let (Some(theme), false) = (s.window.theme(), self.told) {
-                    self.app.ui.theme = if theme == Theme::Light { LIGHT } else { DARK };
+                    self.set_dark(theme == Theme::Dark);
                 }
                 s.window.request_redraw();
                 self.screen = Some(s);
@@ -371,7 +371,7 @@ impl ApplicationHandler<News> for Program {
         match event {
             // Die Anordnung des Desktops kann sich inzwischen geändert haben
             #[cfg(target_os = "linux")]
-            WindowEvent::Focused(true) => self.app.frame.square = system::is_square(),
+            WindowEvent::Focused(true) => self.set_dark(self.app.ui.theme.dark),
             WindowEvent::CloseRequested => {
                 self.save();
                 events.exit();

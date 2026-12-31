@@ -14,7 +14,6 @@ pub fn top(ui: &mut Ui, s: &mut State, frame: &mut Frame) {
     let t = ui.theme;
     let w = ui.size[0];
     ui.fill(rect(0.0, 0.0, w, TOP), 0.0, t.surface);
-    ui.fill(rect(0.0, TOP - 1.0, w, 1.0), 0.0, t.border);
     ui.icon(Icon::Layers, 18.0, 15.0, 22.0, t.accent);
     ui.text(50.0, TOP / 2.0, 15.0, Bold, t.text, "Stralar Studio");
     if let Some(p) = s.parts.first() {
@@ -78,12 +77,12 @@ pub fn views(ui: &mut Ui, s: &mut State, area: Rect) {
         widths.iter().sum::<f32>() + 8.0,
         44.0,
     );
-    ui.panel(r, 12.0, t.surface, t.border);
+    ui.panel(r, 22.0, t.surface, t.border);
     let mut x = r.x + 4.0;
     for (i, (name, w)) in names.into_iter().zip(widths).enumerate() {
         let c = rect(x, r.y + 4.0, w, 36.0);
         if ui.hovers(c) {
-            ui.fill(c, 8.0, t.raised);
+            ui.fill(c, 18.0, t.selected);
         }
         ui.centered(c, 13.0, Regular, t.dim, name);
         if ui.pressed(c) {
@@ -108,13 +107,13 @@ fn steps(ui: &mut Ui, s: &mut State, x: f32, y: f32) {
     let list = [(Icon::Undo, "Rückgängig"), (Icon::Redo, "Wiederholen")];
     let widths = list.map(|(_, n)| ui.width(n, 13.0, Regular) + 50.0);
     let r = rect(x, y, widths.iter().sum::<f32>() + 8.0, 44.0);
-    ui.panel(r, 12.0, t.surface, t.border);
+    ui.panel(r, 22.0, t.surface, t.border);
     let mut x = r.x + 4.0;
     for (i, ((icon, name), w)) in list.into_iter().zip(widths).enumerate() {
         let c = rect(x, r.y + 4.0, w, 36.0);
         let ready = s.history.can()[i];
         if ready && ui.hovers(c) {
-            ui.fill(c, 8.0, t.raised);
+            ui.fill(c, 18.0, t.selected);
         }
         let ink = if ready {
             t.dim

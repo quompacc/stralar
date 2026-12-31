@@ -16,7 +16,7 @@ use stralar_printer::{Activity, Misfit, Phase, Picture, Sight, Status, Tray, mis
 
 pub fn page(ui: &mut Ui, s: &mut State, body: Rect, connect: &dyn Fn(&mut Device)) {
     let t = ui.theme;
-    ui.fill(body, 0.0, t.background);
+    ui.fill(body, 0.0, t.surface);
     let (area, side) = view_side::split(body);
     let view = s.device.view.clone();
     match &view.status {
@@ -93,7 +93,7 @@ fn nothing(ui: &mut Ui, area: Rect, phase: &Phase) {
         w,
         if text.is_empty() { 116.0 } else { 140.0 },
     );
-    ui.panel(r, 18.0, t.surface, t.border);
+    ui.fill(r, 18.0, t.raised);
     ui.icon(Icon::Printer, r.x + w / 2.0 - 15.0, r.y + 22.0, 30.0, ink);
     let line = |y: f32| rect(r.x, r.y + y, r.w, 24.0);
     ui.centered(line(66.0), 17.0, Bold, t.text, title);
@@ -143,7 +143,7 @@ fn overview(
     );
     let job = p.job.as_ref().filter(|_| busy);
     let now = rect(x, y, w, if job.is_some() { 198.0 } else { 92.0 });
-    ui.panel(now, 16.0, t.surface, t.border);
+    ui.fill(now, 16.0, t.raised);
     ui.text_in(x + 20.0, y + 30.0, w - 200.0, 20.0, Bold, t.text, model);
     let (text, ink) = activity(p, &t);
     let tw = ui.width(text, 14.0, Bold);
@@ -159,7 +159,7 @@ fn overview(
             ui.text(x + w - 20.0 - lw, y + 64.0, 14.0, Regular, t.dim, &left);
             let done = p.percent.unwrap_or(0);
             let bar = rect(x + 20.0, y + 86.0, w - 40.0, 8.0);
-            ui.fill(bar, 4.0, t.raised);
+            ui.fill(bar, 4.0, t.selected);
             let part = rect(
                 bar.x,
                 bar.y,
@@ -183,7 +183,7 @@ fn overview(
     let mut y = now.bottom() + 116.0;
     if let Some(on) = light {
         let r = rect(x, y, w, LAMP);
-        ui.panel(r, 16.0, t.surface, t.border);
+        ui.fill(r, 16.0, t.raised);
         ui.text(x + 20.0, y + LAMP / 2.0, 15.0, Medium, t.text, "Licht");
         if ui.switch(rect(x + 20.0, y, w - 40.0, LAMP), on) {
             d.switch_light(!on);
@@ -215,7 +215,7 @@ fn overview(
 /// Der Weg zur ganzen Anzeige des Druckers: Bewegen, Vorheizen, Dateien, Makros.
 fn mainsail(ui: &mut Ui, d: &Device, r: Rect) {
     let t = ui.theme;
-    ui.panel(r, 16.0, t.surface, t.border);
+    ui.fill(r, 16.0, t.raised);
     let b = rect(r.right() - 188.0, r.y + 18.0, 168.0, 40.0);
     let (x, w) = (r.x + 20.0, b.x - r.x - 36.0);
     ui.text_in(x, r.y + 28.0, w, 15.0, Bold, t.text, "Mainsail");
@@ -235,7 +235,7 @@ fn eye(ui: &mut Ui, r: Rect, sight: Sight) {
         ui.video(r, 16.0);
         return ui.outline(r, 16.0, t.border);
     }
-    ui.panel(r, 16.0, t.surface, t.border);
+    ui.fill(r, 16.0, t.raised);
     let text = match sight {
         Sight::Off => "Kein Kamerabild. Am Drucker die Live-Ansicht im Netzwerk einschalten.",
         _ => "Kamera verbindet …",
@@ -273,7 +273,7 @@ fn warmth(ui: &mut Ui, r: Rect, p: &Status) {
     let w = (r.w - 14.0 * (known.len().max(1) - 1) as f32) / known.len().max(1) as f32;
     for (i, (name, (now, want))) in known.into_iter().enumerate() {
         let c = rect(r.x + i as f32 * (w + 14.0), r.y, w, r.h);
-        ui.panel(c, 16.0, t.surface, t.border);
+        ui.fill(c, 16.0, t.raised);
         ui.text(c.x + 20.0, c.y + 26.0, 13.0, Regular, t.dim, name);
         let value = format!("{now:.0} °C");
         ui.text(c.x + 20.0, c.y + 56.0, 22.0, Bold, t.text, &value);
@@ -287,15 +287,14 @@ fn warmth(ui: &mut Ui, r: Rect, p: &Status) {
 
 fn spool(ui: &mut Ui, c: Rect, tray: &Tray) {
     let t = ui.theme;
-    let border = if tray.loaded { t.accent } else { t.border };
-    ui.panel(c, 14.0, t.surface, border);
+    let border = if tray.loaded {
+        t.accent
+    } else {
+        crate::theme::NONE
+    };
+    ui.panel(c, 14.0, t.raised, border);
     let dot = tray.color.map_or(t.raised, color);
-    ui.panel(
-        rect(c.x + 16.0, c.y + 18.0, 26.0, 26.0),
-        13.0,
-        dot,
-        t.border,
-    );
+    ui.panel(rect(c.x + 16.0, c.y + 18.0, 26.0, 26.0), 13.0, dot, t.rim);
     let left = tray.left.map(|n| format!("{n} %")).unwrap_or_default();
     let lw = ui.width(&left, 13.0, Regular);
     let name = match (&tray.name, tray.material.as_str()) {

@@ -145,7 +145,7 @@ pub fn legend(ui: &mut Ui, s: &mut State, area: Rect) {
         for (i, u) in sliced.usage.iter().enumerate() {
             let y = list + i as f32 * 36.0 + 18.0;
             let dot = rect(r.x + 16.0, y - 7.0, 14.0, 14.0);
-            ui.panel(dot, 4.0, color(s.slots[u.slot].color), t.border);
+            ui.panel(dot, 4.0, color(s.slots[u.slot].color), t.rim);
             let name = slot_name(s, u.slot);
             ui.text_in(r.x + 40.0, y, r.w - 52.0, 14.0, Regular, t.text, &name);
         }
@@ -287,7 +287,7 @@ pub fn panel(ui: &mut Ui, s: &mut State, r: Rect, now: Option<(u32, u32)>) {
             rect(card.x + 14.0, cy - 9.0, 18.0, 18.0),
             9.0,
             color(s.slots[u.slot].color),
-            t.border,
+            t.rim,
         );
         let amount = u
             .grams

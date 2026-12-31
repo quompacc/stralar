@@ -1,7 +1,7 @@
-//! Greift in einen laufenden Druck ein: anhalten, weiterdrucken, abbrechen.
+//! Greift in einen laufenden Druck ein (anhalten, weiterdrucken, abbrechen) und schaltet das Licht.
 
 use crate::link::{Link, Phase};
-use crate::status::Activity;
+use crate::status::{Activity, LAMP};
 use serde_json::json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,9 @@ impl Control {
     }
 }
 
+/// Der Befehl fürs Licht.
+pub(crate) const LIGHT: &str = "ledctrl";
+
 /// Ob der Drucker mit so einer Meldung einen Auftrag bestätigt.
 pub(crate) fn is_order(command: &str) -> bool {
     let all = [Control::Pause, Control::Resume, Control::Stop];
@@ -59,6 +62,25 @@ impl Link {
             order.to_string()
         };
         *outbox = Some((number.clone(), order));
+        Some(number)
+    }
+
+    /// Schaltet das Licht im Druckraum. Geht auch während des Drucks und bewegt nichts.
+    pub fn light(&self, on: bool) -> Option<String> {
+        let view = self.0.view();
+        let status = view.status.filter(|_| view.phase == Phase::Online)?;
+        let mut outbox = self.0.outbox();
+        if status.locked || status.light.is_none() || outbox.is_some() {
+            return None;
+        }
+        let number = crate::link::number();
+        // Die Zeiten gelten nur fürs Blinken, müssen aber immer dabei sein
+        let order = json!({ "system": {
+            "sequence_id": number, "command": LIGHT, "led_node": LAMP,
+            "led_mode": if on { "on" } else { "off" },
+            "led_on_time": 500, "led_off_time": 500, "loop_times": 1, "interval_time": 1000,
+        } });
+        *outbox = Some((number.clone(), order.to_string()));
         Some(number)
     }
 }

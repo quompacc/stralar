@@ -105,6 +105,9 @@ fn ratio(p: Option<&Picture>) -> f32 {
     p.map_or(1760.0 / 1080.0, |p| p.width as f32 / p.height as f32)
 }
 
+/// Höhe der Zeile mit dem Licht.
+const LAMP: f32 = 56.0;
+
 fn overview(
     ui: &mut Ui,
     area: Rect,
@@ -125,7 +128,9 @@ fn overview(
     let rows = p.trays.len().div_ceil(2).max(1) as f32;
     let klipper = d.klipper.is_some();
     let below = if klipper { 90.0 } else { 74.0 * rows };
-    let up = ui.scroll(ui_id("device"), area, over + 416.0 + below);
+    let light = d.light();
+    let lamp = light.map_or(0.0, |_| LAMP + 14.0);
+    let up = ui.scroll(ui_id("device"), area, over + 416.0 + lamp + below);
     ui.push_clip(area);
     let mut y = area.y + 20.0 - up;
     if let (Some((sight, _)), Some(h)) = (camera, high) {
@@ -175,7 +180,17 @@ fn overview(
         }
     }
     warmth(ui, rect(x, now.bottom() + 14.0, w, 88.0), p);
-    let y = now.bottom() + 134.0;
+    let mut y = now.bottom() + 116.0;
+    if let Some(on) = light {
+        let r = rect(x, y, w, LAMP);
+        ui.panel(r, 16.0, t.surface, t.border);
+        ui.text(x + 20.0, y + LAMP / 2.0, 15.0, Medium, t.text, "Licht");
+        if ui.switch(rect(x + 20.0, y, w - 40.0, LAMP), on) {
+            d.switch_light(!on);
+        }
+        y += lamp;
+    }
+    y += 18.0;
     if klipper {
         mainsail(ui, d, rect(x, y - 18.0, w, 76.0));
         return ui.pop_clip();

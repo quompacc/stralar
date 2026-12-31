@@ -2,6 +2,9 @@
 
 use serde_json::{Map, Value};
 
+/// So heißt das Licht im Druckraum beim Drucker.
+pub(crate) const LAMP: &str = "chamber_light";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Activity {
     #[default]
@@ -60,6 +63,8 @@ pub struct Status {
     pub locked: bool,
     /// Ob eine Speicherkarte steckt, falls er es sagt.
     pub card: Option<bool>,
+    /// Ob das Licht im Druckraum an ist, falls er eines meldet.
+    pub light: Option<bool>,
 }
 
 impl Status {
@@ -158,6 +163,7 @@ pub fn read(p: &Map<String, Value>) -> Status {
         notice: None,
         locked: bits(get("fun")).is_some_and(|f| f & SIGNED != 0),
         card: get("sdcard").as_bool(),
+        light: light(get("lights_report")),
     }
 }
 
@@ -169,6 +175,12 @@ fn chamber(p: &Map<String, Value>) -> Option<f64> {
         .and_then(|d| whole(&d["ctc"]["info"]["temp"]));
     new.map(|n| f64::from(n & 0xffff))
         .or_else(|| number(p.get("chamber_temper")?))
+}
+
+/// Der X1 hat daneben noch eine Leuchte am Druckkopf, die zählt nicht.
+fn light(all: &Value) -> Option<bool> {
+    let lamp = all.as_array()?.iter().find(|l| l["node"] == LAMP)?;
+    Some(lamp["mode"].as_str()? != "off")
 }
 
 /// Drucker mit mehreren Düsen zählen sie einzeln auf.
@@ -344,6 +356,19 @@ mod tests {
             ("PETG", Some([255; 3]))
         );
         assert_eq!(s.chamber, Some(28.0));
+    }
+
+    #[test]
+    fn the_light_is_that_of_the_chamber() {
+        let lamps = |mode: &str| {
+            json!({ "lights_report": [
+                { "node": "work_light", "mode": "flashing" }, { "node": LAMP, "mode": mode }] })
+        };
+        assert_eq!(after(&[full()]).light, None);
+        assert_eq!(after(&[full(), lamps("on")]).light, Some(true));
+        assert_eq!(after(&[lamps("on"), lamps("off")]).light, Some(false));
+        let odd = json!({ "lights_report": [3, { "node": LAMP }] });
+        assert_eq!(after(&[odd]).light, None);
     }
 
     #[test]

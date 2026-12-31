@@ -83,6 +83,20 @@ fn talk(mut s: Line, world: &Shared, first: &str) -> std::io::Result<()> {
                 s.write_all(&report(&news))?;
             }
             mine.clear();
+        } else if let Some(from) = text.find("{\"system\"") {
+            let mut answer: serde_json::Value = serde_json::from_str(&text[from..]).unwrap();
+            let mut w = world.lock().unwrap();
+            let order = answer["system"].clone();
+            answer["system"]["result"] = if w.refuses { "fail" } else { "success" }.into();
+            s.write_all(&report(&answer.to_string()))?;
+            if !w.refuses {
+                let lamp =
+                    serde_json::json!({ "node": order["led_node"], "mode": order["led_mode"] });
+                let news = serde_json::json!({ "print": { "lights_report": [lamp] } });
+                s.write_all(&report(&news.to_string()))?;
+            }
+            w.orders.push(order);
+            mine.clear();
         } else if text.contains("project_file") {
             // Bestätigter Empfang: 0x32
             assert_eq!(mine[0], 0x32);
@@ -475,4 +489,33 @@ fn a_running_print_can_be_paused_resumed_and_stopped() {
     let number = p.link.control(Control::Pause).unwrap();
     let answer = wait(|| p.link.view().answer);
     assert!(answer.0 == number && matches!(answer.1, Answer::Denied(_)));
+}
+
+#[test]
+fn the_light_goes_on_and_off_even_while_printing() {
+    let dark = r#""lights_report":[{"node":"chamber_light","mode":"off"}],"gcode_state":"RUNNING""#;
+    let first = IDLE.replace(r#""gcode_state":"FINISH""#, dark);
+    let p = printer(true, &first);
+    let light = || p.link.view().status.and_then(|s| s.light);
+    assert_eq!(light(), Some(false));
+    for on in [true, false] {
+        let number = p.link.light(on).unwrap();
+        wait(|| (light() == Some(on)).then_some(()));
+        assert_eq!(p.link.view().answer, Some((number, Answer::Taken)));
+    }
+    let orders = p.world.lock().unwrap().orders.clone();
+    assert_eq!(
+        (&orders[0]["led_mode"], &orders[1]["led_mode"]),
+        (&"on".into(), &"off".into())
+    );
+    // Der Druck läuft weiter
+    assert_eq!(p.link.view().status.unwrap().activity, Activity::Printing);
+    p.world.lock().unwrap().refuses = true;
+    p.link.light(true).unwrap();
+    wait(|| matches!(p.link.view().answer, Some((_, Answer::Denied(_)))).then_some(()));
+    assert_eq!(light(), Some(false));
+    let p = printer(true, IDLE);
+    assert_eq!(p.link.light(true), None, "no light known");
+    let p = printer(true, &first.replace("1830F", "1A30F"));
+    assert_eq!(p.link.light(true), None, "locked");
 }

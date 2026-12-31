@@ -46,6 +46,7 @@ fn view(model: &'static str, nozzle: f32) -> View {
             notice: None,
             locked: false,
             card: Some(true),
+            light: Some(true),
         }),
         answer: None,
     }

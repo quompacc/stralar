@@ -20,6 +20,13 @@ struct Asked {
     since: Instant,
 }
 
+/// Das Licht, das gerade geschaltet wird.
+struct Lamp {
+    on: bool,
+    number: String,
+    since: Instant,
+}
+
 #[derive(Default)]
 pub struct Device {
     pub address: String,
@@ -41,6 +48,7 @@ pub struct Device {
     /// Ob gerade gefragt wird, ob der Druck wirklich abgebrochen werden soll.
     pub sure: bool,
     asked: Option<Asked>,
+    lamp: Option<Lamp>,
     /// Eine Meldung für den Nutzer, die noch niemand gezeigt hat.
     pub note: Option<String>,
     /// Von Hand getrennt: Dann verbindet sich das Programm nicht von selbst wieder.
@@ -83,6 +91,7 @@ impl Device {
     pub fn disconnect(&mut self) {
         self.link = None;
         self.asked = None;
+        self.lamp = None;
         self.sure = false;
         self.out.stop();
         self.close_camera();
@@ -166,6 +175,39 @@ impl Device {
         });
     }
 
+    /// Schaltet das Licht im Druckraum.
+    pub fn switch_light(&mut self, on: bool) {
+        self.lamp = self.link.as_ref().and_then(|l| {
+            Some(Lamp {
+                on,
+                number: l.light(on)?,
+                since: Instant::now(),
+            })
+        });
+    }
+
+    /// Ob das Licht an ist, `None` ohne schaltbares. Was gerade gewünscht ist, zählt schon.
+    pub fn light(&self) -> Option<bool> {
+        let status = self.view.status.as_ref().filter(|s| !s.locked)?;
+        let now = status.light?;
+        let lamp = self.lamp.as_ref();
+        Some(lamp.map_or(now, |l| l.on))
+    }
+
+    /// Ein abgelehnter oder verlorener Wunsch gilt nicht länger.
+    fn settle_light(&mut self) {
+        let Some(lamp) = &self.lamp else { return };
+        let answer = self.view.answer.as_ref();
+        let refused = answer.is_some_and(|(n, a)| *n == lamp.number && *a != Answer::Taken);
+        if refused {
+            self.note = Some("Das Licht ließ sich nicht schalten".into());
+        }
+        let now = self.view.status.as_ref().and_then(|s| s.light);
+        if refused || now == Some(lamp.on) || lamp.since.elapsed() > PATIENCE {
+            self.lamp = None;
+        }
+    }
+
     /// Ob der Drucker auf einen Befehl noch nicht reagiert hat.
     pub fn is_asked(&self) -> bool {
         self.asked
@@ -211,6 +253,7 @@ impl Device {
         let Some(link) = &self.link else { return };
         self.view = link.view();
         self.settle();
+        self.settle_light();
         if let (Phase::Online, Some(id)) = (&self.view.phase, &self.view.identity) {
             if self.klipper.is_some() {
                 self.met = true;

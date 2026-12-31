@@ -269,30 +269,37 @@ fn send(stream: &mut Stream, bytes: &[u8]) -> std::io::Result<()> {
     stream.flush()
 }
 
+/// Merkt sich, was der Drucker zu einem Auftrag sagt.
+fn reply(shared: &Shared, order: &Map<String, Value>) {
+    let text = |key: &str| {
+        let value = order.get(key).and_then(Value::as_str);
+        value.unwrap_or("").to_owned()
+    };
+    let result = match text("result").to_lowercase().as_str() {
+        "" => return,
+        "success" => Answer::Taken,
+        _ => Answer::Denied(text("reason")),
+    };
+    shared.change(|v| v.answer = Some((text("sequence_id"), result)));
+}
+
 /// Wertet eine Meldung aus. Unverständliches wird übergangen.
 fn hear(shared: &Shared, known: &mut Map<String, Value>, message: &[u8]) {
     let Ok(Value::Object(mut all)) = serde_json::from_slice(message) else {
         return;
     };
+    if let Some(Value::Object(system)) = all.get("system")
+        && system.get("command").and_then(Value::as_str) == Some(crate::control::LIGHT)
+    {
+        reply(shared, system);
+    }
     let Some(Value::Object(print)) = all.remove("print") else {
         return;
     };
     // Der Drucker wiederholt Aufträge samt Ergebnis. Das ist kein Zustand
     let command = print.get("command").and_then(Value::as_str);
     if command.is_some_and(crate::control::is_order) {
-        let text = |key: &str| {
-            print
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned()
-        };
-        let result = match text("result").to_lowercase().as_str() {
-            "" => return,
-            "success" => Answer::Taken,
-            _ => Answer::Denied(text("reason")),
-        };
-        return shared.change(|v| v.answer = Some((text("sequence_id"), result)));
+        return reply(shared, &print);
     }
     merge(known, print);
     // Vor der vollständigen Meldung wäre das Bild lückenhaft

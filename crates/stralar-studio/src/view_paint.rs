@@ -5,6 +5,7 @@ use crate::state::{State, Way};
 use crate::ui::{Rect, Ui, rect};
 use crate::view_side::color;
 use crate::view_tools::{PANEL, height, number};
+use crate::widgets::GROOVE;
 use stralar_engine::Slot;
 use stralar_mesh::{Coat, Mark};
 
@@ -17,7 +18,7 @@ pub fn inks(
     chosen: Option<u8>,
 ) -> Option<Option<u8>> {
     let t = ui.theme;
-    ui.fill(r, r.h / 2.0, t.raised);
+    ui.fill(r, GROOVE, t.raised);
     let first = ui.width(none, 13.0, Bold) + 18.0;
     let w = (r.w - 8.0 - first) / slots.len() as f32;
     let mut out = None;
@@ -31,9 +32,9 @@ pub fn inks(
         let own = i.checked_sub(1).map(|k| k as u8);
         let on = chosen == own;
         if on {
-            ui.panel(c, c.h / 2.0, t.control, t.rim);
+            ui.panel(c, GROOVE - 2.0, t.control, t.rim);
         } else if ui.hovers(c) {
-            ui.fill(c, c.h / 2.0, t.selected);
+            ui.fill(c, GROOVE - 2.0, t.selected);
         }
         let (ink, weight) = if on { (t.text, Bold) } else { (t.dim, Medium) };
         if let Some(slot) = i.checked_sub(1).map(|k| &slots[k]) {

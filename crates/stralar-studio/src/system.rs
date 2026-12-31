@@ -42,13 +42,12 @@ async fn follow(tell: &impl Fn(bool)) -> zbus::Result<()> {
     while let Some(change) = std::future::poll_fn(|cx| changes.as_mut().poll_next(cx)).await {
         let body = change.body();
         let (space, key, value): (String, String, Variant<'_>) = body.deserialize()?;
-        if space != SPACE {
-            continue;
+        match (space.as_str(), key.as_str(), number(&value)) {
+            (SPACE, KEY, Some(n)) => dark = n != 2,
+            // Daran ist eine andere Farbwelt von NIWOE zu erkennen
+            ("org.gnome.desktop.interface", "gtk-theme", _) => {}
+            _ => continue,
         }
-        if let (KEY, Some(n)) = (key.as_str(), number(&value)) {
-            dark = n != 2;
-        }
-        // Eine andere Farbwelt ändert nur den Akzent
         tell(dark);
     }
     Ok(())

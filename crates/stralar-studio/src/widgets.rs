@@ -6,6 +6,9 @@ pub use crate::theme::mix;
 use crate::theme::{Color, NONE};
 use crate::ui::{Edit, Id, Key, Rect, Ui, id, rect};
 
+/// Rundung der Rinne, in der mehrere Möglichkeiten liegen. Nur Knöpfe sind ganz rund.
+pub const GROOVE: f32 = 8.0;
+
 impl Ui {
     pub fn button(
         &mut self,
@@ -92,7 +95,7 @@ impl Ui {
     /// Mehrere Möglichkeiten nebeneinander, höchstens eine gilt.
     pub fn segments(&mut self, r: Rect, options: &[&str], chosen: Option<usize>) -> Option<usize> {
         let t = self.theme;
-        self.fill(r, r.h / 2.0, t.raised);
+        self.fill(r, GROOVE, t.raised);
         let even = (r.w - 8.0) / options.len() as f32;
         // Ein langer Name bekommt mehr, die anderen teilen sich den Rest
         let needs: Vec<f32> = options
@@ -115,9 +118,9 @@ impl Ui {
             x += w;
             let on = chosen == Some(i);
             if on {
-                self.panel(c, c.h / 2.0, t.control, t.rim);
+                self.panel(c, GROOVE - 2.0, t.control, t.rim);
             } else if self.hovers(c) {
-                self.fill(c, c.h / 2.0, t.selected);
+                self.fill(c, GROOVE - 2.0, t.selected);
             }
             let (ink, weight) = if on { (t.text, Bold) } else { (t.dim, Medium) };
             self.centered(c, 14.0, weight, ink, name);

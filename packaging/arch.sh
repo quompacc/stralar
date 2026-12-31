@@ -22,6 +22,9 @@ podman run --rm --security-opt label=disable -v "$out:/arbeit" -e VERSION="$vers
 	chown -R bau /arbeit
 	trap "chown -R root:root /arbeit" EXIT
 	cd /arbeit
-	runuser -u bau -- env HOME=/arbeit CARGO_HOME=/arbeit/cargo RUSTUP_HOME=/arbeit/rustup VERSION="$VERSION" makepkg -f --nodeps
+	als_bau() { runuser -u bau -- env HOME=/arbeit CARGO_HOME=/arbeit/cargo RUSTUP_HOME=/arbeit/rustup VERSION="$VERSION" "$@"; }
+	als_bau rustup -q toolchain install stable --profile minimal
+	als_bau rustup -q default stable
+	als_bau makepkg -f --nodeps
 '
 ls "$out"/stralar-studio-"$version"-*.pkg.tar.zst
